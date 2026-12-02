@@ -703,6 +703,9 @@ def _rejects_temperature(exc: Exception) -> bool:
     msg = str(exc).lower()
     return "temperature" in msg and (
         "does not support" in msg
+        # Bedrock, for a model litellm's capability map does not know yet:
+        # "This model doesn't support the temperature field".
+        or "doesn't support" in msg
         or "unsupported value" in msg
         or "only the default" in msg
         # Anthropic, with extended thinking on: "`temperature` may only be set to
