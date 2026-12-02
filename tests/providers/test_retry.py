@@ -387,6 +387,34 @@ class TestTemperatureRejection:
         assert result.text == "ok without temperature"
         assert seen_temperatures == [0.0, "absent", "absent"]
 
+    def test_bedrocks_unsupported_field_wording_is_recognised(self) -> None:
+        """Bedrock refuses the whole field ("doesn't support the temperature
+        field") for models litellm's capability map does not know yet, such as
+        amazon.ergo-1.0, so drop_params never removed it."""
+        good = _fake_response("ok without temperature")
+        seen: list[Any] = []
+
+        def side_effect(*args: Any, **kwargs: Any) -> Any:
+            seen.append(kwargs.get("temperature", "absent"))
+            if "temperature" in kwargs:
+                raise RuntimeError(
+                    'litellm.BadRequestError: BedrockException - {"message":"This model '
+                    "doesn't support the temperature field. Remove temperature and try "
+                    'again."}'
+                )
+            return good
+
+        with patch("litellm.completion", side_effect=side_effect):
+            provider = LiteLLMProvider()
+            result = provider.complete(
+                [{"role": "user", "content": "hi"}],
+                "bedrock/us.amazon.ergo-1.0",
+                temperature=0.0,
+            )
+
+        assert result.text == "ok without temperature"
+        assert seen == [0.0, "absent"]
+
     def test_unrelated_bad_request_is_not_swallowed(self) -> None:
         """A non-temperature error must still propagate, not be retried bare."""
         with patch("litellm.completion", side_effect=RuntimeError("invalid api key")):
