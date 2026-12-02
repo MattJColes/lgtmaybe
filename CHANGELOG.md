@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.3](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.2...lgtmaybe-v3.1.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **providers:** retry without temperature on Bedrock's refusal wording ([#897](https://github.com/MattJColes/lgtmaybe/issues/897)) ([807ead2](https://github.com/MattJColes/lgtmaybe/commit/807ead20333f5521a36d620c98089a754cfac045))
+
 ## [3.1.2](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.1...lgtmaybe-v3.1.2) (2026-11-30)
 
 
