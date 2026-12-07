@@ -838,6 +838,7 @@ class LLMReviewEngine:
         spec_block: str | None = None,
         hidden_block: str | None = None,
         blocks_for: _BlocksFor | None = None,
+        effort: dict[str, Any] | None = None,
     ) -> tuple[list[ReviewFinding], str | None]:
         """Run one focused review call for a single lens (built-in or user-defined).
 
@@ -852,6 +853,8 @@ class LLMReviewEngine:
         ``_Ladder._review_split``). None means "already a piece" — no further
         splitting. ``blocks_for`` rebuilds the per-batch blocks for each piece's
         own file set; None means there is nothing smaller to rebuild for.
+        ``effort`` is a split piece's reasoning override (see
+        ``_Ladder._review_split``); None sends the configured effort.
 
         Every call uses the shared system preamble, then the shared prefix
         (hints + diff) as one user message, then the lens block (intent +
@@ -918,6 +921,7 @@ class LLMReviewEngine:
             lens,
             on_oversized,
             on_needs,
+            effort=effort,
             run=run,
         )
 

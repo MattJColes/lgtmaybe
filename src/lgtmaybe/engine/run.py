@@ -280,13 +280,16 @@ class _Run:
 
 
 class _OnOversized(Protocol):
-    """The split a lens call may fall back to: ``(reason, slice_hunks=...)``.
+    """The split a lens call may fall back to: ``(reason, slice_hunks=..., effort=...)``.
 
-    A Protocol rather than a ``Callable`` alias because the second argument is
-    keyword-only, which ``Callable[...]`` cannot express.
+    A Protocol rather than a ``Callable`` alias because the later arguments are
+    keyword-only, which ``Callable[...]`` cannot express. ``effort`` is the
+    per-call reasoning override every piece carries (a step-down's), or None.
     """
 
-    def __call__(self, reason: str, *, slice_hunks: bool = ...) -> _LensOutcome: ...
+    def __call__(
+        self, reason: str, *, slice_hunks: bool = ..., effort: dict[str, Any] | None = ...
+    ) -> _LensOutcome: ...
 
 
 def _skip_reason(run: _Run, lens: _Lens) -> str | None:

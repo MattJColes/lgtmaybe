@@ -153,6 +153,19 @@ class _ReasoningBoundReason(str):
     __slots__ = ()
 
 
+class _OutgrewReason(str):
+    """A payload-bound cut on a call that had no split of its own to take.
+
+    The opposite diagnosis to :class:`_ReasoningBoundReason`, produced where a
+    re-issued call or a piece reports a payload-sized failure it could not
+    remedy. Read by :meth:`_Ladder._retry_lower_effort`: a step-down whose
+    ANSWER then outgrew the ceiling has had its thinking fixed, so the batch is
+    split at that lower effort. Not retryable, for the same reason as its sibling.
+    """
+
+    __slots__ = ()
+
+
 def _rescuable(reason: str | None) -> bool:
     """True when *reason* is a provider-side failure worth one more attempt."""
     return isinstance(reason, _RetryableReason)
@@ -313,6 +326,7 @@ class _ReviewPiece(Protocol):
         *,
         spec_block: str | None = ...,
         hidden_block: str | None = ...,
+        effort: dict[str, Any] | None = ...,
     ) -> _LensOutcome: ...
 
 
@@ -368,10 +382,11 @@ class _Ladder:
         reasoning-bound diagnosis (see :func:`_reasoning_exhausted_reason`) or
         None, decided by the caller because only it holds the right denominator.
 
-        The rungs, in order, and never more than one of the first two:
-        shrink the payload (:meth:`_review_split`) when the answer outgrew the
-        ceiling, step the thinking down (:meth:`_retry_lower_effort`) when the
-        reasoning did, and only then change the model
+        The rungs, in order: shrink the payload (:meth:`_review_split`) when the
+        answer outgrew the ceiling, step the thinking down
+        (:meth:`_retry_lower_effort`) when the reasoning did — and split at that
+        lower effort if the step-down's answer then outgrew it — and only then
+        change the model
         (:meth:`_escalate_model`) — which says nothing about the failure, so it
         goes last and is spent by the whole batch rather than by each piece.
         """
@@ -396,11 +411,17 @@ class _Ladder:
                 # offered the step-down decides what follows it.
                 return completed, exhausted
             retried, retry_reason = self._retry_lower_effort(
-                messages, response_format, batch_num, lens, exhausted, run
+                messages, response_format, batch_num, lens, exhausted, run, on_oversized
             )
-            if retry_reason is None or on_oversized is None:
+            if (
+                retry_reason is None
+                or on_oversized is None
+                or isinstance(retry_reason, _PiecesReason)
+            ):
                 # Answered, or this is a piece/retry — see _escalate_model
-                # for why only the whole batch may buy a fallback call.
+                # for why only the whole batch may buy a fallback call — or a
+                # split at the lower effort that only faltered on the provider
+                # (see the _PiecesReason case below).
                 return completed + retried, retry_reason
             escalated, escalate_reason = self._escalate_model(
                 messages, response_format, batch_num, lens, retry_reason, run
@@ -409,8 +430,9 @@ class _Ladder:
         if on_oversized is None:
             # Already a piece: nothing smaller to try. Report the reason
             # rather than recurse — an unbounded cascade would spend the
-            # whole review on a model that cannot answer at any size.
-            return completed, reason
+            # whole review on a model that cannot answer at any size. Marked so
+            # a step-down that re-issued this call can still split its batch.
+            return completed, reason if _rescuable(reason) else _OutgrewReason(reason)
         findings, split_reason = on_oversized(reason, slice_hunks=slice_hunks)
         if split_reason is None:
             return completed + findings, None
@@ -446,6 +468,7 @@ class _Ladder:
         hidden_block: str | None = None,
         blocks_for: _BlocksFor | None = None,
         slice_hunks: bool = False,
+        effort: dict[str, Any] | None = None,
     ) -> _LensOutcome:
         """Re-review an oversized batch as smaller pieces, one call each.
 
@@ -473,6 +496,9 @@ class _Ladder:
 
         Not attempted at all when the truncation was reasoning-bound; see
         :func:`_reasoning_exhausted_reason`, which decides that before we get here.
+        ``effort`` is set when a step-down already fixed the thinking and its
+        answer then outgrew the ceiling: every piece keeps that lower effort,
+        and like any retry a piece with it set takes no further step.
         """
         pieces = _split_batch(batch, slice_hunks=slice_hunks)
         if len(pieces) < 2:
@@ -508,6 +534,7 @@ class _Ladder:
                 lens,
                 spec_block=piece_spec,
                 hidden_block=piece_hidden,
+                effort=effort,
             )
 
         # The pieces are independent calls, so they run CONCURRENTLY — serially
@@ -607,6 +634,7 @@ class _Ladder:
         lens: _Lens,
         reason: str,
         run: _Run,
+        on_oversized: _OnOversized | None = None,
     ) -> _LensOutcome:
         """Re-run one lens once with its reasoning effort stepped down a level.
 
@@ -627,8 +655,11 @@ class _Ladder:
           so a retry that truncates the same way reports plain.
         - **Down, never up**, one level, and only where
           :func:`_reasoning_exhausted_reason` already fired.
-        - **No split, no deferral** on the retry (both callbacks are None): the
-          payload was never the problem.
+        - **No split, no deferral** on the retry itself (both callbacks are
+          None): the payload was not the problem at the effort that failed. If
+          the retry's ANSWER then outgrows the ceiling, the thinking is fixed and
+          the payload now is the problem, so *on_oversized* (the whole batch's
+          split, None for a piece) runs once at the lower effort.
         - **Nothing when the effort is unset.** The adapter answers None for the
           library default, so a user who never configured it pays nothing and
           sends byte-identical requests.
@@ -668,6 +699,16 @@ class _Ladder:
             # had — claiming a recovery on top of it would be two wrong notices.
             run.state.stepped_down.add(lens.id)
             return findings, error
+        if isinstance(error, _OutgrewReason) and on_oversized is not None:
+            # Measured on the long-horizon benchmark (lgtmaybe 3.1.3): 6 of the 7
+            # lenses its runs lost thought past the ceiling at the default, then
+            # at `low` mostly thought under half of it and wrote findings until
+            # the cap. That cut is the split's to fix, at the effort that fixed
+            # the thinking.
+            more, error = on_oversized(error, effort=step_down)
+            if error is None:
+                run.state.stepped_down.add(lens.id)
+            return findings + more, error
         if not isinstance(error, _ReasoningBoundReason):
             # The lower effort cut for some OTHER reason — the answer outgrew the
             # ceiling, a quota, a refused request. Thinking less again is not the

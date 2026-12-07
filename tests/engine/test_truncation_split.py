@@ -765,6 +765,87 @@ def test_reasoning_off_is_not_tried_when_the_step_down_cut_for_another_reason() 
     assert provider.efforts == ["medium", "low"]  # payload-bound at low: no off retry
 
 
+class _StepsDownThenAnswerOutgrows(_TruncatesUntilEffortDrops):
+    """Thinks past the ceiling at its default; at the floor, the ANSWER outgrows it.
+
+    The shape the long-horizon benchmark recorded (lgtmaybe 3.1.3, effort and
+    `max_tokens` unset, a 16,384 ceiling): the whole batch spent the ceiling
+    thinking, the step-down to `low` cut the thinking, mostly to 6-41% of it, then
+    wrote findings until the cap, and the lens was lost with nothing posted.
+    A one-file piece answers at `low`.
+
+    Wired through the REAL adapter on an `openai-compatible` route with nothing
+    configured, the way the benchmark ran its local vLLM model.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(effort=None, answers_at=_TruncatesUntilEffortDrops._NEVER)
+        self._adapter = LiteLLMProvider(
+            model="openai/local-inference-lab/Qwen4-35B-A3B-NVFP4",
+            api_base="http://127.0.0.1:8000/v1",
+        )
+        self.calls: list[tuple[str | None, bool]] = []
+
+    def lower_reasoning_effort(self) -> dict[str, Any] | None:
+        return self._adapter.lower_reasoning_effort()
+
+    def disable_reasoning(self) -> dict[str, Any] | None:
+        return self._adapter.disable_reasoning()
+
+    def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+        diff = "\n".join(str(m.get("content", "")) for m in messages)
+        effort = opts.get("reasoning_effort")
+        whole = _shows(diff, "one.py", "two.py")
+        self.calls.append((effort, whole))
+        if effort is None:
+            raise ProviderTruncated(_CEILING, text="", reasoning_tokens=16384, output_tokens=16384)
+        if whole:
+            raise ProviderTruncated(_CEILING, text="", reasoning_tokens=3600, output_tokens=16384)
+        path = "one.py" if _shows(diff, "one.py") else "two.py"
+        return ProviderResult(
+            text=_finding_json(path, _ADDED[path]), input_tokens=5, output_tokens=5
+        )
+
+
+def test_a_step_down_whose_answer_outgrows_the_ceiling_splits_at_the_lower_effort() -> None:
+    """The step-down fixed the thinking and exposed a payload-bound cut, which
+    has its own remedy: the split. Without it the lens was lost: 6 of the 7
+    lenses the long-horizon runs lost went exactly this way. The pieces keep the
+    lower effort, since the default already failed on thought and halving the
+    diff does not halve that."""
+    provider = _StepsDownThenAnswerOutgrows()
+
+    findings, summary = LLMReviewEngine(provider).review(
+        _ctx(_TWO_FILE_DIFF, ["one.py", "two.py"]), _cfg()
+    )
+
+    assert provider.calls == [(None, True), (_EFFORT_FLOOR, True), *[(_EFFORT_FLOOR, False)] * 2]
+    assert sorted(f.path for f in findings) == ["one.py", "two.py"]
+    assert "reasoning_effort" in summary
+
+
+def test_a_piece_at_the_lower_effort_that_truncates_again_takes_no_further_step() -> None:
+    """Bounded like every rung: a piece carrying the step-down's effort is a
+    retry, so a cut there reports instead of stepping down or switching off."""
+
+    class _PiecesThinkTooLong(_StepsDownThenAnswerOutgrows):
+        def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+            diff = "\n".join(str(m.get("content", "")) for m in messages)
+            if opts.get("reasoning_effort") and not _shows(diff, "one.py", "two.py"):
+                self.calls.append((opts["reasoning_effort"], False))
+                raise ProviderTruncated(
+                    _CEILING, text="", reasoning_tokens=16384, output_tokens=16384
+                )
+            return super().complete(messages, model, **opts)
+
+    provider = _PiecesThinkTooLong()
+
+    with pytest.raises(ReviewIncompleteError):
+        LLMReviewEngine(provider).review(_ctx(_TWO_FILE_DIFF, ["one.py", "two.py"]), _cfg())
+
+    assert provider.calls == [(None, True), (_EFFORT_FLOOR, True), *[(_EFFORT_FLOOR, False)] * 2]
+
+
 def test_the_off_switch_reaches_an_openrouter_route_through_the_real_adapter() -> None:
     """End to end through the REAL adapter methods, in the shape the failure
     arrived in: an OpenRouter GLM route with nothing configured. The floor goes
