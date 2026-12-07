@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.1.4](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.3...lgtmaybe-v3.1.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** bump filelock to 4.3.3 for pip-audit ([#900](https://github.com/MattJColes/lgtmaybe/issues/900)) ([b1554d6](https://github.com/MattJColes/lgtmaybe/commit/b1554d65676e08ca67f0c91dddad7447be6e810a))
+* **engine:** split a step-down whose answer outgrows the ceiling ([#903](https://github.com/MattJColes/lgtmaybe/issues/903)) ([93fd613](https://github.com/MattJColes/lgtmaybe/commit/93fd61378e7ebc5cb8758370d969052a0d5332b8))
+
+
+### Dependencies
+
+* bump the python-dependencies group with 5 updates ([#899](https://github.com/MattJColes/lgtmaybe/issues/899)) ([c672e8f](https://github.com/MattJColes/lgtmaybe/commit/c672e8fd9a754c28dbd633fc5f39b82cfc9c48cf))
+
 ## [3.1.3](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.2...lgtmaybe-v3.1.3) (2026-12-02)
 
 
