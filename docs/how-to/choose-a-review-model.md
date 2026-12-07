@@ -85,19 +85,44 @@ per-case recall, token use, truncation, and wall time.
 
 ## Local Models
 
-The published local runs used older lgtmaybe versions and have not been
-repeated on 2.8.5. Among local models with canonical runs on both suites,
-`nvidia/Qwen3.6-35B-A3B-NVFP4` is the strongest: 48.2% breadth on 2.2.0 and
-43.8% long horizon on 2.1.4. Treat those numbers as a starting point for a
-local trial, not a comparison with the cloud tables above. The example below
-reaches it through a local OpenAI-compatible server such as vLLM:
+**Start with `RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM.** It is the strongest
+local model measured so far. On lgtmaybe 3.1.3 it scored 69.9% on the
+validated breadth suite and 41.4% and 43.3% on two validated long horizon runs.
+It needs one 48 GB NVIDIA Blackwell GPU and about 20 GB of free host RAM.
 
 ```bash
 lgtmaybe review \
   --provider openai-compatible \
-  --model nvidia/Qwen3.6-35B-A3B-NVFP4 \
+  --model RadixArk/Qwen4-35B-A3B-NVFP4 \
   --api-base http://127.0.0.1:8000/v1
 ```
+
+These runs use the validated suites, not the suites behind the cloud tables
+above, so do not compare them with those tables. On the same validated suites
+and lgtmaybe version, the Bedrock models scored:
+
+| Model | Validated breadth | Validated long horizon |
+|---|---:|---:|
+| `us.anthropic.claude-sonnet-5-5` | 90.8% | 67.3% |
+| `us.anthropic.claude-opus-5-5` | 85.9% | 64.9% |
+| `us.amazon.ergo-1.0` | 76.0% | 55.8% |
+| `RadixArk/Qwen4-35B-A3B-NVFP4` | 69.9% | 41.4-43.3% |
+| `local-inference-lab/Qwen4-35B-A3B-NVFP4` | 68.7% | 36.7% |
+
+Qwen4's precision is close to the cloud models. Its main weakness is
+completeness: on long horizon, about a quarter of its review calls loop until
+they reach the output cap and return no findings. The RadixArk build keeps
+attention at full precision and loops less than the `local-inference-lab`
+build, which is why it scores higher.
+
+Two vLLM settings matter for review quality and speed:
+
+- **Multi-token prediction (MTP).** Qwen updated the MTP weights on
+  7 December 2026. With the new weights, three speculative tokens gave
+  221 tokens per second for one review and 896 across eight. MTP does not
+  change the findings.
+- **Reasoning effort.** Set `--reasoning-effort low` for breadth-style reviews.
+  It was the only setting that reduced looping in our runs.
 
 See [Run locally](run-locally.md) for hardware guidance and for ollama,
 llama.cpp and vLLM setup.

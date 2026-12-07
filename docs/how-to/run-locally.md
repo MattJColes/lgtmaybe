@@ -74,6 +74,12 @@ review [lenses](../reference/glossary.md#lens) without a data-centre GPU. Each
 runtime names it differently: `qwen3.6:27b` on ollama, a GGUF file on llama.cpp
 and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
 
+With a 48 GB NVIDIA Blackwell GPU and vLLM, use
+`RadixArk/Qwen4-35B-A3B-NVFP4` instead. It is the strongest local model in our
+benchmarks, and it serves eight reviews at once with a 327,680-token context
+window. [Choose a review model](choose-a-review-model.md#local-models) has its
+scores and the vLLM settings that matter.
+
 Smaller models work too, but accuracy falls off. You will miss subtler
 findings. You may also need `--no-reflect`, because the
 [reflection](../reference/glossary.md#reflection) pass over-prunes on a weak
