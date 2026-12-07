@@ -137,6 +137,13 @@ times the price. A model whose thinking is an on or off switch does not respond
 to a dial. So the next step is one call with reasoning off, before any change
 of model.
 
+The step-down can also fix the thinking and expose a different cut. On the
+long-horizon benchmark (lgtmaybe 3.1.3, no effort or `max_tokens` set, a
+16,384-token ceiling), 6 of the 7 lenses its runs lost went this way. The whole
+batch spent the ceiling thinking. At `low` it mostly thought under half of
+that, then wrote findings until the cap. That second cut is about the answer, so the batch
+is split once, and every piece keeps the lower effort.
+
 ## Escalation Goes Last
 
 The adapter's own `fallback_model` used to fire the moment the primary model

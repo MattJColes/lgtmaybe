@@ -173,16 +173,16 @@ that only answered after stepping down SHALL be named in the summary.
   needed the lower setting
 
 #### Scenario: the lower effort truncates too
-- **WHEN** the step-down retry is itself reasoning-bound
-- **THEN** no further graded step is taken — the one rung left is off (below)
+- **WHEN** the step-down retry is itself cut
+- **THEN** no further graded step: a reasoning-bound cut leaves only off (below);
+  a whole batch cut payload-bound is split once, every piece at the lower effort
 #### Scenario: no effort was configured
 - **WHEN** a reasoning-bound truncation comes from a run that set no effort
 - **THEN** the retry goes out at the floor, in that provider's own effort shape
 
 #### Scenario: the route would discard the override
 - **WHEN** a floor would be sent to a route whose capability map omits the param
-- **THEN** nothing is retried — the request would go out identical to the one
-  that just failed, billed twice for one answer
+- **THEN** nothing is retried, rather than bill the identical request twice
 
 #### Scenario: there is no step to take
 - **WHEN** no level the model accepts sits below the configured effort (or its
@@ -226,7 +226,8 @@ lower setting, because it is a different claim about the findings.
 
 #### Scenario: the step-down cut for another reason
 - **WHEN** the step-down retry's answer, not its thinking, outgrew the ceiling
-- **THEN** the off switch is not tried, because thinking less cannot help
+- **THEN** the off switch is not tried, because thinking less cannot help; a
+  whole batch is split at the lower effort instead (above)
 
 ### Requirement: A truncation escalates to a second model only as a last resort
 
