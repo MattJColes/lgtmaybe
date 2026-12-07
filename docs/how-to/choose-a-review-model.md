@@ -1,119 +1,153 @@
 ---
-description: Choose a cloud or local lgtmaybe review model using measured breadth, precision, false-positive, clean-change, and long-diff results.
+description: Choose a cloud or local lgtmaybe review model using measured lgtmaybe 3.x results on small changes and large diffs.
 ---
 
 # Choose a Review Model
 
-**Start with `google/gemini-3.8-flash` on OpenRouter.** In the 24 September
-2026 benchmark on lgtmaybe 2.8.5, it led the 11 tested models on both small,
-varied changes (60.9%) and large Python diffs (71.4%), and its breadth result
-is fully adjudicated. It still flagged findings on seven of nine clean changes,
-so check its output before acting on it.
+**Start with Claude Sonnet 5.5.** It led both benchmark suites on lgtmaybe 3.x,
+with the best precision and the fewest false positives.
 
 ```bash
-export OPENROUTER_API_KEY=...
-lgtmaybe review --provider openrouter --model google/gemini-3.8-flash
+lgtmaybe review --provider bedrock --model us.anthropic.claude-sonnet-5-5
 ```
 
-If large diffs matter more than small changes, consider `openai/gpt-6-luna`. It
-was second on long horizon (64.6%) and finished those five cases in 440 seconds
-of total review time, against Gemini's 798. Its breadth recall was much lower
-(42.9% against 62.9%), so it is not the everyday default.
+If Sonnet does not suit your budget or provider, pick by need:
 
-These recommendations come from a synthetic corpus, not your repository. Try
-the candidates on recent pull requests before choosing a team default. See [Review with OpenRouter](review-with-openrouter.md) for setup.
+| Need | Model | Small changes | Large diffs |
+|---|---|---:|---:|
+| Best reviews | `us.anthropic.claude-sonnet-5-5` | 90.8% | 76.7% |
+| Strong non-Anthropic model | `google/gemini-4-neon` | 82.2% | 70.5% |
+| Lower cost, any diff size | `anthropic/claude-haiku-5.5` | 75.4% | 69.4% |
+| Lowest cost, small changes | `thinkingmachines/inkling-2-mini` | 80.2% | 48.0% |
+| Local, on one 48 GB GPU | `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 61.1% |
+
+These results come from a synthetic corpus, not your repository. Try the
+candidates on recent pull requests before you choose a team default. See
+[Review with OpenRouter](review-with-openrouter.md) for OpenRouter setup.
 
 ## What the Suites Measure
 
-- **Breadth:** 32 small changes across seven programming languages, GitHub
-  Actions, and Terraform, with 72 planted findings and nine verified-clean
-  changes. Each model reviews the suite three times; the table reports the
-  median result.
-- **Long horizon:** Four increasingly large Python changes with eight planted
-  bugs each, plus one large clean change. Each model reviews the suite once.
+- **Breadth (small changes):** 32 runnable changes across seven programming
+  languages, GitHub Actions, and Terraform. Nine of them are clean.
+- **Long horizon (large diffs):** Four Python changes of increasing size with
+  the same eight planted bugs, plus one large clean change.
 
-The suites use different cases, so **compare scores within a suite, never
-across suites.** Score is closed-world F0.5, which weights precision above
-recall, multiplied by completeness: the share of review calls that returned
-parseable findings. An unmatched finding counts as a false positive even if it
-might be useful on real code. A provisional breadth score still has a few
-findings awaiting human adjudication.
+Each model reviews each suite three times, and the tables show the median.
+Compare scores within a suite, never across suites.
 
-## Cloud Models Tested on lgtmaybe 2.8.5
+The score is F0.5, which weights precision above recall, multiplied by
+completeness. Completeness is the share of review
+[lenses](../reference/glossary.md#lens) that returned parseable findings after
+lgtmaybe's retries. A finding that matches no planted bug counts as a false
+positive, even if it might help on real code.
+
+## Cloud Models
+
+The tables include local models too, so you can compare them on the same suites.
 
 ### Small Changes: Breadth
 
 | Model | Score | Recall | Precision | False positives | Clean pass |
 |---|---:|---:|---:|---:|---:|
-| `google/gemini-3.8-flash` | **60.9%** | 62.9% | 79.3% | 12 | 22.2% |
-| `x-ai/grok-4.7` † | 55.7% | 62.9% | 70.1% | 20 | 11.1% |
-| `z-ai/glm-5.3-flash` † | 55.1% | 62.9% | 70.0% | 21 | 11.1% |
-| `moonshotai/kimi-k3` † | 52.0% | 65.7% | 63.3% | 27 | 0.0% |
-| `openai/gpt-6-sol` | 50.0% | 60.0% | 62.9% | 26 | 11.1% |
-| `openai/gpt-6-luna` † | 50.0% | 42.9% | 70.5% | 13 | 22.2% |
-| `z-ai/glm-5.3` † | 49.9% | 64.3% | 67.6% | 22 | 11.1% |
-| `xiaomi/mimo-v2.6-flash` † | 46.2% | 62.9% | 61.3% | 29 | 0.0% |
-| `qwen/qwen3.8-flash` † | 45.4% | 62.9% | 59.5% | 32 | 11.1% |
-| `openai/gpt-6-astra` | 27.7% | 44.3% | 66.7% | 16 | 44.4% |
-| `anthropic/claude-opus-5.5` | 6.0% | 1.4% | 100.0% | 0 | 100.0% |
+| `us.anthropic.claude-sonnet-5-5` | **90.8%** | 91.4% | 91.4% | 6 | 77.8% |
+| `us.anthropic.claude-opus-5-5` | 85.9% | 91.4% | 84.6% | 12 | 66.7% |
+| `google/gemini-4-neon` | 82.2% | 85.7% | 81.3% | 14 | 77.8% |
+| `thinkingmachines/inkling-2-mini` | 80.2% | 85.7% | 79.5% | 16 | 77.8% |
+| `us.amazon.ergo-1.0` | 77.6% | 78.6% | 79.1% | 15 | 88.9% |
+| `qwen/qwen4-max` | 77.3% | 78.6% | 77.0% | 17 | 55.6% |
+| `deepseek/deepseek-v4.1-flash-1017` | 77.3% | 75.7% | 77.3% | 17 | 66.7% |
+| `z-ai/glm-5.3-flash` | 76.7% | 72.9% | 80.6% | 12 | 77.8% |
+| `anthropic/claude-haiku-5.5` | 75.4% | 67.1% | 77.3% | 15 | 77.8% |
+| `moonshotai/kimi-k3.1-pro` | 75.1% | 72.9% | 75.7% | 17 | 77.8% |
+| `thinkingmachines/inkling-2-small` | 74.7% | 87.1% | 80.8% | 15 | 77.8% |
+| `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 74.3% | 71.1% | 22 | 66.7% |
+| `local-inference-lab/Qwen4-35B-A3B-NVFP4` | 69.7% | 78.6% | 70.0% | 24 | 66.7% |
+| `minimax/minimax-m4` | 67.5% | 50.0% | 73.6% | 14 | 77.8% |
+| `openai/gpt-6.2-sol` | 66.6% | 62.9% | 68.3% | 20 | 77.8% |
+| `openai/gpt-6-luna` | 63.8% | 42.9% | 75.0% | 10 | 77.8% |
 
-† Provisional: some borderline findings remain unadjudicated. Clean pass is
-the share of nine clean changes on which the model returned no findings. Opus's
-perfect precision and clean pass came from finding almost none of the planted
-bugs. Astra's score was limited in part by 45.3% completeness.
+Clean pass is the share of the nine clean changes on which the model returned
+no findings. Inkling 2 Small has recall close to the top, but about 10% of its
+lenses returned nothing, which pulled its score down.
 
 ### Large Diffs: Long Horizon
 
-| Model | Score | Recall | Precision | False positives |
-|---|---:|---:|---:|---:|
-| `google/gemini-3.8-flash` | **71.4%** | 87.5% | 75.7% | 9 |
-| `openai/gpt-6-luna` | 64.6% | 84.4% | 69.2% | 12 |
-| `openai/gpt-6-sol` | 30.6% | 78.1% | 29.8% | 59 |
-| `moonshotai/kimi-k3` | 30.4% | 100.0% | 37.6% | 53 |
-| `qwen/qwen3.8-flash` | 28.3% | 78.1% | 58.1% | 18 |
-| `openai/gpt-6-astra` | 25.5% | 56.2% | 40.0% | 27 |
-| `z-ai/glm-5.3-flash` | 24.3% | 59.4% | 48.7% | 20 |
-| `x-ai/grok-4.7` | 21.9% | 65.6% | 36.2% | 37 |
-| `xiaomi/mimo-v2.6-flash` | 21.5% | 71.9% | 44.2% | 29 |
-| `z-ai/glm-5.3` | 8.1% | 81.2% | 12.4% | 183 |
-| `anthropic/claude-opus-5.5` | 0.0% | 0.0% | 100.0% | 0 |
+| Model | Score | Range | Recall | Precision | False positives |
+|---|---:|---|---:|---:|---:|
+| `us.anthropic.claude-sonnet-5-5` | **76.7%** | 1 run | 84.4% | 75.0% | 9 |
+| `google/gemini-4-neon` | 70.5% | 61.5-72.7% | 96.9% | 66.0% | 16 |
+| `anthropic/claude-haiku-5.5` | 69.4% | 62.5-73.5% | 68.8% | 67.6% | 12 |
+| `us.anthropic.claude-opus-5-5` | 66.3% | 1 run | 81.2% | 63.4% | 15 |
+| `deepseek/deepseek-v4.1-flash-1017` | 61.3% | 55.9-62.5% | 84.4% | 57.8% | 19 |
+| `RadixArk/Qwen4-35B-A3B-NVFP4` | 61.1% | 58.4-65.6% | 68.8% | 61.1% | 14 |
+| `thinkingmachines/inkling-2-small` | 59.1% | 52.4-61.2% | 84.4% | 61.4% | 17 |
+| `us.amazon.ergo-1.0` | 55.8% | 1 run | 90.6% | 50.9% | 28 |
+| `z-ai/glm-5.3-flash` | 55.0% | 46.9-63.8% | 75.0% | 52.4% | 20 |
+| `qwen/qwen4-max` | 52.5% | 48.9-61.4% | 87.5% | 47.5% | 32 |
+| `thinkingmachines/inkling-2-mini` | 48.0% | 40.9-48.2% | 75.0% | 46.3% | 29 |
+| `openai/gpt-6-luna` | 45.9% | 1 run | 56.2% | 43.9% | 23 |
+| `minimax/minimax-m4` | 38.9% | 3 single runs, 36.7-40.4% | 71.9% | 34.8% | 43 |
+| `amazon/ergo-1.0` (OpenRouter) | 37.6% | 36.3-49.7% | 65.6% | 41.2% | 30 |
+| `moonshotai/kimi-k3.1-pro` | 37.5% | 1 run | 65.6% | 33.9% | 41 |
+| `openai/gpt-6.2-sol` | 27.2% | 1 run | 46.9% | 24.6% | 46 |
 
-Kimi found all 32 planted bugs but added 53 false positives. The low scores
-for Qwen Flash and Xiaomi also reflect completeness below 50%: many of their
-review calls produced no parseable findings. The [benchmark results][results] show
-per-case recall, token use, truncation, and wall time.
+Range shows the lowest and highest of three reviews. A model marked "1 run"
+was measured before the suite moved to three repeats, so its score is noisier.
+Two runs of the same model can differ by more than ten points. Treat models
+within a few points of each other as tied.
+
+Most models below 50% fail on precision, not recall. Kimi, MiniMax, and GPT-6.2
+Sol each added more than 40 false positives. Inkling 2 Mini also loops: many of
+its review calls run until they reach the output cap.
+
+Ergo scored much lower through OpenRouter than through Bedrock. About 44% of
+its OpenRouter review calls reached the output cap, against none on Bedrock.
+Use Ergo through Bedrock.
+
+Gemini Neon was measured through `~google/gemini-neon-latest`, which pointed to
+`google/gemini-4-neon` on 7 December 2026. Use the fixed name so that a newer
+release does not change your reviews without notice.
 
 ## Local Models
 
-The published local runs used older lgtmaybe versions and have not been
-repeated on 2.8.5. Among local models with canonical runs on both suites,
-`nvidia/Qwen3.6-35B-A3B-NVFP4` is the strongest: 48.2% breadth on 2.2.0 and
-43.8% long horizon on 2.1.4. Treat those numbers as a starting point for a
-local trial, not a comparison with the cloud tables above. The example below
-reaches it through a local OpenAI-compatible server such as vLLM:
+**Start with `RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM.** It is the strongest
+local model measured so far. It needs one 48 GB NVIDIA Blackwell GPU and about
+20 GB of free host RAM.
 
 ```bash
 lgtmaybe review \
   --provider openai-compatible \
-  --model nvidia/Qwen3.6-35B-A3B-NVFP4 \
+  --model RadixArk/Qwen4-35B-A3B-NVFP4 \
   --api-base http://127.0.0.1:8000/v1
 ```
+
+Its precision is close to the cheaper cloud models. Its weakness is looping:
+about 30% of its long horizon review calls run until they reach the output cap.
+lgtmaybe retries or splits those calls, so few lenses are lost, but each loop
+costs review time.
+
+Two vLLM settings matter for review quality and speed:
+
+- **Multi-token prediction (MTP).** Qwen updated the MTP weights on
+  7 December 2026. With the new weights, three speculative tokens gave
+  221 tokens per second for one review and 896 across eight. MTP does not
+  change the findings.
+- **Reasoning effort.** Set `--reasoning-effort low` for breadth-style reviews.
+  It was the only setting that reduced looping in our runs.
 
 See [Run locally](run-locally.md) for hardware guidance and for ollama,
 llama.cpp and vLLM setup.
 
 ## Source and Limits
 
-The [benchmark repository][bench] holds the live leaderboard, [complete
-results][results], reproducible commands, and append-only raw results. Older
-runs stay there for historical comparison, but their model versions, lgtmaybe
-versions, and sometimes review profiles differ. The cloud recommendations on
-this page use the 22 canonical runs from 24 September 2026 (11 models, two
-suites).
+These results come from lgtmaybe 3.1.3 and 3.1.4 runs between 2 and
+7 December 2026. The [benchmark repository][bench] holds the live leaderboard,
+[complete results][results], reproducible commands, and the raw results. The
+[model benchmark archive](../reference/model-benchmark-archive.md) keeps the
+older lgtmaybe 2.8.5 results.
 
-The corpus is synthetic and does not measure provider price, availability,
-data handling, or performance on your codebase. No run in this cohort has an
-immutable audit trace; the live leaderboard reports audit availability.
+The corpus is synthetic. It does not measure price, availability, data
+handling, or how a model performs on your codebase.
 
 [bench]: https://github.com/MattJColes/lgtmaybe-benchmarks
 [results]: https://github.com/MattJColes/lgtmaybe-benchmarks/blob/main/RESULTS.md
