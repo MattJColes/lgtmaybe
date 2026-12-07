@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.5](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.4...lgtmaybe-v3.1.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* update model guidance and the OpenRouter suggestion to lgtmaybe 3.x results ([#904](https://github.com/MattJColes/lgtmaybe/issues/904)) ([73faff6](https://github.com/MattJColes/lgtmaybe/commit/73faff6c7bd6f56ad3cfca5f243515c0c1080ee7))
+
 ## [3.1.4](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.3...lgtmaybe-v3.1.4) (2026-12-07)
 
 
