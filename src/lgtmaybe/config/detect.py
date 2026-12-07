@@ -33,7 +33,7 @@ from lgtmaybe.providers.factory import DEFAULT_OLLAMA_BASE
 #: OpenAI-compatible server serves), so there is nothing sensible to guess.
 SUGGESTED_MODELS: dict[Provider, str | None] = {
     Provider.openai: "gpt-5.5",
-    Provider.openrouter: "google/gemini-3.8-flash",
+    Provider.openrouter: "google/gemini-4-neon",
     Provider.anthropic: "claude-sonnet-4-6",
     Provider.bedrock: "us.anthropic.claude-sonnet-4-6",
     Provider.vertex: "gemini-3.8-flash",
