@@ -78,7 +78,9 @@ With a 48 GB NVIDIA Blackwell GPU and vLLM, use
 `RadixArk/Qwen4-35B-A3B-NVFP4` instead. It is the strongest local model in our
 benchmarks, and it serves eight reviews at once with a 327,680-token context
 window. [Choose a review model](choose-a-review-model.md#local-models) has its
-scores and the vLLM settings that matter.
+scores and the vLLM settings that matter. For faster reviews on the same GPU,
+`ukisai/Swift-Qwen4-35B-A3B` on Basalt scores the same on small changes and a
+few points lower on large diffs.
 
 Smaller models work too, but accuracy falls off. You will miss subtler
 findings. You may also need `--no-reflect`, because the
