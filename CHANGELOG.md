@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.7](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.6...lgtmaybe-v3.1.7) (2026-12-12)
+
+
+### Documentation
+
+* simplify local model guidance and drop the 48 GB GPU requirement ([#908](https://github.com/MattJColes/lgtmaybe/issues/908)) ([9d560be](https://github.com/MattJColes/lgtmaybe/commit/9d560bee59178769b57aea2e0dd9d28985b26594))
+
 ## [3.1.6](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.5...lgtmaybe-v3.1.6) (2026-12-12)
 
 
