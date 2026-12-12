@@ -74,13 +74,11 @@ review [lenses](../reference/glossary.md#lens) without a data-centre GPU. Each
 runtime names it differently: `qwen3.6:27b` on ollama, a GGUF file on llama.cpp
 and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
 
-With a 48 GB NVIDIA Blackwell GPU and vLLM, use
-`RadixArk/Qwen4-35B-A3B-NVFP4` instead. It is the strongest local model in our
-benchmarks, and it serves eight reviews at once with a 327,680-token context
-window. [Choose a review model](choose-a-review-model.md#local-models) has its
-scores and the vLLM settings that matter. For faster reviews on the same GPU,
-`ukisai/Swift-Qwen4-35B-A3B` on Basalt scores the same on small changes and a
-few points lower on large diffs.
+With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead:
+`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM scores best locally, and
+`ukisai/Swift-Qwen4-35B-A3B` on Basalt is about twice as fast and runs on cards
+down to 16 GB. [Choose a review model](choose-a-review-model.md#local-models)
+compares them.
 
 Smaller models work too, but accuracy falls off. You will miss subtler
 findings. You may also need `--no-reflect`, because the
