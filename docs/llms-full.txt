@@ -516,8 +516,8 @@ If Sonnet does not suit your budget or provider, pick by need:
 | Strong non-Anthropic model | `google/gemini-4-neon` | 82.2% | 70.5% |
 | Lower cost, any diff size | `anthropic/claude-haiku-5.5` | 75.4% | 69.4% |
 | Lowest cost, small changes | `thinkingmachines/inkling-2-mini` | 80.2% | 48.0% |
-| Local, on one 48 GB GPU | `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 61.1% |
-| Local, fastest and fewest tokens | `ukisai/Swift-Qwen4-35B-A3B` | 71.5% | 56.6% |
+| Local, best on large diffs | `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 61.1% |
+| Local, fastest | `ukisai/Swift-Qwen4-35B-A3B` | 71.5% | 56.6% |
 
 These results come from a synthetic corpus, not your repository. Try the
 candidates on recent pull requests before you choose a team default. See
@@ -610,44 +610,24 @@ release does not change your reviews without notice.
 
 ## Local Models
 
-**Start with `RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM.** It is the strongest
-local model measured so far. It needs one 48 GB NVIDIA Blackwell GPU and about
-20 GB of free host RAM.
+Both measured local models are Qwen4 35B-A3B in NVFP4, so they need an NVIDIA
+Blackwell GPU. Both were benchmarked on a 48 GB card; smaller cards work with
+a shorter context window.
 
-```bash
-lgtmaybe review \
-  --provider openai-compatible \
-  --model RadixArk/Qwen4-35B-A3B-NVFP4 \
-  --api-base http://127.0.0.1:8000/v1
-```
+| | `RadixArk/Qwen4-35B-A3B-NVFP4` | `ukisai/Swift-Qwen4-35B-A3B` |
+|---|---|---|
+| Server | vLLM | Basalt |
+| Small changes | 71.4% | 71.5% |
+| Large diffs | **61.1%** | 56.6% |
+| Speed, 1 review / 8 reviews | 221 / 896 tok/s | **607 / 1,310 tok/s** |
+| Calls that hit the output cap | about 30% on large diffs | none |
+| Smallest GPU | 48 GB measured; smaller untested | 16 GB (experts move to RAM) |
 
-Its precision is close to the cheaper cloud models. Its weakness is looping:
-about 30% of its long horizon review calls run until they reach the output cap.
-lgtmaybe retries or splits those calls, so few lenses are lost, but each loop
-costs review time.
+**Pick RadixArk** for the best local score on large diffs. **Pick Swift** when
+review time matters: it ties on small changes, runs about twice as fast, uses
+about half the tokens, and never loops.
 
-Two vLLM settings matter for review quality and speed:
-
-- **Multi-token prediction (MTP).** Qwen updated the MTP weights on
-  7 December 2026. With the new weights, three speculative tokens gave
-  221 tokens per second for one review and 896 across eight. MTP does not
-  change the findings.
-- **Reasoning effort.** Set `--reasoning-effort low` for breadth-style reviews.
-  It was the only setting that reduced looping in our runs.
-
-### Faster: Swift Qwen4 on Basalt
-
-`ukisai/Swift-Qwen4-35B-A3B` is a Qwen4 35B-A3B build for the Basalt server, on
-the same 48 GB Blackwell GPU. It ties RadixArk on small changes (71.5% vs
-71.4%) and trails it on large diffs (56.6% vs 61.1%). On large diffs it finds
-more planted bugs but adds more false positives.
-
-It is much faster and does not loop. It used about half the output and reasoning
-tokens of RadixArk, and none of its review calls reached the output cap. On
-11 December 2026, Basalt v0.7.3 served it at 607 tokens per second for one
-review and 1,310 across eight. Each request can use a 1,048,576-token context
-window. Basalt requires an API key on any address beyond localhost, so pass it
-with `OPENAI_COMPATIBLE_API_KEY`:
+Point lgtmaybe at either server's OpenAI-compatible endpoint:
 
 ```bash
 OPENAI_COMPATIBLE_API_KEY=<key> lgtmaybe review \
@@ -656,8 +636,16 @@ OPENAI_COMPATIBLE_API_KEY=<key> lgtmaybe review \
   --api-base http://127.0.0.1:8000/v1
 ```
 
-Pick Swift when review time matters more than the last few points on large
-diffs.
+Basalt requires the API key on any address beyond localhost; vLLM needs it only
+if you started it with `--api-key`.
+
+Two settings matter:
+
+- **Reasoning effort `low`.** It was the only setting that reduced RadixArk's
+  looping.
+- **Speculative decoding.** Use vLLM's multi-token prediction with three tokens
+  (Qwen's 7 December 2026 MTP weights), or Basalt's default DFlash 2 drafter.
+  Neither changes the findings.
 
 See [Run locally](run-locally.md) for hardware guidance and for ollama,
 llama.cpp and vLLM setup.
@@ -3459,13 +3447,11 @@ review [lenses](../reference/glossary.md#lens) without a data-centre GPU. Each
 runtime names it differently: `qwen3.6:27b` on ollama, a GGUF file on llama.cpp
 and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
 
-With a 48 GB NVIDIA Blackwell GPU and vLLM, use
-`RadixArk/Qwen4-35B-A3B-NVFP4` instead. It is the strongest local model in our
-benchmarks, and it serves eight reviews at once with a 327,680-token context
-window. [Choose a review model](choose-a-review-model.md#local-models) has its
-scores and the vLLM settings that matter. For faster reviews on the same GPU,
-`ukisai/Swift-Qwen4-35B-A3B` on Basalt scores the same on small changes and a
-few points lower on large diffs.
+With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead:
+`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM scores best locally, and
+`ukisai/Swift-Qwen4-35B-A3B` on Basalt is about twice as fast and runs on cards
+down to 16 GB. [Choose a review model](choose-a-review-model.md#local-models)
+compares them.
 
 Smaller models work too, but accuracy falls off. You will miss subtler
 findings. You may also need `--no-reflect`, because the
