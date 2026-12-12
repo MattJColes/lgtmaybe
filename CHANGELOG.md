@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.6](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.5...lgtmaybe-v3.1.6) (2026-12-12)
+
+
+### Documentation
+
+* add Swift-Qwen4-35B-A3B on Basalt to the model guide ([#906](https://github.com/MattJColes/lgtmaybe/issues/906)) ([84918ae](https://github.com/MattJColes/lgtmaybe/commit/84918aea313a71e82aa07538728f2b8dccabaf02))
+
 ## [3.1.5](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.4...lgtmaybe-v3.1.5) (2026-12-07)
 
 
