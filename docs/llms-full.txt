@@ -501,8 +501,8 @@ Until a provider is configured (by `config init`, a `.lgtmaybe.yml`, or
 
 # Choose a Review Model
 
-**Start with Claude Sonnet 5.5.** It led both benchmark suites on lgtmaybe 3.x,
-with the best precision and the fewest false positives.
+**Start with Claude Sonnet 5.5.** It has the best score on small changes and
+stays near the top on large diffs.
 
 ```bash
 lgtmaybe review --provider bedrock --model us.anthropic.claude-sonnet-5-5
@@ -513,11 +513,11 @@ If Sonnet does not suit your budget or provider, pick by need:
 | Need | Model | Small changes | Large diffs |
 |---|---|---:|---:|
 | Best reviews | `us.anthropic.claude-sonnet-5-5` | 90.8% | 76.7% |
+| Best on large diffs | `anthropic/claude-sonnet-4.6` | 74.8% | 84.7% |
 | Strong non-Anthropic model | `google/gemini-4-neon` | 82.2% | 70.5% |
 | Lower cost, any diff size | `anthropic/claude-haiku-5.5` | 75.4% | 69.4% |
 | Lowest cost, small changes | `thinkingmachines/inkling-2-mini` | 80.2% | 48.0% |
-| Local, best on large diffs | `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 61.1% |
-| Local, fastest | `ukisai/Swift-Qwen4-35B-A3B` | 71.5% | 56.6% |
+| Local | `ukisai/Swift-Qwen4-35B-A3B` (NVFP4 KV cache) | 70.4% | 59.9–62.5% |
 
 These results come from a synthetic corpus, not your repository. Try the
 candidates on recent pull requests before you choose a team default. See
@@ -548,8 +548,15 @@ The tables include local models too, so you can compare them on the same suites.
 | Model | Score | Recall | Precision | False positives | Clean pass |
 |---|---:|---:|---:|---:|---:|
 | `us.anthropic.claude-sonnet-5-5` | **90.8%** | 91.4% | 91.4% | 6 | 77.8% |
+| `anthropic/claude-fable-5.2` | 89.2% | 92.9% | 89.2% | 8 | 77.8% |
+| `anthropic/claude-opus-4.7` | 89.1% | 90.0% | 88.9% | 8 | 77.8% |
 | `us.anthropic.claude-opus-5-5` | 85.9% | 91.4% | 84.6% | 12 | 66.7% |
+| `anthropic/claude-opus-4.8` | 84.2% | 90.0% | 83.1% | 13 | 77.8% |
+| `anthropic/claude-opus-4.6` | 83.5% | 74.3% | 84.8% | 10 | 66.7% |
+| `anthropic/claude-opus-5` | 83.3% | 88.6% | 82.1% | 14 | 55.6% |
 | `google/gemini-4-neon` | 82.2% | 85.7% | 81.3% | 14 | 77.8% |
+| `z-ai/glm-5.4` | 81.2% | 78.6% | 82.6% | 12 | 66.7% |
+| `anthropic/claude-sonnet-5` | 80.9% | 81.4% | 80.8% | 14 | 77.8% |
 | `thinkingmachines/inkling-2-mini` | 80.2% | 85.7% | 79.5% | 16 | 77.8% |
 | `us.amazon.ergo-1.0` | 77.6% | 78.6% | 79.1% | 15 | 88.9% |
 | `qwen/qwen4-max` | 77.3% | 78.6% | 77.0% | 17 | 55.6% |
@@ -557,10 +564,12 @@ The tables include local models too, so you can compare them on the same suites.
 | `z-ai/glm-5.3-flash` | 76.7% | 72.9% | 80.6% | 12 | 77.8% |
 | `anthropic/claude-haiku-5.5` | 75.4% | 67.1% | 77.3% | 15 | 77.8% |
 | `moonshotai/kimi-k3.1-pro` | 75.1% | 72.9% | 75.7% | 17 | 77.8% |
+| `anthropic/claude-sonnet-4.6` | 74.8% | 65.7% | 77.4% | 14 | 66.7% |
 | `thinkingmachines/inkling-2-small` | 74.7% | 87.1% | 80.8% | 15 | 77.8% |
 | `ukisai/Swift-Qwen4-35B-A3B` | 71.5% | 70.0% | 71.8% | 20 | 66.7% |
 | `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 74.3% | 71.1% | 22 | 66.7% |
 | `local-inference-lab/Qwen4-35B-A3B-NVFP4` | 69.7% | 78.6% | 70.0% | 24 | 66.7% |
+| `openai/gpt-6.3-astra` | 68.2% | 68.6% | 69.4% | 22 | 88.9% |
 | `minimax/minimax-m4` | 67.5% | 50.0% | 73.6% | 14 | 77.8% |
 | `openai/gpt-6.2-sol` | 66.6% | 62.9% | 68.3% | 20 | 77.8% |
 | `openai/gpt-6-luna` | 63.8% | 42.9% | 75.0% | 10 | 77.8% |
@@ -573,19 +582,28 @@ lenses returned nothing, which pulled its score down.
 
 | Model | Score | Range | Recall | Precision | False positives |
 |---|---:|---|---:|---:|---:|
-| `us.anthropic.claude-sonnet-5-5` | **76.7%** | 1 run | 84.4% | 75.0% | 9 |
+| `anthropic/claude-sonnet-4.6` | **84.7%** | 84.7% all three | 65.6% | 91.3% | 2 |
+| `anthropic/claude-opus-4.6` | 76.9% | 76.9% all three | 75.0% | 77.4% | 7 |
+| `us.anthropic.claude-sonnet-5-5` | 76.7% | 1 run | 84.4% | 75.0% | 9 |
+| `anthropic/claude-opus-4.8` | 73.9% | 66.7-74.5% | 81.2% | 71.8% | 11 |
 | `google/gemini-4-neon` | 70.5% | 61.5-72.7% | 96.9% | 66.0% | 16 |
 | `anthropic/claude-haiku-5.5` | 69.4% | 62.5-73.5% | 68.8% | 67.6% | 12 |
+| `anthropic/claude-opus-4.7` | 69.1% | 52.3-75.0% | 81.2% | 66.7% | 13 |
+| `anthropic/claude-sonnet-5` | 68.6% | 60.2-72.9% | 87.5% | 65.1% | 15 |
 | `us.anthropic.claude-opus-5-5` | 66.3% | 1 run | 81.2% | 63.4% | 15 |
+| `z-ai/glm-5.4` | 66.3% | 61.4-68.6% | 84.4% | 63.4% | 15 |
 | `deepseek/deepseek-v4.1-flash-1017` | 61.3% | 55.9-62.5% | 84.4% | 57.8% | 19 |
 | `RadixArk/Qwen4-35B-A3B-NVFP4` | 61.1% | 58.4-65.6% | 68.8% | 61.1% | 14 |
 | `thinkingmachines/inkling-2-small` | 59.1% | 52.4-61.2% | 84.4% | 61.4% | 17 |
-| `ukisai/Swift-Qwen4-35B-A3B` | 56.6% | 51.3-59.1% | 75.0% | 53.3% | 21 |
+| `anthropic/claude-opus-5` | 56.8% | 47.4-61.4% | 81.2% | 53.2% | 22 |
+| `ukisai/Swift-Qwen4-35B-A3B` (int8 KV) | 56.6% | 51.3-59.1% | 75.0% | 53.3% | 21 |
 | `us.amazon.ergo-1.0` | 55.8% | 1 run | 90.6% | 50.9% | 28 |
 | `z-ai/glm-5.3-flash` | 55.0% | 46.9-63.8% | 75.0% | 52.4% | 20 |
 | `qwen/qwen4-max` | 52.5% | 48.9-61.4% | 87.5% | 47.5% | 32 |
 | `thinkingmachines/inkling-2-mini` | 48.0% | 40.9-48.2% | 75.0% | 46.3% | 29 |
 | `openai/gpt-6-luna` | 45.9% | 1 run | 56.2% | 43.9% | 23 |
+| `anthropic/claude-fable-5.2` | 44.4% | 41.7-46.7% | 84.4% | 39.7% | 41 |
+| `openai/gpt-6.3-astra` | 36.4% | 34.7-37.5% | 50.0% | 34.0% | 31 |
 | `minimax/minimax-m4` | 38.9% | 3 single runs, 36.7-40.4% | 71.9% | 34.8% | 43 |
 | `amazon/ergo-1.0` (OpenRouter) | 37.6% | 36.3-49.7% | 65.6% | 41.2% | 30 |
 | `moonshotai/kimi-k3.1-pro` | 37.5% | 1 run | 65.6% | 33.9% | 41 |
@@ -595,6 +613,11 @@ Range shows the lowest and highest of three reviews. A model marked "1 run"
 was measured before the suite moved to three repeats, so its score is noisier.
 Two runs of the same model can differ by more than ten points. Treat models
 within a few points of each other as tied.
+
+Newer Claude models do not score higher on large diffs. Sonnet 4.6 reports
+fewer bugs than most but almost never a wrong one, so it leads this suite.
+Fable 5.2 and Opus 5 find as many bugs as the best but add far more false
+positives.
 
 Most models below 50% fail on precision, not recall. Kimi, MiniMax, and GPT-6.2
 Sol each added more than 40 false positives. Inkling 2 Mini also loops: many of
@@ -614,18 +637,20 @@ Both measured local models are Qwen4 35B-A3B in NVFP4, so they need an NVIDIA
 Blackwell GPU. Both were benchmarked on a 48 GB card; smaller cards work with
 a shorter context window.
 
-| | `RadixArk/Qwen4-35B-A3B-NVFP4` | `ukisai/Swift-Qwen4-35B-A3B` |
+| | `ukisai/Swift-Qwen4-35B-A3B` | `RadixArk/Qwen4-35B-A3B-NVFP4` |
 |---|---|---|
-| Server | vLLM | Basalt |
-| Small changes | 71.4% | 71.5% |
-| Large diffs | **61.1%** | 56.6% |
-| Speed, 1 review / 8 reviews | 221 / 896 tok/s | **607 / 1,310 tok/s** |
-| Calls that hit the output cap | about 30% on large diffs | none |
-| Smallest GPU | 48 GB measured; smaller untested | 16 GB (experts move to RAM) |
+| Server | Basalt, `--kv nvfp4` | vLLM |
+| Small changes | 70.4% | 71.4% |
+| Large diffs | 59.9–62.5% (two runs) | 61.1% |
+| Speed, 1 review / 8 reviews | **607 / 1,310 tok/s** | 221 / 896 tok/s |
+| Calls that hit the output cap | none | about 30% on large diffs |
+| Smallest GPU | 16 GB (experts move to RAM) | 48 GB measured; smaller untested |
 
-**Pick RadixArk** for the best local score on large diffs. **Pick Swift** when
-review time matters: it ties on small changes, runs about twice as fast, uses
-about half the tokens, and never loops.
+**Start with Swift on Basalt.** It scores the same as RadixArk on both suites,
+runs about twice as fast, and never loops. Run it with Basalt's NVFP4 KV cache
+(`--kv nvfp4`): Swift was trained for NVFP4, and with the int8 cache it scored
+50.0–59.1% on large diffs across twelve repeats, against 59.9–63.8% across six
+with NVFP4. Small changes score the same on either cache.
 
 Point lgtmaybe at either server's OpenAI-compatible endpoint:
 
@@ -639,21 +664,25 @@ OPENAI_COMPATIBLE_API_KEY=<key> lgtmaybe review \
 Basalt requires the API key on any address beyond localhost; vLLM needs it only
 if you started it with `--api-key`.
 
-Two settings matter:
+Settings:
 
-- **Reasoning effort `low`.** It was the only setting that reduced RadixArk's
-  looping.
-- **Speculative decoding.** Use vLLM's multi-token prediction with three tokens
-  (Qwen's 7 December 2026 MTP weights), or Basalt's default DFlash 2 drafter.
-  Neither changes the findings.
+- **Reasoning effort.** It does not change Swift's scores: `low`, `high` and
+  `xhigh` all land within a few points, and `low` takes half the time. On
+  RadixArk, `low` was the only setting that reduced looping.
+- **Speculative decoding.** Use Basalt's default DFlash 2 drafter, or vLLM's
+  multi-token prediction with three tokens (Qwen's 7 December 2026 MTP
+  weights). Neither changes the findings.
+
+On these suites the local models score close to Claude Sonnet 4.6 on small
+changes (74.8%) and to DeepSeek V4.1 Flash on large diffs (61.3%).
 
 See [Run locally](run-locally.md) for hardware guidance and for ollama,
 llama.cpp and vLLM setup.
 
 ## Source and Limits
 
-These results come from lgtmaybe 3.1.3 to 3.1.5 runs between 2 and
-11 December 2026. The [benchmark repository][bench] holds the live leaderboard,
+These results come from lgtmaybe 3.1.3 to 3.1.7 runs between 2 and
+12 December 2026. The [benchmark repository][bench] holds the live leaderboard,
 [complete results][results], reproducible commands, and the raw results. The
 [model benchmark archive](../reference/model-benchmark-archive.md) keeps the
 older lgtmaybe 2.8.5 results.
@@ -3447,10 +3476,10 @@ review [lenses](../reference/glossary.md#lens) without a data-centre GPU. Each
 runtime names it differently: `qwen3.6:27b` on ollama, a GGUF file on llama.cpp
 and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
 
-With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead:
-`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM scores best locally, and
-`ukisai/Swift-Qwen4-35B-A3B` on Basalt is about twice as fast and runs on cards
-down to 16 GB. [Choose a review model](choose-a-review-model.md#local-models)
+With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead. Run
+`ukisai/Swift-Qwen4-35B-A3B` on Basalt with `--kv nvfp4`: it scores best
+locally and runs on cards down to 16 GB. It is about twice as fast as
+`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM. [Choose a review model](choose-a-review-model.md#local-models)
 compares them.
 
 Smaller models work too, but accuracy falls off. You will miss subtler
