@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.8](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.7...lgtmaybe-v3.1.8) (2026-12-12)
+
+
+### Documentation
+
+* add older Claude, GLM 5.4 and GPT-6.3 Astra results; recommend Swift with NVFP4 KV ([#910](https://github.com/MattJColes/lgtmaybe/issues/910)) ([12f975c](https://github.com/MattJColes/lgtmaybe/commit/12f975cf18b1a39be840c846ca86b378c3cee744))
+
 ## [3.1.7](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.6...lgtmaybe-v3.1.7) (2026-12-12)
 
 
