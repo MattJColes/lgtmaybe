@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.9](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.8...lgtmaybe-v3.1.9) (2026-12-13)
+
+
+### Documentation
+
+* add Qwen3.8, Inkling Small and Gemma 4 benchmark results ([#912](https://github.com/MattJColes/lgtmaybe/issues/912)) ([c83c7d6](https://github.com/MattJColes/lgtmaybe/commit/c83c7d68291083dec57f6bf46cb470f235da1a97))
+* show one benchmark score per model instead of ranges ([#914](https://github.com/MattJColes/lgtmaybe/issues/914)) ([4820ff6](https://github.com/MattJColes/lgtmaybe/commit/4820ff6a55ab70fdeddd911f788145349b626674))
+
 ## [3.1.8](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.7...lgtmaybe-v3.1.8) (2026-12-12)
 
 
