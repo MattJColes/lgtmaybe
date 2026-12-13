@@ -495,6 +495,8 @@ Maintainer setup: `docs/how-to/releasing.md`.
   touch `ReviewConfig`. `docs/llms.txt` and `docs/llms-full.txt` come from `uv
   run python docs/generate_llms_txt.py` (`tests/docs/test_llms_txt_fresh.py`);
   regenerate after any docs edit.
+- **Benchmark scores in docs:** one score per model per suite, the median of
+  its latest canonical run. Never show min–max ranges or spreads across runs.
 - **Docs prose** follows `docs/how-to/write-docs.md`: written for an engineer
   new to the project, short sentences, project terms linked to
   `docs/reference/glossary.md` (acronym tooltips in
