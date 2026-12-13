@@ -69,13 +69,17 @@ The tables include local models too, so you can compare them on the same suites.
 | `moonshotai/kimi-k3.1-pro` | 75.1% | 72.9% | 75.7% | 17 | 77.8% |
 | `anthropic/claude-sonnet-4.6` | 74.8% | 65.7% | 77.4% | 14 | 66.7% |
 | `thinkingmachines/inkling-2-small` | 74.7% | 87.1% | 80.8% | 15 | 77.8% |
+| `qwen/qwen3.8-27b` | 72.1% | 64.3% | 75.8% | 15 | 66.7% |
 | `ukisai/Swift-Qwen4-35B-A3B` | 71.5% | 70.0% | 71.8% | 20 | 66.7% |
 | `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 74.3% | 71.1% | 22 | 66.7% |
 | `local-inference-lab/Qwen4-35B-A3B-NVFP4` | 69.7% | 78.6% | 70.0% | 24 | 66.7% |
 | `openai/gpt-6.3-astra` | 68.2% | 68.6% | 69.4% | 22 | 88.9% |
+| `qwen/qwen3.8-flash` | 68.0% | 65.7% | 69.5% | 19 | 66.7% |
 | `minimax/minimax-m4` | 67.5% | 50.0% | 73.6% | 14 | 77.8% |
 | `openai/gpt-6.2-sol` | 66.6% | 62.9% | 68.3% | 20 | 77.8% |
 | `openai/gpt-6-luna` | 63.8% | 42.9% | 75.0% | 10 | 77.8% |
+| `thinkingmachines/inkling-small` | 56.6% | 51.4% | 72.5% | 14 | 66.7% |
+| `google/gemma-4-26b-a4b-it` | 55.3% | 64.3% | 64.2% | 24 | 66.7% |
 
 Clean pass is the share of the nine clean changes on which the model returned
 no findings. Inkling 2 Small has recall close to the top, but about 10% of its
@@ -93,15 +97,20 @@ lenses returned nothing, which pulled its score down.
 | `anthropic/claude-haiku-5.5` | 69.4% | 62.5-73.5% | 68.8% | 67.6% | 12 |
 | `anthropic/claude-opus-4.7` | 69.1% | 52.3-75.0% | 81.2% | 66.7% | 13 |
 | `anthropic/claude-sonnet-5` | 68.6% | 60.2-72.9% | 87.5% | 65.1% | 15 |
+| `google/gemma-4-26b-a4b-it` | 67.3% | 62.5-71.4% | 46.9% | 77.8% | 4 |
 | `us.anthropic.claude-opus-5-5` | 66.3% | 1 run | 81.2% | 63.4% | 15 |
 | `z-ai/glm-5.4` | 66.3% | 61.4-68.6% | 84.4% | 63.4% | 15 |
+| `qwen/qwen3.8-flash` | 62.5% | 62.5-69.8% | 71.9% | 61.1% | 14 |
 | `deepseek/deepseek-v4.1-flash-1017` | 61.3% | 55.9-62.5% | 84.4% | 57.8% | 19 |
 | `RadixArk/Qwen4-35B-A3B-NVFP4` | 61.1% | 58.4-65.6% | 68.8% | 61.1% | 14 |
 | `thinkingmachines/inkling-2-small` | 59.1% | 52.4-61.2% | 84.4% | 61.4% | 17 |
 | `anthropic/claude-opus-5` | 56.8% | 47.4-61.4% | 81.2% | 53.2% | 22 |
 | `ukisai/Swift-Qwen4-35B-A3B` (int8 KV) | 56.6% | 51.3-59.1% | 75.0% | 53.3% | 21 |
+| `google/gemma-4-31b-it` | 55.9% | 41.4-65.8% | 68.8% | 56.7% | 13 |
 | `us.amazon.ergo-1.0` | 55.8% | 1 run | 90.6% | 50.9% | 28 |
 | `z-ai/glm-5.3-flash` | 55.0% | 46.9-63.8% | 75.0% | 52.4% | 20 |
+| `thinkingmachines/inkling-small` | 55.0% | 50.0-68.5% | 81.2% | 52.4% | 20 |
+| `qwen/qwen3.8-27b` | 52.6% | 51.8-53.6% | 78.1% | 49.0% | 25 |
 | `qwen/qwen4-max` | 52.5% | 48.9-61.4% | 87.5% | 47.5% | 32 |
 | `thinkingmachines/inkling-2-mini` | 48.0% | 40.9-48.2% | 75.0% | 46.3% | 29 |
 | `openai/gpt-6-luna` | 45.9% | 1 run | 56.2% | 43.9% | 23 |
@@ -125,6 +134,14 @@ positives.
 Most models below 50% fail on precision, not recall. Kimi, MiniMax, and GPT-6.2
 Sol each added more than 40 false positives. Inkling 2 Mini also loops: many of
 its review calls run until they reach the output cap.
+
+Of the smaller models measured on lgtmaybe 3.1.8, Qwen3.8 27B scores best on
+small changes. Gemma 4 26B A4B scores best on large diffs, ahead of several
+cloud models, because it rarely reports a wrong bug. Inkling Small and
+Gemma 4 26B lose points on small changes because some of their review calls
+reach the 16,384-token output cap. Gemma 4 31B and Meta Muse Glimmer 30B have no
+small-change score: their review calls repeat output until they reach the cap,
+even at 32,768 tokens. Muse Glimmer also fails on large diffs.
 
 Ergo scored much lower through OpenRouter than through Bedrock. About 44% of
 its OpenRouter review calls reached the output cap, against none on Bedrock.
