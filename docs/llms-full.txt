@@ -11165,7 +11165,20 @@ the PR) and any custom lenses join the same fan-out.
     with `cache_control`. Backends that cache automatically (OpenAI, Azure,
     DeepSeek) need no marker. On a cache-capable route, every call after a
     batch's first reads the preamble and diff from cache. Other routes get the
-    blocks merged into one plain message and make no caching promise. On big
+    blocks merged into one plain message and make no caching promise.
+
+    A provider will not cache a prefix shorter than the model's minimum, and
+    that minimum differs by model. lgtmaybe reads it from litellm's model map
+    (`prompt_cache_min_tokens`). For example, it is 1,024 tokens for Claude
+    Sonnet 4.5, 2,048 for Gemini 2.5 Pro and 4,096 for Claude Haiku 4.5. When
+    the map has no figure, lgtmaybe uses 1,024, the lowest minimum any marked
+    model has. A prefix under the minimum gets no marker, because the provider
+    would ignore it. The count uses the engine's one tokenizer and only the
+    message text. That usually reads lower than the provider's own count. So
+    near the minimum, lgtmaybe is more likely to skip a marker than to send one
+    the provider ignores.
+
+    On big
     diffs a warm-up primer runs the first lens alone. That way a concurrent
     first wave doesn't pay for several cache writes.
 

@@ -115,14 +115,15 @@ _CACHE_CONTROL_PREFIXES = (
     "openrouter/",
 )
 
-# The LOWEST documented minimum cacheable block across the marked routes, not
-# the highest. A prefix under a model's own minimum is silently not cached (no
-# error), and the minimum is per-model: 1,024 for Claude Sonnet 4.x/Opus 4-4.1
-# and Gemini 2.5 Flash; 2,048 for Claude Haiku 3.5; 4,096 for Claude Opus
-# 4.5+/Haiku 4.5 and Gemini 2.5 Pro. Gating on the lowest means we mark
-# whenever caching *could* engage — raising this to the highest would stop
-# marking in the 1k-4k range and lose real caching on the 1,024-token models.
-# Below the floor, though, no model can cache, so the marker is pure
+# The fallback minimum cacheable block, used only when litellm's model map has
+# no usable ``prompt_cache_min_tokens`` for the model (see
+# :func:`_prompt_cache_min_tokens`). A prefix under a model's own minimum is
+# silently not cached (no error), and the minimum is per-model: 1,024 for
+# Claude Sonnet 4.x/Opus 4-4.1 and Gemini 2.5 Flash; 2,048 for Claude Haiku 3.5
+# and Gemini 2.5 Pro; 4,096 for Claude Opus 4.5+/Haiku 4.5. When the map is
+# silent this is the LOWEST of those, not the highest: gating on the lowest
+# marks whenever caching *could* engage, and a too-low guess costs at most a
+# marker the provider ignores. Below it no model caches, so the marker is pure
 # request-shape churn: skip it and send the message unchanged.
 _MIN_CACHEABLE_TOKENS = 1024
 
@@ -841,6 +842,9 @@ class LiteLLMProvider:
         # pure function of it. Instance-scoped (not lru_cache) so tests that
         # patch the litellm lookup stay isolated.
         self._cache_capable: dict[str, bool] = {}
+        # Memoized per-model minimum cacheable prefix, looked up only for a
+        # model on a breakpoint route (same reasoning as the memo above).
+        self._cache_min_tokens: dict[str, int] = {}
 
     def _honour_route_schema_support(self, model: str, kwargs: dict[str, Any]) -> None:
         """Choose the schema mechanism the ROUTE takes before the first request.
@@ -1652,11 +1656,11 @@ class LiteLLMProvider:
           in the fan-out after the first reads the whole preamble-plus-diff
           prefix from cache. The final (lens) block stays uncached. A
           breakpoint is only emitted once the prefix it closes clears the
-          1,024-token minimum cacheable block (smaller is silently not cached,
-          so the marker would be pure request-shape churn). litellm exposes no
-          per-model threshold (some Opus/Haiku-class models need 4,096), so
-          1,024 is used for all — a too-small block degrades to "not cached",
-          never to an error.
+          model's minimum cacheable block (smaller is silently not cached, so
+          the marker would be pure request-shape churn). The minimum is the
+          model's own ``prompt_cache_min_tokens`` from litellm's model map
+          (4,096 for Haiku 4.5, 1,024 for Sonnet 4.5), else the flat
+          :data:`_MIN_CACHEABLE_TOKENS`; see :func:`_prompt_cache_min_tokens`.
         - Everywhere else (no breakpoint route or capability lookup failure):
           consecutive user messages are merged into one plain string and no
           marker is attached.
@@ -1665,6 +1669,9 @@ class LiteLLMProvider:
             self._cache_capable[model] = _supports_cache_control(model)
         if not self._cache_capable[model]:
             return _merge_user_messages(messages)
+        if model not in self._cache_min_tokens:
+            self._cache_min_tokens[model] = _prompt_cache_min_tokens(model)
+        minimum = self._cache_min_tokens[model]
 
         from lgtmaybe.engine.compress import count_tokens
 
@@ -1674,7 +1681,7 @@ class LiteLLMProvider:
         if sys_index is not None and isinstance(out[sys_index].get("content"), str):
             sys_text = out[sys_index]["content"]
             cumulative = count_tokens(sys_text)
-            if cumulative >= _MIN_CACHEABLE_TOKENS:
+            if cumulative >= minimum:
                 sys_marked: Any = [_cache_block(sys_text)]
                 out[sys_index] = {**out[sys_index], "content": sys_marked}
 
@@ -1684,7 +1691,7 @@ class LiteLLMProvider:
             prefix_texts = [str(m.get("content", "")) for m in run[:-1]]
             cumulative += sum(count_tokens(t) for t in prefix_texts)
             blocks: list[dict[str, Any]] = [{"type": "text", "text": t} for t in prefix_texts]
-            if cumulative >= _MIN_CACHEABLE_TOKENS:
+            if cumulative >= minimum:
                 blocks[-1] = _cache_block(prefix_texts[-1])
             blocks.append({"type": "text", "text": str(run[-1].get("content", ""))})
             merged: Any = blocks
@@ -2109,6 +2116,42 @@ def _supports_cache_control(model: str) -> bool:
         return bool(supports_prompt_caching(model=model))
     except Exception:
         return False
+
+
+def _prompt_cache_min_tokens(model: str) -> int:
+    """The smallest prefix *model* caches, per litellm's model map.
+
+    litellm records the provider's own figure as ``prompt_cache_min_tokens``
+    (4,096 for Claude Haiku 4.5 and Opus 4.5, 1,024 for Sonnet 4.5, 2,048 for
+    Gemini 2.5 Pro). Any other answer (an unmapped model, a lookup error, no
+    field, or a value that is not a positive whole number) is "no opinion" and
+    falls back to :data:`_MIN_CACHEABLE_TOKENS`, so a model without the field
+    is shaped exactly as before. Never raises: caching is an optimisation.
+
+    The map is read directly rather than through litellm's
+    ``get_prompt_cache_min_tokens``, which lets the process-wide
+    ``MINIMUM_PROMPT_CACHE_TOKEN_COUNT`` override win over the per-model figure.
+
+    The prefix is measured with the engine's one ``cl100k_base`` encoder, not
+    the provider's tokenizer, and counts only the message text, not a forced
+    tool schema or message framing. Claude's tokenizer yields more tokens than
+    cl100k for the same text, and the schema sits ahead of the system prompt in
+    the cached order, so the measure is usually low: near the threshold the
+    likelier error is a skipped marker that could have engaged, not a marker
+    the provider ignores (which is harmless anyway). When the encoder cannot
+    load, the engine's character estimate over-counts instead, which errs
+    toward the harmless side.
+    """
+    try:
+        info = litellm.get_model_info(model)
+    except Exception:
+        return _MIN_CACHEABLE_TOKENS
+    value = info.get("prompt_cache_min_tokens") if isinstance(info, Mapping) else None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return _MIN_CACHEABLE_TOKENS
+    return value
 
 
 def _reasoning_tokens(usage: Any) -> int | None:
