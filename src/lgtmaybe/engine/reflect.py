@@ -7,6 +7,7 @@ review calls are, with a lenient parser + keep-all safe default as fallback.
 
 from __future__ import annotations
 
+import functools
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -25,11 +26,20 @@ from lgtmaybe.core.models import (
 )
 from lgtmaybe.core.ports import ProviderClient
 
-from .astgrep import SymbolResolver
+from .astgrep import SymbolResolver, block_kinds_for_path, is_identifier
 from .boundaries import named_definitions
 from .compress import count_tokens, take_lines
 from .conflicts import PRECEDENCE
-from .grounding import DefinitionFinder, excerpt, file_lines
+from .grounding import (
+    MAX_SPAN_LINES,
+    DefinitionFinder,
+    Excerpt,
+    excerpt,
+    file_lines,
+    render_excerpts,
+    shrinking_radii,
+    window_ranges,
+)
 from .injection import neutralise, wrap_hints
 from .parse import coerce_needs, iter_json_values
 from .profiling import timed_complete
@@ -219,6 +229,7 @@ def reflect_findings(
     related_tests: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder | None = None,
+    requested: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[ReviewFinding]:
     """Filter *findings* by asking the provider to score confidence.
 
@@ -232,9 +243,12 @@ def reflect_findings(
     that text read-only, redacts it, and re-judges the deferred findings with it in
     context — bounded to :data:`~lgtmaybe.engine.retrieve.MAX_HOPS` hops. When the
     auditor names a SYMBOL rather than a path, ``resolve_symbol`` (ast-grep) locates
-    the file that defines it so the same fetcher can pull it. With no fetcher (or
-    once the hops/files are exhausted) an unresolved deferral is dropped, consistent
-    with "don't assert a cross-file claim you can't verify".
+    the file that defines it so the same fetcher can pull it. A need the fetch
+    budget cannot meet whole still returns what fits (``_excerpts_of_oversized``),
+    and a need naming a deferred finding's own partly shown file, or a definition
+    in it, is answered from its head text (``requested``). With nothing new to
+    show (or once the hops/files are exhausted) an unresolved deferral is
+    dropped, consistent with "don't assert a cross-file claim you can't verify".
 
     The recheck recurses into this same function with the two keyword-only
     arguments callers leave defaulted: ``hop`` counts the rounds already spent
@@ -248,6 +262,10 @@ def reflect_findings(
     ``find_definitions`` locates the definitions in a large flagged file, so the
     auditor gets the code around each finding (``engine/grounding.py``). It
     defaults to ast-grep (``boundaries.named_definitions``); tests inject fakes.
+    ``requested`` is what a deferral asked to see in a file the auditor saw
+    only in part: the definitions it named there (an empty tuple: the file
+    itself). The recheck shows that file whole if it fits, else excerpts that
+    add those definitions.
 
     ``scan_hints`` are static-analysis hints on files the diff never shows (a
     lockfile advisory). The ones on a finding's own path ground that finding,
@@ -265,6 +283,9 @@ def reflect_findings(
     """
     if not findings:
         return []
+    if hop == 0:
+        # One scan per file text across the audit and its rechecks.
+        find_definitions = functools.lru_cache(maxsize=64)(find_definitions or named_definitions)
     try:
         verdicts, grounded_paths = _audit(
             findings,
@@ -276,6 +297,7 @@ def reflect_findings(
             related_tests=related_tests,
             notices=notices,
             find_definitions=find_definitions or named_definitions,
+            requested=requested or {},
         )
     except Exception:
         # If reflection fails (provider error, quota, unparseable output), keep all
@@ -328,27 +350,48 @@ def reflect_findings(
 
     # Try to resolve the deferral: fetch the named files (read-only, redacted) and
     # re-run the auditor on ONLY the deferred subset with that text in context.
-    if fetch_file is not None and hop < MAX_HOPS:
-        # Only the files RENDERED WHOLE into this pass's grounding block count
-        # as already seen: ``ctx.file_contents`` lists every reviewable changed
-        # file, but the auditor only saw the budget-capped block built from
-        # flagged files, some of them as excerpts — a deferral naming an unshown
-        # or partly shown file must still fetch it, or the deferral can never
-        # resolve and the finding is silently dropped as unverifiable.
-        newly_fetched = resolve_needs(
-            deferred_needs,
-            fetch_file,
-            already=grounded_paths,
-            budget_tokens=max(
-                0, cfg.batching.max_input_tokens // 4
-            ),  # 1/4 of input budget per fetch hop
-            max_files=MAX_FETCH_FILES,
-            resolve_symbol=resolve_symbol,
-        )
-        if newly_fetched:
+    if hop < MAX_HOPS:
+        find = find_definitions or named_definitions
+        budget = max(0, cfg.batching.max_input_tokens // 4)  # 1/4 of input per fetch hop
+        newly_fetched: dict[str, str] = {}
+        if fetch_file is not None:
+            # Only the files RENDERED WHOLE into this pass's grounding block count
+            # as already seen: ``ctx.file_contents`` lists every reviewable changed
+            # file, but the auditor only saw the budget-capped block built from
+            # flagged files, some of them as excerpts — a deferral naming an unshown
+            # or partly shown file must still fetch it, or the deferral can never
+            # resolve and the finding is silently dropped as unverifiable.
+            newly_fetched = dict(
+                resolve_needs(
+                    deferred_needs,
+                    fetch_file,
+                    already=grounded_paths,
+                    budget_tokens=budget,
+                    max_files=MAX_FETCH_FILES,
+                    resolve_symbol=resolve_symbol,
+                )
+            )
+            # A path the fetch budget could not take whole still returns what
+            # fits, rather than nothing.
+            newly_fetched.update(
+                _excerpts_of_oversized(
+                    deferred_needs,
+                    fetch_file,
+                    ctx,
+                    skip=grounded_paths | set(newly_fetched) | {f.path for f in deferred},
+                    budget=budget - sum(count_tokens(t) for t in newly_fetched.values()),
+                    slots=MAX_FETCH_FILES - len(newly_fetched),
+                    window=max(cfg.batching.context_lines, _MIN_WINDOW_LINES),
+                    find_definitions=find,
+                )
+            )
+        # The deferred findings' own files are in hand as head text: a deferral
+        # naming one of them, or a definition in one, is answered from it.
+        in_view = _requested_in_view(deferred, deferred_needs, ctx, grounded_paths, find)
+        if newly_fetched or in_view:
             _log.info(
-                "reflection deferral — fetched files for recheck",
-                extra={"hop": hop + 1, "files": sorted(newly_fetched)},
+                "reflection deferral — rechecking with more code",
+                extra={"hop": hop + 1, "files": sorted(newly_fetched), "in_view": sorted(in_view)},
             )
             # Unrelated patches can consume the entire grounding budget on a large PR.
             # Recheck only deferred findings, retaining their patches and requested files.
@@ -372,7 +415,8 @@ def reflect_findings(
                     scan_hints=scan_hints,
                     related_tests=related_tests,
                     notices=notices,
-                    find_definitions=find_definitions,
+                    find_definitions=find,
+                    requested=in_view,
                 )
             )
             return survivors
@@ -397,6 +441,7 @@ def _audit(
     related_tests: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder = named_definitions,
+    requested: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[dict[int, _ParsedVerdict], set[str]]:
     """Run one auditor completion over *findings*; ``(verdicts, grounded paths)``.
 
@@ -467,6 +512,7 @@ def _audit(
         fetched=fetched,
         window=max(cfg.batching.context_lines, _MIN_WINDOW_LINES),
         find_definitions=find_definitions,
+        requested=requested,
     )
 
     # The diff is attacker-controlled on a fork PR, exactly as it is on the
@@ -578,13 +624,16 @@ def _grounding_block(
     fetched: Mapping[str, str],
     window: int,
     find_definitions: DefinitionFinder,
+    requested: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[str, set[str]]:
     """Redacted head text of the files carrying a finding, fit into *budget_tokens*.
 
     Files in ``{f.path for f in findings}`` are included, walked most-flagged-first
     so the file the auditor most needs lands first. Each is shown whole when it
-    is small, else as excerpts around its findings (:func:`_file_block`). The
-    ``fetched`` text a deferral pulled in follows, verbatim. Each file's text is
+    is small, else as excerpts around its findings (:func:`_file_block`). A
+    file in ``requested`` (a deferral asked for it, or for definitions in it) is
+    shown whole if it fits, else with those definitions added. The ``fetched``
+    text a deferral pulled in follows, verbatim. Each file's text is
     redacted WHOLE before anything slices it (``file_contents`` is RAW head
     text — this is the one leak path to get right).
 
@@ -596,6 +645,7 @@ def _grounding_block(
     """
     if budget_tokens < _MIN_GROUNDING_TOKENS or not (ctx.file_contents or fetched):
         return "", set()
+    requested = requested or {}
 
     by_path: dict[str, list[ReviewFinding]] = {}
     for finding in findings:
@@ -625,7 +675,8 @@ def _grounding_block(
             remaining,
             window=window,
             find_definitions=find_definitions,
-            prefer_whole=asked_whole,
+            prefer_whole=asked_whole or path in requested,
+            names=requested.get(path, ()),
         )
         if rendered is None:
             continue
@@ -654,6 +705,7 @@ def _grounding_block(
             continue
         blocks.append(f"--- {path} (fetched) ---\n{body}")
         remaining -= cost
+        excerpted = excerpted or _ELIDED in body
 
     if not blocks:
         return "", set()
@@ -692,6 +744,7 @@ def _file_block(
     window: int,
     find_definitions: DefinitionFinder,
     prefer_whole: bool,
+    names: Sequence[str] = (),
 ) -> tuple[str, int, str] | None:
     """One flagged file's grounding: ``(block, tokens, kind)``, or None if nothing fits.
 
@@ -700,10 +753,14 @@ def _file_block(
     1. Whole, when the file is small, its lines cannot be trusted, it is a test
        or doc file (the missing-test/doc carve-out turns on seeing all of it),
        or a deferral asked for it — and it fits.
-    2. Excerpts around the findings with an outline, then without the outline.
-       Whole instead when it fits and the excerpt would save under a quarter.
-    3. Last resort, a head+tail cut of the excerpt (or of the whole file when
-       slicing is off for it), so something lands rather than nothing.
+    2. Excerpts around the findings (and any *names* a deferral asked for)
+       with an outline, then without the outline. Whole instead when it fits
+       and the excerpt would save under a quarter.
+    3. Windows around the finding lines, shrunk towards them until they fit:
+       never a cut at both ends, which would drop the finding itself from an
+       excerpt centred on it.
+    4. When the lines cannot be trusted, a head+tail cut of the whole file, as
+       before.
     """
     text = neutralise(redacted)
     full_tokens = count_tokens(text)
@@ -726,25 +783,135 @@ def _file_block(
     # Spans are computed on the redacted text, never the raw file, and the
     # numbering below indexes that same text, line for line (redaction keeps
     # the line count).
-    shown = excerpt(text, targets, find_definitions(redacted, path), window=window)
-    head = f"--- {path} (excerpts) ---\n{shown.body}"
-    tail = (
-        f"\nOutline of the other definitions in {path} (first line only):\n"
-        + "\n".join(shown.outline)
-        if shown.outline
-        else ""
-    )
-    with_outline = head + tail
+    definitions = find_definitions(redacted, path)
+    named = [start for name, start, _end in definitions if name in names]
+    shown = excerpt(text, [*targets, *named], definitions, window=window)
+    label = f"--- {path} (excerpts) ---\n"
+    with_outline = label + _render_excerpt(path, shown)
     cost = count_tokens(with_outline)
     if full_tokens <= remaining and cost * 4 >= full_tokens * 3:
         return whole_block, full_tokens, "whole"
     if cost <= remaining:
         return with_outline, cost, "excerpt"
+    head = label + shown.body
     cost = count_tokens(head)
     if cost <= remaining:
         return head, cost, "excerpt"
-    cut, used = _head_tail(shown.body, remaining)
-    return (f"--- {path} (excerpts) ---\n{cut}", used, "cut") if used > 0 else None
+    for radius in shrinking_radii(MAX_SPAN_LINES // 2):
+        narrow = label + render_excerpts(lines, window_ranges(targets, radius, total=len(lines)))
+        cost = count_tokens(narrow)
+        if cost <= remaining:
+            return narrow, cost, "excerpt"
+    return None
+
+
+# What every elision marker carries (``grounding._elided``).
+_ELIDED = " not shown]"
+
+
+def _render_excerpt(path: str, shown: Excerpt) -> str:
+    """An excerpt's numbered body, then its outline when it has one."""
+    if not shown.outline:
+        return shown.body
+    return (
+        f"{shown.body}\nOutline of the other definitions in {path} (first line only):\n"
+        + "\n".join(shown.outline)
+    )
+
+
+def _symbol_needs(needs: Sequence[str], ctx: PRContext) -> list[str]:
+    """The bare definition names among *needs* (a dotted one by its last segment)."""
+    names = []
+    for need in needs:
+        if _is_path_need(need, ctx):
+            continue
+        name = need.strip().rsplit(".", 1)[-1]
+        if is_identifier(name):
+            names.append(name)
+    return list(dict.fromkeys(names))
+
+
+def _is_path_need(need: str, ctx: PRContext) -> bool:
+    """Whether a deferral's *need* names a file rather than a symbol."""
+    return (
+        need in ctx.file_contents
+        or "/" in need
+        or "\\" in need
+        or block_kinds_for_path(need) is not None
+    )
+
+
+def _requested_in_view(
+    deferred: list[ReviewFinding],
+    needs: Sequence[str],
+    ctx: PRContext,
+    grounded: set[str],
+    find_definitions: DefinitionFinder,
+) -> dict[str, tuple[str, ...]]:
+    """What a deferral asked to see in a deferred finding's own, partly shown file.
+
+    ``{path: names}``: the definitions named in *needs* that the file holds, or
+    ``()`` when the need named the file itself. The head text is already in
+    hand, so this costs no fetch, and a request the fetch budget could not meet
+    (the file is too big to send whole) is still answered: the recheck shows
+    the file whole if it fits, else excerpts with those definitions added.
+    Files shown whole already are skipped: there is nothing more to show.
+    """
+    symbols = _symbol_needs(needs, ctx)
+    out: dict[str, tuple[str, ...]] = {}
+    for path in dict.fromkeys(f.path for f in deferred):
+        raw = ctx.file_contents.get(path)
+        if path in grounded or not raw:
+            continue
+        if path in needs:
+            out[path] = ()
+        if symbols:
+            defined = {name for name, _start, _end in find_definitions(redact(raw), path)}
+            hits = tuple(name for name in symbols if name in defined)
+            if hits:
+                out[path] = (*out.get(path, ()), *hits)
+    return out
+
+
+def _excerpts_of_oversized(
+    needs: Sequence[str],
+    fetch_file: FileFetcher,
+    ctx: PRContext,
+    *,
+    skip: set[str],
+    budget: int,
+    slots: int,
+    window: int,
+    find_definitions: DefinitionFinder,
+) -> dict[str, str]:
+    """What fits of each requested file the fetch could not take whole.
+
+    For a path need left unfetched (the file is bigger than the fetch budget),
+    its redacted text is excerpted: the opening lines, any definitions the
+    needs name in it, and the outline of the rest, as much as *budget* allows.
+    Head text in hand is used before a fetch. Redacted whole before slicing.
+    """
+    symbols = _symbol_needs(needs, ctx)
+    out: dict[str, str] = {}
+    for need in dict.fromkeys(needs):
+        if len(out) >= slots or budget < _MIN_GROUNDING_TOKENS:
+            break
+        if need in skip or not _is_path_need(need, ctx):
+            continue
+        raw = ctx.file_contents.get(need) or fetch_file(need)
+        if not raw:
+            continue
+        redacted = redact(raw)
+        definitions = find_definitions(redacted, need)
+        named = [start for name, start, _end in definitions if name in symbols]
+        shown = excerpt(redacted, named, definitions, window=window)
+        for text in (_render_excerpt(need, shown), shown.body):
+            cost = count_tokens(text)
+            if cost <= budget:
+                out[need] = text
+                budget -= cost
+                break
+    return out
 
 
 def _head_tail(text: str, max_tokens: int) -> tuple[str, int]:
