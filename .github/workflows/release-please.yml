@@ -31,7 +31,7 @@ jobs:
       release_created: ${{ steps.rp.outputs.release_created }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5
         id: rp
         with:
           config-file: release-please-config.json
@@ -44,11 +44,11 @@ jobs:
       # `uv lock` is the only correct fix: uv.lock holds a `version` key per
       # dependency, so a text/TOML updater aimed at it could rewrite the wrong
       # one — and silently no-ops if its path stops matching.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ steps.rp.outputs.pr }}
         with:
           ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         if: ${{ steps.rp.outputs.pr }}
         with:
           python-version: "3.12"
@@ -102,7 +102,7 @@ jobs:
     permissions:
       id-token: write # trusted publishing — no PyPI token in secrets
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tag || needs.release-please.outputs.tag_name }}
       - name: Install uv
