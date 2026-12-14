@@ -170,6 +170,18 @@ def test_dogfood_reviews_with_a_benchmarked_deepseek_model_on_openrouter() -> No
         )
 
 
+def test_dogfood_turns_deepseek_reasoning_off() -> None:
+    """DeepSeek's thinking outgrows the cap, so the dogfood starts with it off.
+
+    On its first dogfood review (#930) four of five lenses spent the whole
+    16,384-token `max_tokens` ceiling on reasoning at `medium`, then again at
+    `low`, and only answered on the ladder's reasoning-off rung. Starting there
+    skips two wasted calls per lens.
+    """
+    config = yaml.safe_load((_REPO_ROOT / ".lgtmaybe.yml").read_text(encoding="utf-8"))
+    assert config.get("reasoning_effort") == "none"
+
+
 def test_starter_workflows_use_the_published_image() -> None:
     """The opposite guard for the examples users copy: they must NOT build from a
     checkout — they consume the released image via the published action ref."""
@@ -384,7 +396,10 @@ _STARVED_CAP = _OBSERVED_HEALTHY_OUTPUT * _HEADROOM
 _RUNAWAY_OUTPUT = 65_536
 # Effort settings the floor above has actually been measured against. A config
 # outside this set has never been measured, and the floor is not evidence for it.
-_MEASURED_EFFORTS = {"low", "medium"}
+# `none` was measured on deepseek/deepseek-v4.1-flash-1017's first dogfood review
+# (#930): with thinking off the largest healthy lens output was 1,859 tokens,
+# inside the 3,986 the floor is built on, so the floor holds there too.
+_MEASURED_EFFORTS = {"low", "medium", "none"}
 
 
 def test_dogfood_config_caps_what_one_call_may_generate() -> None:

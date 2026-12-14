@@ -141,9 +141,24 @@ max_tokens: 16384
 # interesting but n=2: do not read it as a fix for the runaway.
 #
 # The dogfood model moved to deepseek/deepseek-v4.1-flash-1017 on 2026-12-14
-# (see .github/workflows/lgtmaybe.yml). OpenRouter lists `reasoning` as a
-# supported parameter for it, so `medium` goes out as before. Neither the
-# four-run table above nor the 16,384 `max_tokens` cap was measured on this
-# model: the `--profile` output on the first dogfood reviews (`think_tok`, and
-# whether any lens truncates) is the first real data for both.
-reasoning_effort: medium
+# (see .github/workflows/lgtmaybe.yml), and on it `none` replaces `medium`.
+# The four-run table above was measured on an earlier model and does not
+# transfer.
+#
+# Its first dogfood review (#930, a 559-line diff, `--profile`) measured this:
+#
+#   effort   lens calls   hit the 16,384 cap on reasoning   findings
+#   medium       5                     4                    2 (code-health)
+#   low          4                     4                    0
+#   none         4                     0                    17
+#
+# Every truncation was 100% reasoning, so splitting could not help, and only
+# the ladder's reasoning-off rung answered. Off, each call took 1-5s and its
+# largest output was 1,859 tokens. 158k of the review's 164k output tokens
+# were thinking that was thrown away, over 167s of wall time.
+#
+# DeepSeek still thinks past the cap at `low`, so a bigger `max_tokens` is not
+# a sure fix, and the note on `max_tokens` above is why it stays at 16,384.
+# One review is n=1: if recall drops with reasoning off, measure `low`
+# against a raised cap rather than going back to `medium`.
+reasoning_effort: none
