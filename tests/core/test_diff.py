@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from lgtmaybe.core.diff import build_commentable_lines, is_reviewable, is_scannable_manifest
+from lgtmaybe.core.diff import (
+    build_commentable_lines,
+    is_deleted_patch,
+    is_reviewable,
+    is_scannable_manifest,
+)
 
 # ---------------------------------------------------------------------------
 # Commentable-line index
@@ -431,3 +436,20 @@ class TestLineChanged:
         from lgtmaybe.core.diff import line_changed
 
         assert not line_changed(self.BEFORE, "", line)
+
+
+def test_is_deleted_patch_reads_the_dev_null_new_side() -> None:
+    patch = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
+    assert is_deleted_patch(patch)
+
+
+def test_is_deleted_patch_reads_the_deleted_file_mode() -> None:
+    """An empty or binary file has no ---/+++ lines, only the mode line."""
+    assert is_deleted_patch("diff --git a/x.bin b/x.bin\ndeleted file mode 100644\n")
+
+
+def test_is_deleted_patch_is_false_for_a_modification_or_an_addition() -> None:
+    modified = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n"
+    added = "diff --git a/x.py b/x.py\nnew file mode 100644\n--- /dev/null\n+++ b/x.py\n"
+    assert not is_deleted_patch(modified)
+    assert not is_deleted_patch(added)

@@ -291,6 +291,15 @@ def is_scannable_manifest(path: str) -> bool:
     return name.startswith("requirements") and name.endswith(".txt")
 
 
+def is_deleted_patch(patch: str) -> bool:
+    """Whether one file's *patch* deletes the file.
+
+    Read from the new side being ``/dev/null`` or from git's ``deleted file
+    mode`` line, which is the only sign for an empty or binary file.
+    """
+    return "\n+++ /dev/null" in patch or "\ndeleted file mode" in patch
+
+
 # ---------------------------------------------------------------------------
 # Line change between two revisions
 # ---------------------------------------------------------------------------

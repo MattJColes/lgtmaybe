@@ -33,6 +33,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from lgtmaybe.core.comment import code_span
+from lgtmaybe.core.diff import is_deleted_patch
 from lgtmaybe.core.diffparse import changed_line_count, split_by_file
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -218,7 +219,7 @@ def _assess(
 ) -> RiskAssessment:
     patches = split_by_file(ctx.diff, ctx.changed_files) if ctx.diff else []
     added = {path for path, patch in patches if _is_added(patch)}
-    deleted = {path for path, patch in patches if _is_deleted(patch)}
+    deleted = {path for path, patch in patches if is_deleted_patch(patch)}
     files = list(dict.fromkeys(ctx.changed_files))
 
     if files and all(is_test_path(f) or is_doc_path(f) for f in files):
@@ -263,10 +264,6 @@ def _assess(
 
 def _is_added(patch: str) -> bool:
     return "\n--- /dev/null" in patch or "\nnew file mode" in patch
-
-
-def _is_deleted(patch: str) -> bool:
-    return "\n+++ /dev/null" in patch or "\ndeleted file mode" in patch
 
 
 def _level(reasons: Sequence[RiskReason]) -> RiskLevel:

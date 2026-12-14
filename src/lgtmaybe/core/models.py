@@ -378,6 +378,11 @@ _BUILTIN_LENS_IDS: frozenset[str] = frozenset(c.value for c in ReviewCategory)
 # CustomLens id validator can reserve it without importing the engine.
 SCAN_CATEGORY_PREFIX = "scan:"
 
+# Category of a broken co-change rule (``ReviewConfig.co_change``). Under the
+# scan prefix because it is a deterministic check, not a model's judgement: it
+# skips the reflection audit, and no lens can claim it. Never a real tool name.
+CO_CHANGE_CATEGORY = f"{SCAN_CATEGORY_PREFIX}co-change"
+
 
 class CustomLens(_Strict):
     """A user-defined review lens — a "skill file" run alongside the built-ins.
@@ -514,6 +519,43 @@ class FindingRule(_Strict):
 
     match: FindingRuleMatch = Field(default=FindingRuleMatch())
     action: FindingRuleAction
+
+
+class CoChangeRule(_Strict):
+    """Files that should change together: a ``when`` glob and its ``expect`` globs.
+
+    The rule is broken when a changed (not deleted) file matches ``when`` and no
+    changed file matches any ``expect`` glob. The globs are the path filters'
+    (fnmatch against the repo-relative path, a ``**/`` prefix also matching at
+    the root). Trusted configuration only, like ``finding_rules``.
+    """
+
+    when: str
+    expect: list[str] = Field(min_length=1)
+    severity: Severity = Severity.low
+
+    @field_validator("when")
+    @classmethod
+    def _when_is_a_glob(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("co_change `when` must be a non-empty glob")
+        return cleaned
+
+    @field_validator("expect")
+    @classmethod
+    def _expect_are_globs(cls, value: list[str]) -> list[str]:
+        cleaned = [glob.strip() for glob in value]
+        if not all(cleaned):
+            raise ValueError("co_change `expect` must list non-empty globs")
+        return cleaned
+
+
+class CoChangeBreak(_Strict):
+    """A broken co-change rule and the changed files that matched its ``when``."""
+
+    rule: CoChangeRule
+    matched: list[str] = Field(min_length=1)
 
 
 class DirectoryRule(_Strict):
@@ -805,6 +847,11 @@ class PRContext(_Strict):
     # (summary, labels, overview) reports the same level. None = not assessed
     # yet; the engine assesses on demand when a caller did not.
     risk: RiskAssessment | None = None
+    # The broken co-change rules, judged once on the FULL pull request before
+    # incremental scoping narrows `diff` (deletions are read from it), so a
+    # test added in an earlier commit still counts. None = not judged yet; the
+    # engine judges on demand when a caller did not.
+    co_change: list[CoChangeBreak] | None = None
     # Where this PR sits in a stack of pull requests, when it is in one (GitHub's
     # native stacks, or a chain of PRs each based on the one below). None for a
     # standalone PR and on every forge that does not report stacks.
@@ -1167,6 +1214,14 @@ class ReviewConfig(_Strict):
     # Empty (default) = one uniform review across the whole repo. YAML-only,
     # like finding_rules and extra_lenses.
     directory_rules: list[DirectoryRule] = Field(default_factory=list)
+    # Declared co-change rules: when a changed file matches a rule's `when`
+    # glob and no changed file matches any of its `expect` globs, the review
+    # reports it as one deterministic finding in the review body (category
+    # `scan:co-change`, the rule's `severity`). No model call. Judged on the
+    # whole pull request, so an incremental run counts earlier commits; a PR
+    # that only deletes `when` files breaks nothing. Trusted config only.
+    # Empty (default) = no check. YAML-only, like finding_rules.
+    co_change: list[CoChangeRule] = Field(default_factory=list)
     # Spec lens: when the repository drives its work from a committed
     # specification (OpenSpec, GitHub Spec Kit, Kiro), check the diff against the
     # spec it is delivering — requirements it falls short of, task-list entries

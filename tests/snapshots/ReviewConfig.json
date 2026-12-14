@@ -53,6 +53,34 @@
       "title": "BatchingConfig",
       "type": "object"
     },
+    "CoChangeRule": {
+      "additionalProperties": false,
+      "description": "Files that should change together: a ``when`` glob and its ``expect`` globs.\n\nThe rule is broken when a changed (not deleted) file matches ``when`` and no\nchanged file matches any ``expect`` glob. The globs are the path filters'\n(fnmatch against the repo-relative path, a ``**/`` prefix also matching at\nthe root). Trusted configuration only, like ``finding_rules``.",
+      "properties": {
+        "expect": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Expect",
+          "type": "array"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "default": "low"
+        },
+        "when": {
+          "title": "When",
+          "type": "string"
+        }
+      },
+      "required": [
+        "when",
+        "expect"
+      ],
+      "title": "CoChangeRule",
+      "type": "object"
+    },
     "CustomLens": {
       "additionalProperties": false,
       "description": "A user-defined review lens \u2014 a \"skill file\" run alongside the built-ins.\n\nThe engine fans it out as its own focused LLM call (same pipeline as a\nbuilt-in ``ReviewCategory``) and merges its findings with the rest. A lens is\ndeclared in **trusted** config (``.lgtmaybe.yml`` or a file referenced by\n``lens_paths``), never from PR-author content, so its text is safe to put in\nthe system prompt. Supplying a worked example (``example_diff`` +\n``example_finding``) is optional but sharply improves a small model's output.",
@@ -733,6 +761,13 @@
         "$ref": "#/$defs/ReviewCategory"
       },
       "title": "Categories",
+      "type": "array"
+    },
+    "co_change": {
+      "items": {
+        "$ref": "#/$defs/CoChangeRule"
+      },
+      "title": "Co Change",
       "type": "array"
     },
     "directory_rules": {

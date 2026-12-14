@@ -23,6 +23,7 @@ import re
 
 from lgtmaybe.core.findings import finding_fingerprint
 from lgtmaybe.core.models import (
+    CO_CHANGE_CATEGORY,
     SCAN_CATEGORY_PREFIX,
     ReviewCategory,
     ReviewConfig,
@@ -99,7 +100,9 @@ def _is_suppressed(
     # Feedback learning — an authorised reviewer's 👎.
     if fingerprint in feedback_downvotes:
         return True
-    if not lines:
+    # A broken co-change rule is the maintainers' config, and its line is a
+    # placeholder: a pragma the PR writes on that line must not dismiss it.
+    if not lines or finding.category == CO_CHANGE_CATEGORY:
         return False
     # The finding's own line and the one just above it (1-based -> 0-based index).
     for idx in (finding.line - 1, finding.line - 2):
