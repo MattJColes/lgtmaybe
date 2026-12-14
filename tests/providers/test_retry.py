@@ -18,6 +18,7 @@ import pytest
 
 from lgtmaybe.core.models import (
     Provider,
+    RerunResult,
     ReviewResult,
     attempts_of,
     is_unrecoverable,
@@ -801,6 +802,28 @@ class TestSchemaAsToolFallback:
         # Forced, not offered: an optional tool lets the model answer in prose
         # and the enforcement is worth nothing.
         assert seen[1]["tool_choice"]["function"]["name"] == tool["name"]
+
+    def test_a_retrieval_rerun_schema_keeps_withdraw_on_every_route(self) -> None:
+        """The re-run's `RerunResult` is a `ReviewResult` subclass, derived from
+        the class like the first call's: on Bedrock both the pruned
+        `response_format` and the forced tool call still carry `withdraw`."""
+        seen: list[dict[str, Any]] = []
+
+        def side_effect(*args: Any, **kwargs: Any) -> Any:
+            seen.append(kwargs)
+            return self._rejects_response_format()(*args, **kwargs)
+
+        with patch("litellm.completion", side_effect=side_effect):
+            provider = LiteLLMProvider()
+            provider.complete(
+                [{"role": "user", "content": "hi"}], self.MODEL, response_format=RerunResult
+            )
+
+        pruned = seen[0]["response_format"]["json_schema"]["schema"]
+        assert "withdraw" in pruned["properties"]
+        assert "Withdrawal" in pruned["$defs"]
+        tool = seen[1]["tools"][0]["function"]["parameters"]
+        assert "withdraw" in tool["properties"]
 
     def test_the_answer_comes_from_the_tool_call_arguments(self) -> None:
         """Under a forced tool call the findings ride in the arguments, and the

@@ -30,7 +30,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from lgtmaybe.core.logging import get_logger
-from lgtmaybe.core.models import ReviewFinding
+from lgtmaybe.core.models import ReviewFinding, Withdrawal
 
 _M = TypeVar("_M", bound=BaseModel)
 
@@ -375,6 +375,32 @@ def parse_needs(raw: str) -> list[str]:
     for value in iter_json_values(raw):
         if isinstance(value, dict) and value.get("needs") is not None:
             return coerce_needs(value["needs"])
+    return []
+
+
+def parse_withdrawals(raw: str) -> list[Withdrawal]:
+    """The ``withdraw`` list a retrieval re-run put on its findings envelope, else [].
+
+    Same lenient walk as :func:`parse_needs`, so a fenced or prose-wrapped answer
+    still reads. Each entry is validated on its own: a negative or non-integer
+    index, a blank reason or a drifted field drops that entry only. A value that
+    is not a list is no withdrawal at all. Whether an index is in range, and
+    whether its finding may be withdrawn, is the engine's call
+    (``engine/withdraw.py``): only it holds the list the index points into.
+    """
+    for value in iter_json_values(raw):
+        if not isinstance(value, dict) or value.get("withdraw") is None:
+            continue
+        items = value["withdraw"]
+        if not isinstance(items, list):
+            return []
+        parsed: list[Withdrawal] = []
+        for item in items:
+            try:
+                parsed.append(Withdrawal.model_validate(item, strict=True))
+            except ValidationError:
+                continue
+        return parsed
     return []
 
 

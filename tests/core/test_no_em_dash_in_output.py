@@ -138,6 +138,8 @@ def test_every_summary_notice() -> None:
             off_diff=1,
             open_finding_threads=1,
             self_talk={"security": 1},
+            withdrawn={"correctness": 2},
+            withdraw_refused=1,
             reasoning_off=["correctness"],
             spec_unfit=["openspec/changes/x"],
             spec_reviewed=False,

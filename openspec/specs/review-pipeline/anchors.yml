@@ -74,6 +74,12 @@ engine.mid-review-retrieval:
     has: { field: name, regex: '^_review_with_context$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+engine.retrieval-withdraw:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^apply_withdrawals$' }
+  files: [src/lgtmaybe/engine/**/*.py]
+
 engine.related-tests:
   rule:
     kind: function_definition

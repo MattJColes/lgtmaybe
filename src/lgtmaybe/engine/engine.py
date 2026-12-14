@@ -28,11 +28,13 @@ from lgtmaybe.core.models import (
     CO_CHANGE_CATEGORY,
     SCAN_CATEGORY_PREFIX,
     PRContext,
+    RerunResult,
     ReviewCategory,
     ReviewConfig,
     ReviewFinding,
     ReviewResult,
     RiskAssessment,
+    Withdrawal,
 )
 from lgtmaybe.core.ports import Message, ProviderClient, SupportsRecovery
 
@@ -40,7 +42,7 @@ from .astgrep import SymbolResolver
 from .cochange import co_change_breaks, co_change_findings
 from .compress import count_tokens
 from .conflicts import resolve_conflicts
-from .injection import wrap_context, wrap_diff, wrap_not_shown, wrap_stack
+from .injection import wrap_context, wrap_diff, wrap_earlier, wrap_not_shown, wrap_stack
 from .lenses import _build_lenses, _Lens
 from .notices import (
     _SCHEMA_DROP_NOTE,
@@ -51,10 +53,17 @@ from .notices import (
     _NoticeState,
     _summary_line,
 )
-from .parse import ParseError, parse_findings, parse_needs
+from .parse import ParseError, parse_findings, parse_needs, parse_withdrawals
 from .profiling import profiler
-from .prompt import CODE_HEALTH_GROUP, build_shared_preamble, project_context
+from .prompt import (
+    CODE_HEALTH_GROUP,
+    RERUN_INSTRUCTION,
+    build_shared_preamble,
+    earlier_findings_list,
+    project_context,
+)
 from .recovery import _Ladder, _rescue
+from .redact import redact
 from .reflect import reflect_findings
 from .related_tests import ReferenceCorpus
 from .retrieve import MAX_FETCH_FILES, FileFetcher, resolve_needs
@@ -96,6 +105,7 @@ from .stages import (
 )
 from .static_analysis import MAX_SCAN_FINDINGS, UNANCHORABLE_SCAN_CATEGORIES, ToolFinding
 from .suppress import apply_suppressions
+from .withdraw import apply_withdrawals
 
 # The public surface, including the names that moved out of this module when
 # the engine was split and are still imported from here.
@@ -244,6 +254,7 @@ def _lens_messages(
     spec_block: str | None = None,
     hidden_block: str | None = None,
     context: str | None = None,
+    closing: str | None = None,
 ) -> list[Message]:
     """The split-prefix messages for one lens call.
 
@@ -253,6 +264,10 @@ def _lens_messages(
     lenses read, and one deferral must not make every one of them miss. It sits
     ahead of the lens checklist for the same reason the diff does, so the trusted
     instructions stay closest to the answer.
+
+    ``closing`` is trusted text that goes AFTER the lens checklist, the last
+    thing the model reads: the re-run's delta ask, which changes what the answer
+    holds and so must sit nearest to it. None (every first call) adds nothing.
     """
     # Only the intent lens pays the intent-block tokens (and its injection
     # surface); the other lenses never see PR-authored prose. It rides the lens
@@ -272,6 +287,8 @@ def _lens_messages(
         if part is not None
     )
     suffix = lens.user_block if context is None else f"{context}\n\n{lens.user_block}"
+    if closing is not None:
+        suffix = f"{suffix}\n\n{closing}"
     if spec is not None:
         suffix = f"{spec}\n\n{suffix}"
     if intent is not None:
@@ -987,11 +1004,21 @@ class LLMReviewEngine:
         re-checked first, so a deferral arriving past a ceiling degrades into the
         existing incomplete-results notice instead of spending past it.
 
-        Returns ``first + retry`` findings, left for the pipeline's ``_dedupe`` to
-        collapse. Replacing the first call's findings wholesale would be simpler and
-        wrong: the lens was already confident about those, and the deferral was about
-        something else. The cost is a duplicate pair when the re-run repeats itself —
-        which dedupe (keyed path/line/side) is exactly what removes.
+        The re-run reports only what the fetched code changes. It is shown the
+        first call's findings as a numbered, redacted, untrusted list
+        (``wrap_earlier``) on its own uncached block, told they are kept, and
+        asked for new findings plus ``withdraw`` entries for earlier ones the
+        fetched code proves wrong (``prompt.RERUN_INSTRUCTION``, schema
+        ``RerunResult``). Restating the first call's findings cost output tokens,
+        the dear kind, for ``_dedupe`` to throw away.
+
+        Returns ``first - valid withdrawals + new``. Withdrawals go through
+        ``withdraw.apply_withdrawals``: a security or critical finding is never
+        taken back, an index outside the list is ignored, and each is counted in
+        the summary. They are honoured only from a re-run that parsed whole on
+        its first attempt: an unparseable, cut-off or recovered re-run keeps
+        every first-call finding, the safe default. ``_dedupe`` (keyed
+        path/line/side) stays the backstop when the re-run repeats itself anyway.
         """
         skip = _skip_reason(run, lens)
         if skip is not None:
@@ -1032,12 +1059,27 @@ class LLMReviewEngine:
             lens,
             spec_block=spec_block,
             hidden_block=hidden_block,
-            context=wrap_context(fetched),
+            context=f"{wrap_context(fetched)}\n\n{wrap_earlier(redact(earlier_findings_list(findings)))}",
+            closing=RERUN_INSTRUCTION,
         )
+        withdrawals: list[Withdrawal] = []
         retry, error = self._complete_lens(
-            messages, run.response_format, batch_num, lens, None, None, run=run
+            messages,
+            RerunResult if run.response_format is not None else None,
+            batch_num,
+            lens,
+            None,
+            None,
+            run=run,
+            withdrawals=withdrawals,
         )
-        return findings + retry, error
+        if error is not None:
+            # Never honour a withdrawal from a re-run that did not finish cleanly.
+            return findings + retry, error
+        kept = apply_withdrawals(
+            findings, withdrawals, lens_id=lens.id, batch_num=batch_num, state=run.state
+        )
+        return kept + retry, None
 
     def _complete_lens(
         self,
@@ -1052,6 +1094,7 @@ class LLMReviewEngine:
         recover: bool = True,
         escalate_to: str | None = None,
         run: _Run,
+        withdrawals: list[Withdrawal] | None = None,
     ) -> tuple[list[ReviewFinding], str | None]:
         """The provider call + parse + stamp shared by both prompt shapes.
 
@@ -1076,6 +1119,12 @@ class LLMReviewEngine:
         ``effort``, ``recover`` and ``escalate_to`` mark a call that a rung of
         the ladder issued, which bounds each rung to one attempt; see
         ``recovery._Reissue``.
+
+        ``withdrawals`` is a retrieval re-run's sink (see
+        :meth:`_review_with_context`): the ``withdraw`` entries of a reply that
+        parsed whole are appended to it. Only this success path fills it, and the
+        ladder never passes it on, so a re-run answered by a recovery rung (a
+        repair, a step-down) keeps every first-call finding.
         """
         ladder = self._ladder()
         opts: dict[str, Any] = {"response_format": response_format} if response_format else {}
@@ -1145,6 +1194,8 @@ class LLMReviewEngine:
             result,
             findings=len(findings),
         )
+        if withdrawals is not None:
+            withdrawals.extend(parse_withdrawals(result.text))
         if on_needs is not None:
             needs = parse_needs(result.text)
             if needs:
@@ -1296,6 +1347,8 @@ def _summarise(
             open_finding_threads=ctx.open_finding_threads,
             unbatched_hints_dropped=prepared.unbatched_hints_dropped,
             self_talk=dict(state.self_talk),
+            withdrawn=dict(state.withdrawn),
+            withdraw_refused=state.withdraw_refused,
             spec_unfit=prepared.spec_unfit,
             spec_reviewed=prepared.spec_reviewed,
             reflection_trimmed=reflection_trimmed,

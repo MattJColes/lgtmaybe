@@ -203,7 +203,7 @@ and what we look for in the PR.
   everywhere they flow; on a fork PR they are attacker-chosen.
 - **Injection defence** (`engine/injection.py`): each untrusted block gets its
   own marker family (`_FAMILIES`: DIFF, INTENT, HINTS, CONTEXT, SPEC,
-  VALIDATION, HIDDEN, SIGNALS, STACK, TESTS) via its `wrap_*` helper, and forged
+  VALIDATION, HIDDEN, SIGNALS, STACK, TESTS, EARLIER) via its `wrap_*` helper, and forged
   markers of every family are neutralised in every block. Other untrusted text
   goes through `injection.neutralise`. A new untrusted block gets its own family
   and a test.
@@ -345,7 +345,12 @@ docstrings.
   agent instructions are noise to a reviewer and overflow the context budget.
 - **Mid-review retrieval** (`mid_review_retrieval`, default off): one hop; the
   fetched text goes on the lens's uncached block, **never the shared prefix**;
-  it can only add findings; off is a zero-byte prompt change. Off by default
+  off is a zero-byte prompt change. The re-run sees its first-call findings
+  (EARLIER block, redacted) and answers only the delta: new findings plus
+  `withdraw` (`RerunResult`). Withdrawals (`engine/withdraw.py`) need a valid
+  index and a reason, are counted in the summary, and **never touch a
+  `security` or `critical` finding**; an unclean re-run keeps every first-call
+  finding. Off by default
   because the worst case is one extra call per (batch, lens) and the recall win
   is unmeasured.
 - **Tests lens weak patterns** (`prompt._WEAK_TESTS`, shared by the tests lens

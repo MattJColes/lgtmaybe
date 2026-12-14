@@ -579,3 +579,72 @@ def test_model_supplied_category_is_preserved() -> None:
     """`category` is the model's per-finding attribution, not engine-owned."""
     result = parse_findings(json.dumps({"findings": [dict(_VALID_FINDING, category="style")]}))
     assert result[0].category == "style"
+
+
+# ---------------------------------------------------------------------------
+# parse_withdrawals: a retrieval re-run's take-backs
+# ---------------------------------------------------------------------------
+
+
+class TestParseWithdrawals:
+    """A retrieval re-run may answer `withdraw` beside `findings`. Read leniently
+    (fences, prose), validated item by item, so one bad entry never takes its
+    valid siblings down, and a malformed value degrades to "no withdrawal"."""
+
+    def test_valid_withdrawals_parse(self) -> None:
+        from lgtmaybe.engine.parse import parse_withdrawals
+
+        raw = json.dumps(
+            {"findings": [], "withdraw": [{"index": 1, "reason": " the helper guards it "}]}
+        )
+
+        [only] = parse_withdrawals(raw)
+
+        assert only.index == 1
+        assert only.reason == "the helper guards it"
+
+    def test_no_withdraw_key_is_no_withdrawal(self) -> None:
+        from lgtmaybe.engine.parse import parse_withdrawals
+
+        assert parse_withdrawals(json.dumps({"findings": [_VALID_FINDING]})) == []
+        assert parse_withdrawals("not json at all") == []
+
+    def test_a_bad_entry_is_dropped_and_its_siblings_kept(self) -> None:
+        from lgtmaybe.engine.parse import parse_withdrawals
+
+        raw = json.dumps(
+            {
+                "findings": [],
+                "withdraw": [
+                    {"index": -1, "reason": "negative"},
+                    {"index": "0", "reason": "a string index"},
+                    {"index": 0, "reason": ""},
+                    {"index": 0},
+                    {"index": 0, "reason": "ok", "extra": "drifted field"},
+                    "withdraw 0",
+                    {"index": 2, "reason": "the fetched code proves it wrong"},
+                ],
+            }
+        )
+
+        assert [w.index for w in parse_withdrawals(raw)] == [2]
+
+    def test_a_non_list_value_is_no_withdrawal(self) -> None:
+        from lgtmaybe.engine.parse import parse_withdrawals
+
+        assert parse_withdrawals('{"findings": [], "withdraw": "all of them"}') == []
+
+    def test_fenced_and_prose_wrapped_answers_still_parse(self) -> None:
+        from lgtmaybe.engine.parse import parse_withdrawals
+
+        body = json.dumps({"findings": [], "withdraw": [{"index": 0, "reason": "guarded"}]})
+        raw = f"Here you go:\n```json\n{body}\n```\nDone [1]."
+
+        assert [w.index for w in parse_withdrawals(raw)] == [0]
+
+    def test_parse_findings_ignores_the_withdraw_key(self) -> None:
+        raw = json.dumps(
+            {"findings": [_VALID_FINDING], "withdraw": [{"index": 0, "reason": "guarded"}]}
+        )
+
+        assert [f.title for f in parse_findings(raw)] == ["null deref"]

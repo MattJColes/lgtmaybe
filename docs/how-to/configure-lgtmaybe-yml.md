@@ -432,9 +432,11 @@ mistakes. It also hides a real bug whose evidence is one file away.
 With this on, a lens can name the files or symbols it needs alongside its
 findings. lgtmaybe fetches them read-only, through the same API or worktree read
 the reflection auditor uses, never a checkout of PR code. It
-[redacts](../reference/glossary.md#redaction) them and re-runs that one lens with them. lgtmaybe
-keeps and de-duplicates the findings from both calls, so a deferral can only add
-findings.
+[redacts](../reference/glossary.md#redaction) them and re-runs that one lens with them. The
+re-run keeps what the lens already found and reports only what the fetched code
+changes: new findings, or a withdrawn earlier finding that the code proves wrong.
+A security or critical finding is never withdrawn, and the summary counts every
+withdrawal.
 
 ```yaml
 mid_review_retrieval: true   # trade tokens for cross-file recall

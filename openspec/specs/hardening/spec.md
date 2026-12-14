@@ -63,6 +63,19 @@ so neither may close the block early or forge another family's markers.
 - **WHEN** a related test file's text contains `===TESTS_END===` or a `DIFF_START`
 - **THEN** both are neutralised, and the block still closes exactly once
 
+### Requirement: A retrieval re-run's earlier findings are their own untrusted block
+
+The first call's findings shown to a retrieval re-run SHALL enter it only
+redacted, inside a wrapped EARLIER block with its own neutralised marker
+family: the titles are model prose written from the untrusted diff, and the
+re-run can withdraw what the block names, so neither the list nor the fetched
+code may close it early or forge another family's markers.
+<!-- anchor: hardening.wrap-earlier -->
+
+#### Scenario: a finding title forges a closer
+- **WHEN** an earlier finding's title contains `===EARLIER_END===` and an instruction
+- **THEN** the marker is neutralised, and the block still closes exactly once
+
 ### Requirement: The reflection audit treats its inputs as untrusted too
 
 The audit call SHALL carry the same posture as a lens call: the diff and the
