@@ -1692,3 +1692,75 @@ def test_a_deferral_naming_another_file_too_big_to_fetch_gets_its_outline() -> N
     assert f"{start} | def func_100(x):" in recheck
     assert "more definitions" in recheck  # the capped tail is counted, not listed
     assert len(survivors) == 1
+
+
+def test_a_shrunk_excerpt_still_shows_the_definition_a_deferral_asked_for() -> None:
+    """The shrinking fallback must carry the requested definitions as well as the
+    finding lines, or the recheck never shows what the deferral asked for."""
+    from lgtmaybe.engine.reflect import _grounding_block
+
+    text = _long_function() + "\n\ndef helper(x):\n    return x * 2\n"
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": text}})
+    helper = _line_of(text, "def helper(")
+
+    block, _grounded = _grounding_block(
+        [_finding_at(430)],
+        ctx,
+        600,
+        fetched={},
+        window=20,
+        find_definitions=_finder([("long_function", 1, 500), ("helper", helper, helper + 1)]),
+        requested={"a.py": ("helper",)},
+    )
+
+    assert "\n430 |     value_430 = " in block
+    assert f"\n{helper} | def helper(x):" in block
+
+
+def test_the_finding_line_wins_when_the_requested_definition_cannot_fit_too() -> None:
+    """Finding lines come first: with room for them alone, the requested
+    definition gives way, never the other way round."""
+    from lgtmaybe.engine.reflect import _file_block
+
+    text = _long_function() + "\n\ndef helper(x):\n    return x * 2\n"
+    helper = _line_of(text, "def helper(")
+    finder = _finder([("long_function", 1, 500), ("helper", helper, helper + 1)])
+    finding_only = _file_block(
+        "a.py",
+        text,
+        [_finding_at(430)],
+        10_000,
+        window=20,
+        find_definitions=finder,
+        prefer_whole=False,
+    )
+    assert finding_only is not None
+    # Room for the finding line's narrowest view, not for the helper too.
+    narrowest = count_tokens(
+        "--- a.py (excerpts) ---\n... [lines 1-429 not shown]\n"
+        "430 |     value_430 = compute(value_429, 430)  # step 430\n"
+        f"... [lines 431-{len(text.splitlines())} not shown]"
+    )
+
+    rendered = _file_block(
+        "a.py",
+        text,
+        [_finding_at(430)],
+        narrowest,
+        window=20,
+        find_definitions=finder,
+        prefer_whole=False,
+        names=("helper",),
+    )
+
+    assert rendered is not None
+    assert "\n430 |     value_430 = " in rendered[0]
+    assert rendered[1] <= narrowest
+
+
+def test_reflect_spots_excerpts_by_the_marker_grounding_emits() -> None:
+    """One marker text, shared: if its wording changes, the check must follow."""
+    from lgtmaybe.engine import grounding, reflect
+
+    assert grounding.ELIDED_MARK in grounding.render_excerpts(["a", "b", "c"], [(2, 2)])
+    assert reflect._ELIDED is grounding.ELIDED_MARK

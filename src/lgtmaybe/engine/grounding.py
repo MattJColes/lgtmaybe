@@ -51,6 +51,10 @@ MAX_SPAN_LINES = 200
 # about what the elision marker replacing it would.
 _MERGE_GAP = 1
 
+# The tail of every elision marker. Shared, so a caller that tells an excerpt
+# from a whole file by its markers (``reflect``) follows any change in wording.
+ELIDED_MARK = " not shown]"
+
 # Outline entries rendered before the rest are summarised as a count. Each is
 # one line, so this bounds the outline near a couple of thousand tokens.
 OUTLINE_LIMIT = 150
@@ -154,8 +158,8 @@ def _number(n: int, text: str, width: int) -> str:
 
 def _elided(first: int, last: int) -> str:
     if first == last:
-        return f"... [line {first} not shown]"
-    return f"... [lines {first}-{last} not shown]"
+        return f"... [line {first}{ELIDED_MARK}"
+    return f"... [lines {first}-{last}{ELIDED_MARK}"
 
 
 def render_excerpts(lines: Sequence[str], ranges: Sequence[tuple[int, int]]) -> str:
