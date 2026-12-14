@@ -347,7 +347,10 @@ the PR) and any custom lenses join the same fan-out.
     can still see that a check exists elsewhere in the file. It is told that
     elided lines prove nothing is missing, and to ask for the file or symbol
     when its verdict turns on them. A finding whose line cannot be trusted,
-    or a test or doc file that fits, still gets the whole file.
+    or a test or doc file that fits, still gets the whole file. The auditor
+    may ask for a file too big to fetch whole, or for a function in a file it
+    saw only in part. Then it gets what fits: that function, the opening lines
+    and the outline.
 
     Sometimes the auditor would drop a finding *only* because it can't see code
     outside the diff. Then it **defers** by naming what it needs: a file path or

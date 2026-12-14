@@ -121,6 +121,33 @@ def excerpt_ranges(
     return merge_ranges(r for r in ranges if r[0] <= r[1])
 
 
+def window_ranges(
+    lines_of_interest: Iterable[int], radius: int, *, total: int
+) -> list[tuple[int, int]]:
+    """``line ± radius`` for each line of interest, clamped and merged.
+
+    The shrinking fallback for an excerpt that does not fit: narrowing the
+    radius towards the lines keeps every one of them and their nearest
+    neighbours, where cutting the excerpt at both ends would drop the middle,
+    which is exactly where a finding sits.
+    """
+    return merge_ranges(
+        (max(1, line - radius), min(total, line + radius))
+        for line in lines_of_interest
+        if 1 <= line <= total
+    )
+
+
+def shrinking_radii(start: int) -> list[int]:
+    """Radii from *start* down to 0, halving each step."""
+    radii: list[int] = []
+    radius = max(0, start)
+    while radius > 0:
+        radii.append(radius)
+        radius //= 2
+    return [*radii, 0]
+
+
 def _number(n: int, text: str, width: int) -> str:
     return f"{n:>{width}} | {text}"
 

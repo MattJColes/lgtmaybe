@@ -809,33 +809,121 @@ def test_mid_file_grounding_hides_its_evidence_mid_file_and_out_of_the_diff() ->
     assert 200 < conversion < len(lines) - 200
 
 
-def test_mid_file_grounding_defeats_a_head_tail_cut_at_its_budget() -> None:
-    """At the fixture's budget the old grounding (whole file, cut at both ends)
-    drops the function; the excerpt shows it under its real line numbers."""
+def _reflect_prompt(provider: FakeProvider) -> str:
+    """The user content of the one reflection call *provider* recorded."""
+    audits = [
+        call
+        for call in provider.calls
+        if str(call["messages"][0]["content"]).startswith("You are a senior code reviewer auditing")
+    ]
+    assert len(audits) == 1, "expected exactly one reflection call"
+    return "\n".join(str(m["content"]) for m in audits[0]["messages"][1:])
+
+
+def test_mid_file_grounding_only_grounding_can_show_the_evidence() -> None:
+    """The A/B the fixture exists for, through the full engine pipeline.
+
+    Context expansion would put the cents conversion into the auditor's diff and
+    hide any difference in grounding, so it is off (``context_lines: 0``). At
+    the fixture's budget the whole module cannot fit the auditor's grounding:
+    the old head+tail cut dropped the function, the excerpt shows it.
+    """
     from lgtmaybe.engine.compress import count_tokens
-    from lgtmaybe.engine.reflect import _head_tail
 
     diff, manifest, head = _mid_file_head()
-    cap = _MID_FILE_BUDGET // 4
-    assert count_tokens(head) > cap
-    cut, _used = _head_tail(redact(head), cap)
-    assert "= to_minor_units(amount)" not in cut
-
-    provider = FakeProvider(
-        result=ProviderResult(text='{"0": true}', input_tokens=1, output_tokens=1)
-    )
+    assert count_tokens(redact(head)) > _MID_FILE_BUDGET // 4
+    line = manifest.expected[0].line
     finding = ReviewFinding(
         path=manifest.changed_file,
-        line=manifest.expected[0].line,
+        line=line,
         severity=Severity.medium,
         title="goodwill cap compares cents to dollars",
-        body="amount is in cents here",
+        body="amount is in cents here, GOODWILL_LIMIT is in dollars",
+        failure_scenario="a 51 cent goodwill refund is rejected as too large",
+        anchor=head.splitlines()[line - 1],
     )
-    cfg = ReviewConfig(provider=Provider.ollama, model="m", max_input_tokens=_MID_FILE_BUDGET)
-    reflect_findings([finding], run_mod._eval_ctx(diff, manifest), cfg, provider)
+    provider = FakeProvider(findings=[finding])
+    cfg = ReviewConfig(
+        provider=Provider.ollama,
+        model="m",
+        max_input_tokens=_MID_FILE_BUDGET,
+        context_lines=0,
+        categories=["correctness"],
+        static_analysis={"enabled": False},
+    )
 
-    prompt = "\n".join(str(m["content"]) for m in provider.calls[0]["messages"])
+    LLMReviewEngine(provider).review(run_mod._eval_ctx(diff, manifest), cfg)
+
+    prompt = _reflect_prompt(provider)
+    diff_part = next(
+        str(m["content"])
+        for m in provider.calls[-1]["messages"]
+        if str(m["content"]).startswith("Diff:")
+    )
+    assert "to_minor_units" not in diff_part, "context expansion must not leak the evidence"
+    # Format-free first: the evidence reaches the auditor at all (main's
+    # head+tail cut fails here), then under its real line number.
+    assert "amount = to_minor_units(amount)" in prompt
     conversion = next(
-        i for i, line in enumerate(head.splitlines(), 1) if "= to_minor_units(amount)" in line
+        i for i, text in enumerate(head.splitlines(), 1) if "= to_minor_units(amount)" in text
     )
     assert f"{conversion} |     amount = to_minor_units(amount)" in prompt
+
+
+class _Scripted:
+    """A provider replaying canned texts in order, recording each call."""
+
+    def __init__(self, texts: list[str]) -> None:
+        self._texts = texts
+        self.calls: list[dict[str, object]] = []
+
+    def complete(self, messages, model, **opts):  # type: ignore[no-untyped-def]
+        text = self._texts[min(len(self.calls), len(self._texts) - 1)]
+        self.calls.append({"messages": messages, "model": model, "opts": opts})
+        return ProviderResult(text=text, input_tokens=1, output_tokens=1)
+
+
+@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep binary not installed")
+@pytest.mark.parametrize("need", ["_clean_note", "_record", "billing/ledger.py"])
+def test_mid_file_grounding_deferrals_get_what_fits_and_the_finding_survives(need: str) -> None:
+    """The reviewer's repro: at a 2,000-token fetch budget the 4,400-token file
+    never fits, so asking for a helper in it, or for the file, returned nothing
+    and the deferred finding was dropped. Each now returns what fits."""
+    from lgtmaybe.engine.compress import count_tokens
+
+    diff, manifest, head = _mid_file_head()
+    root = manifest.corpus_root
+    assert root is not None
+    budget = 8_000  # a quarter of it, 2,000 tokens, is the fetch budget
+    assert count_tokens(redact(head)) > budget // 4
+    finding = ReviewFinding(
+        path=manifest.changed_file,
+        line=manifest.forbidden[0].line,
+        severity=Severity.medium,
+        title="reason is written to the ledger unsanitised",
+        body="the note may carry control characters",
+    )
+    provider = _Scripted(
+        [
+            json.dumps({"verdicts": [{"index": 0, "keep": False, "needs": [need]}]}),
+            json.dumps({"verdicts": [{"index": 0, "keep": True}]}),
+        ]
+    )
+    cfg = ReviewConfig(provider=Provider.ollama, model="m", max_input_tokens=budget)
+
+    survivors = reflect_findings(
+        [finding],
+        run_mod._eval_ctx(diff, manifest),
+        cfg,
+        provider,
+        fetch_file=local_file_reader(root),
+        resolve_symbol=build_symbol_resolver(lambda: root),
+    )
+
+    assert len(provider.calls) == 2, "the deferral must reach a recheck"
+    recheck = "\n".join(str(m["content"]) for m in provider.calls[1]["messages"])  # type: ignore[index]
+    assert count_tokens(recheck) <= budget
+    if not need.endswith(".py"):
+        assert f"def {need}(" in recheck
+    assert f"{finding.line} |" in recheck
+    assert len(survivors) == 1
