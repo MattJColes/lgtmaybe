@@ -434,7 +434,7 @@ the PR) and any custom lenses join the same fan-out.
 9. **arbitrate**: this is the deterministic referee behind it
     (`engine/conflicts.py`). It also runs under `--no-reflect`. Some lens pairs
     are declared opposed: [ponytail](../reference/glossary.md#ponytail) against
-    correctness, security or architecture. A finding from such a pair within
+    correctness and security. A finding from such a pair within
     three lines of a higher-ranked one is dropped. Each drop is logged with the
     finding and the lens that outranked it. See
     [When Lenses Disagree](what-gets-reviewed.md#when-lenses-disagree).
