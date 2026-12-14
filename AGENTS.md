@@ -63,7 +63,7 @@ checkout.
 | Provider | Auth |
 |---|---|
 | openai / openrouter / anthropic | API key from `secrets.*` / env / `--api-key` |
-| zai (GLM / Zhipu AI) | API key (`ZAI_API_KEY` / `--api-key`); litellm `zai/` route, which lacks `response_format`, so the schema goes as a forced tool call (`_honour_route_schema_support`). Optional `--api-base` / `ZAI_API_BASE` |
+| zai (GLM / Zhipu AI) | API key (`ZAI_API_KEY` / `--api-key`); litellm `zai/` route, which lists `response_format` but sends a json_schema as `json_object` plus a prompt for any model litellm does not flag `supports_response_schema` (all but glm-5.3 and glm-5.3-flash), so those get the schema as a forced tool call (`_honour_route_schema_support`, `_route_prompts_schema`). Optional `--api-base` / `ZAI_API_BASE` |
 | chatgpt (ChatGPT Plus/Pro subscription) | stored OAuth sign-in from `lgtmaybe login chatgpt` (`providers/chatgpt.py`); litellm `chatgpt/` route to the Codex backend, which lists but strips `response_format`, `temperature` and `max_tokens` (`factory._WIRE_STRIPPED`), so the schema goes as a forced tool call. Local only. A review never starts the device-code prompt (`forbid_interactive_login`) |
 | bedrock | ambient AWS creds (GitHub OIDC role, or local `~/.aws`); IAM `bedrock:InvokeModel*` only |
 | vertex | ambient GCP creds (WIF, or local ADC) |

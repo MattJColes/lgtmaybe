@@ -93,15 +93,22 @@ forced tool call up front, a route with neither drops it up front and announces
 the downgrade, and a lookup failure leaves the schema on so the request-level
 recoveries still apply. A route whose transform strips a param its list names
 (chatgpt drops `response_format`, `temperature` and `max_tokens`) is read as
-omitting it. Without this a route litellm strips the field from (zai)
-reviewed with no schema while the adapter reported enforcement was on — no 400,
-no empty body, nothing for the existing recoveries to see.
+omitting it. A route that lists both but whose transform turns a json_schema
+into a prompt for a model litellm does not flag `supports_response_schema`
+(zai, vertex's OpenAPI-form Gemini schema) also gets the forced tool call.
+Without this the schema was lost or only prompted while the adapter reported
+enforcement was on: no 400, no empty body, nothing for the recoveries to see.
 <!-- anchor: provider.schema-route -->
 
 #### Scenario: the route lists tools but not response_format
-- **WHEN** the first schema-carrying call for a zai model is made
+- **WHEN** the first schema-carrying call on such a route is made
 - **THEN** it goes out as a forced tool call, `sends_response_format` stays true,
   and no round-trip is spent learning it
+
+#### Scenario: the route would send the schema only as a prompt
+- **WHEN** the first schema-carrying call for an unflagged zai model is made
+- **THEN** it goes out as a forced tool call, while a flagged model and every
+  route that forwards json_schema natively keep `response_format` unchanged
 
 #### Scenario: the route lists response_format but strips it
 - **WHEN** the first schema-carrying call for a chatgpt model is made
