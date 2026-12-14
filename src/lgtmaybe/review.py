@@ -152,6 +152,14 @@ def run_review(
             risk = assess_risk(ctx, cfg, Path.cwd())
         ctx = ctx.model_copy(update={"risk": risk})
         review_ctx = review_ctx.model_copy(update={"risk": risk})
+    if cfg.co_change and ctx.co_change is None:
+        # Judged on the whole pull request for the same reason: deletions are
+        # read from the diff, and a test added in an earlier commit counts.
+        from lgtmaybe.engine.cochange import co_change_breaks
+
+        breaks = co_change_breaks(ctx, cfg.co_change)
+        ctx = ctx.model_copy(update={"co_change": breaks})
+        review_ctx = review_ctx.model_copy(update={"co_change": breaks})
     review_ctx = _apply_learned_feedback(github, review_ctx, cfg)
     findings, summary = engine.review(review_ctx, cfg)
 

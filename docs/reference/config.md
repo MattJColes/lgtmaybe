@@ -21,6 +21,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `auto_diagram` | boolean | No | `True` | Auto Diagram |
 | `batching` | BatchingConfig | No | `{'include_paths': [], 'exclude_paths': [], 'max_files': 50, 'max_file_diff_lines': 2000, 'max_input_tokens': 100000, 'recursive': True, 'context_lines': 20, 'function_context': True}` |  |
 | `categories` | list[`complexity` / `correctness` / `deprecation` / `documentation` / `intent` / `performance` / `ponytail` / `security` / `spec` / `tests`] | No | `['security', 'correctness', 'deprecation', 'tests', 'documentation', 'performance', 'complexity', 'intent', 'ponytail', 'spec']` | Categories |
+| `co_change` | list[CoChangeRule] | No | `[]` | Co Change |
 | `directory_rules` | list[DirectoryRule] | No | `[]` | Directory Rules |
 | `extra_lenses` | list[CustomLens] | No | `[]` | Extra Lenses |
 | `fail_on` | `critical` / `high` / `info` / `low` / `medium` / null | No | `null` |  |
@@ -173,6 +174,7 @@ Everything the engine needs about a pull request. Fetched via the GitHub REST AP
 |---|---|---|---|---|
 | `base_sha` | string | Yes | — | Base Sha |
 | `changed_files` | list[string] | Yes | — | Changed Files |
+| `co_change` | list[CoChangeBreak] / null | No | `null` | Co Change |
 | `commit_messages` | list[string] | No | `[]` | Commit Messages |
 | `description` | string | No | `` | Description |
 | `diff` | string | Yes | — | Diff |
@@ -248,6 +250,34 @@ The canonical machine-readable schemas. These are the source of truth for provid
         }
       },
       "title": "BatchingConfig",
+      "type": "object"
+    },
+    "CoChangeRule": {
+      "additionalProperties": false,
+      "description": "Files that should change together: a ``when`` glob and its ``expect`` globs.\n\nThe rule is broken when a changed (not deleted) file matches ``when`` and no\nchanged file matches any ``expect`` glob. The globs are the path filters'\n(fnmatch against the repo-relative path, a ``**/`` prefix also matching at\nthe root). Trusted configuration only, like ``finding_rules``.",
+      "properties": {
+        "expect": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Expect",
+          "type": "array"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "default": "low"
+        },
+        "when": {
+          "title": "When",
+          "type": "string"
+        }
+      },
+      "required": [
+        "when",
+        "expect"
+      ],
+      "title": "CoChangeRule",
       "type": "object"
     },
     "CustomLens": {
@@ -932,6 +962,13 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "title": "Categories",
       "type": "array"
     },
+    "co_change": {
+      "items": {
+        "$ref": "#/$defs/CoChangeRule"
+      },
+      "title": "Co Change",
+      "type": "array"
+    },
     "directory_rules": {
       "items": {
         "$ref": "#/$defs/DirectoryRule"
@@ -1440,6 +1477,57 @@ The canonical machine-readable schemas. These are the source of truth for provid
 ```json
 {
   "$defs": {
+    "CoChangeBreak": {
+      "additionalProperties": false,
+      "description": "A broken co-change rule and the changed files that matched its ``when``.",
+      "properties": {
+        "matched": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Matched",
+          "type": "array"
+        },
+        "rule": {
+          "$ref": "#/$defs/CoChangeRule"
+        }
+      },
+      "required": [
+        "rule",
+        "matched"
+      ],
+      "title": "CoChangeBreak",
+      "type": "object"
+    },
+    "CoChangeRule": {
+      "additionalProperties": false,
+      "description": "Files that should change together: a ``when`` glob and its ``expect`` globs.\n\nThe rule is broken when a changed (not deleted) file matches ``when`` and no\nchanged file matches any ``expect`` glob. The globs are the path filters'\n(fnmatch against the repo-relative path, a ``**/`` prefix also matching at\nthe root). Trusted configuration only, like ``finding_rules``.",
+      "properties": {
+        "expect": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Expect",
+          "type": "array"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "default": "low"
+        },
+        "when": {
+          "title": "When",
+          "type": "string"
+        }
+      },
+      "required": [
+        "when",
+        "expect"
+      ],
+      "title": "CoChangeRule",
+      "type": "object"
+    },
     "PRStack": {
       "additionalProperties": false,
       "description": "Where a pull request sits in a stack of pull requests, each built on the last.\n\n``position`` counts from the bottom (1 is the layer that targets\n``base_ref``, the branch the whole stack lands on). ``below`` and ``above``\nare the other open layers, each ordered bottom to top. A layer's diff shows\nonly its own changes, so what the other layers change is not shown to it.",
@@ -1572,6 +1660,18 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "title": "RiskReason",
       "type": "object"
     },
+    "Severity": {
+      "description": "Finding severity, ordered low \u2192 high for `min_severity` filtering.",
+      "enum": [
+        "info",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
     "StackLayer": {
       "additionalProperties": false,
       "description": "Another pull request in the same stack: its number, title and changed files.\n\nWritten by whoever opened that PR, so untrusted like a diff: the engine\nredacts and wraps it before it reaches a model.",
@@ -1614,6 +1714,21 @@ The canonical machine-readable schemas. These are the source of truth for provid
       },
       "title": "Changed Files",
       "type": "array"
+    },
+    "co_change": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/CoChangeBreak"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Co Change"
     },
     "commit_messages": {
       "items": {

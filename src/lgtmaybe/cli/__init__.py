@@ -983,6 +983,7 @@ _RUNTIME_INPUTS = frozenset(
 _ACTION_CONFIG_EXCLUSIONS = frozenset(
     {
         "categories",
+        "co_change",
         "context_lines",
         "directory_rules",
         "exclude_paths",

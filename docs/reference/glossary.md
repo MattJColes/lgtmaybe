@@ -35,6 +35,14 @@ and diagrams of what the change touches. It is posted automatically, or on
 request with `/diagram`. See
 [Generate a change diagram](../how-to/generate-a-change-diagram.md).
 
+## Co-change Rule
+
+A rule in `.lgtmaybe.yml` that names files which should change together, such
+as code and its tests. If a pull request changes files that match the rule's
+`when` pattern but none that match its `expect` patterns, the review says so.
+The check is a plain path match, with no model call. See
+[co_change](../how-to/configure-lgtmaybe-yml.md#co_change).
+
 ## Code Host
 
 Where your pull requests live: GitHub, GitLab, Gitea or Azure DevOps. The code
