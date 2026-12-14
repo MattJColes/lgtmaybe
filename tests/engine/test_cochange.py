@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 from lgtmaybe.core.comment import partition_findings, render_demoted
 from lgtmaybe.core.diff import build_commentable_lines
-from lgtmaybe.core.findings import finding_fingerprint
+from lgtmaybe.core.findings import finding_fingerprint, finding_identity
 from lgtmaybe.core.models import (
     CO_CHANGE_CATEGORY,
     CoChangeBreak,
@@ -160,7 +160,8 @@ def test_a_broken_rule_is_an_unanchored_deterministic_finding() -> None:
     assert finding.anchor is None
     assert finding.suggestion is None
     assert finding.severity is Severity.low
-    assert finding.path == "src/billing/invoice.py"
+    # The rule's key, not a matched file: the hidden ids derive from it.
+    assert finding.path == "src/billing/**"
 
 
 def test_the_finding_names_the_rule_the_files_and_the_unmet_globs() -> None:
@@ -194,15 +195,35 @@ def test_the_finding_keeps_the_rule_severity() -> None:
     assert finding.severity is Severity.high
 
 
-def test_the_title_is_deterministic_so_fingerprints_survive_a_rerun() -> None:
-    first = co_change_findings([CoChangeBreak(rule=BILLING, matched=["src/billing/a.py"])])[0]
+def test_the_hidden_ids_hold_for_the_life_of_the_rule() -> None:
+    """A PR that later adds an earlier-sorting match keeps the same ids.
+
+    `ignore_fingerprints`, 👎 feedback and posted-id dedupe all key on these, so
+    they must derive from the rule, never from which file happened to match.
+    """
+    first = co_change_findings([CoChangeBreak(rule=BILLING, matched=["src/billing/m.py"])])[0]
     second = co_change_findings(
-        [CoChangeBreak(rule=BILLING, matched=["src/billing/a.py", "src/billing/b.py"])]
+        [CoChangeBreak(rule=BILLING, matched=["src/billing/a.py", "src/billing/m.py"])]
     )[0]
 
     assert finding_fingerprint(first.path, first.title) == finding_fingerprint(
         second.path, second.title
     )
+    assert finding_identity(first) == finding_identity(second)
+    assert "m.py" not in first.title and "a.py" not in second.title
+
+
+def test_rules_with_different_expectations_have_different_fingerprints() -> None:
+    docs = CoChangeRule(when="src/billing/**", expect=["docs/billing.md"])
+    tests = CoChangeRule(when="src/billing/**", expect=["tests/billing/**"])
+    one, two = co_change_findings(
+        [
+            CoChangeBreak(rule=docs, matched=["src/billing/a.py"]),
+            CoChangeBreak(rule=tests, matched=["src/billing/a.py"]),
+        ]
+    )
+
+    assert finding_fingerprint(one.path, one.title) != finding_fingerprint(two.path, two.title)
 
 
 def test_hostile_file_names_cannot_break_out_of_their_code_span() -> None:

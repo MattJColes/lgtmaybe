@@ -144,9 +144,9 @@ applied just before posting. Deliberately not a hook: no user code ever runs.
 A `co_change` rule SHALL be reported as one deterministic finding when a
 changed, not deleted, file matches its `when` glob and no changed file matches
 any of its `expect` globs (the path filters' globs), judged on the whole pull
-request. The finding (`scan:co-change`) has no line, so it lands in the review
-body, and it skips reflection, the scan cap and the unanchored floor. No rules
-means no change.
+request. The finding (`scan:co-change`, path the `when` glob) has no line, so
+it lands in the review body and skips reflection, the scan cap and the
+unanchored floor.
 <!-- anchor: quality.co-change -->
 
 #### Scenario: billing code changes without its tests
@@ -161,6 +161,14 @@ means no change.
 #### Scenario: the PR writes a pragma on the matched file
 - **WHEN** `# lgtmaybe: ignore` sits on the finding's placeholder line
 - **THEN** the finding still posts: the rule is maintainer config
+
+#### Scenario: no rules are declared
+- **WHEN** `co_change` is empty
+- **THEN** findings and summary are byte-identical to a review without the feature
+
+#### Scenario: a later push adds an earlier-sorting billing file
+- **WHEN** the rule stays broken but the matched files change
+- **THEN** the fingerprint and identity are unchanged, so `ignore_fingerprints` still applies
 
 #### Scenario: the pull request only deletes billing code
 - **WHEN** every `src/billing/**` file in the change is deleted

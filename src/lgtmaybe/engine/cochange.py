@@ -16,7 +16,8 @@ model call.
 - **Deletions.** A file the PR deletes never triggers a rule, so removing the
   ``when`` files alone breaks nothing. A deleted ``expect`` file still counts
   as a change to it.
-- **One finding per broken rule**, category ``scan:co-change``, with no line:
+- **One finding per broken rule**, category ``scan:co-change``, its ``path``
+  the rule's ``when`` glob (so its hidden ids derive from the rule), with no line:
   every gateway demotes it to the review body, the reflection auditor never
   sees it, and ``ignore_fingerprints``, ``min_severity``, ``finding_rules`` and
   ``fail_on`` apply as to any other finding.
@@ -94,10 +95,13 @@ def _finding(broken: CoChangeBreak) -> ReviewFinding:
         named += f" and {more} more"
     expected = " or ".join(code_span(glob) for glob in rule.expect)
     return ReviewFinding(
-        # The first matched file, so local output and SARIF point at a real
-        # file. `line` is a placeholder: `anchored=False` means no gateway
-        # posts it on a line.
-        path=broken.matched[0],
+        # The rule's `when` glob, never a matched file. `finding_fingerprint`
+        # and `finding_identity` both hash `path`, so keying it on the rule
+        # keeps `ignore_fingerprints`, 👎 feedback and dedupe working for the
+        # life of the rule, however the matched files change as the PR grows.
+        # The body names the files. `line` is a placeholder: `anchored=False`
+        # means no gateway posts it on a line.
+        path=rule.when,
         line=1,
         severity=rule.severity,
         # Names the whole rule rather than the files: the same run to run, and

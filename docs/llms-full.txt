@@ -4991,6 +4991,8 @@ How the check behaves:
   like any other finding. Its category is `scan:co-change`, so a finding rule
   can re-grade or drop it. An inline `# lgtmaybe: ignore` comment cannot hide
   it.
+- Its path is the rule's `when` glob, not a changed file. So its fingerprint
+  stays the same for as long as the rule does, however many files match.
 
 A rule with no `when`, an empty `expect` list or an unknown key fails when the
 config loads. Rules come from your trusted config only, never from the pull
