@@ -1,5 +1,6 @@
 """Structural guards for the supplied lgtmaybe workflows."""
 
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -284,6 +285,39 @@ def test_comment_arm_starts_no_job_without_a_slash_command() -> None:
         assert flat.count("github.event.comment.body") == len(SlashCommand), (
             f"{path.name} references the comment body outside the issue_comment arm"
         )
+
+
+_TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def test_every_arm_admits_only_repository_collaborators() -> None:
+    """A review starts only for someone with write access to the repository.
+
+    The pull_request_target arm checks the PR author, the issue_comment arm the
+    commenter, and both against exactly OWNER, MEMBER and COLLABORATOR.
+    CONTRIBUTOR looks like it belongs but does not: GitHub gives it to anyone
+    who has ever had a commit merged, write access or not, so admitting it lets
+    a drive-by PR or `/review` spend the provider key.
+    """
+    for path in _workflows():
+        condition = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["review"]["if"]
+        arms = _top_level_arms(" ".join(condition.split()))
+        gated_on = {
+            "github.event_name == 'pull_request_target'": "pull_request.author_association",
+            "github.event.issue.pull_request": "comment.author_association",
+        }
+        assert len(arms) == len(gated_on), f"{path.name}: unexpected arms {arms!r}"
+        for marker, field in gated_on.items():
+            [arm] = [arm for arm in arms if marker in arm]
+            match = re.search(
+                rf"contains\(fromJson\('(\[[^\]]*\])'\),\s*github\.event\.{re.escape(field)}\)",
+                arm,
+            )
+            assert match, f"{path.name}: the {marker} arm does not gate on {field}"
+            assert set(json.loads(match.group(1))) == _TRUSTED_ASSOCIATIONS, (
+                f"{path.name}: the {marker} arm trusts {match.group(1)}, "
+                f"not exactly {sorted(_TRUSTED_ASSOCIATIONS)}"
+            )
 
 
 def test_workflows_do_not_subscribe_to_review_comment_events() -> None:
