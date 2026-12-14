@@ -36,6 +36,6 @@ None.
 
 - Code: `core/models.py` (`ReviewCategory`, custom-lens id check), `config/loader.py` (retired-name shim removed), `engine/prompt.py` (section, example, fast groups), `engine/conflicts.py` (`PRECEDENCE`, `OPPOSED`), `engine/reflect.py` (carve-out), the lens severity ceilings, `engine/lenses.py`.
 - Evals: `evals/fixtures/architecture/`, `tests/evals/test_fixtures.py`.
-- Docs: `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `DEVELOPMENT.md`, `action.yml`, `docs/explanation/what-gets-reviewed.md`, `docs/explanation/architecture.md` (its stale "or architecture" line becomes correct again), the how-tos that count calls, regenerated `docs/reference/config.md` and `docs/llms*.txt`.
+- Docs: `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `DEVELOPMENT.md`, `action.yml`, `docs/explanation/what-gets-reviewed.md`, `docs/explanation/architecture.md` (the arbitrate stage names architecture among ponytail's opposed lenses again), `docs/how-to/add-a-custom-lens.md` (the `pack:design` row compares itself with the built-in lens again), the how-tos that count calls, regenerated `docs/reference/config.md` and `docs/llms*.txt`.
 - Cost: one extra model call per batch on the default preset.
 - Release: a breaking change, so release-please cuts 4.0.0. Gates that pinned the four-lens marker must add `architecture`.

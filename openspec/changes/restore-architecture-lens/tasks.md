@@ -19,7 +19,7 @@
 - [ ] 3.1 Write failing `tests/engine/test_reflect.py` tests: the carve-out protects an architecture finding when both ends are in front of the auditor and not otherwise, and an unparseable verdict still keeps everything
 - [ ] 3.2 Write failing tests that architecture findings with null `failure_scenario` pass the eligibility gate (`test_engine.py`) and that a medium ceiling clamps a `high` (`test_severity_ceiling.py`)
 - [ ] 3.3 Write failing `tests/engine/test_conflicts.py` tests: `PRECEDENCE` places architecture after tests and before complexity, `OPPOSED` contains `{ponytail, architecture}`, and the backstop drops a nearby ponytail cut beside an architecture finding
-- [ ] 3.4 Update `engine/reflect.py`, the failure-scenario exempt set and `engine/conflicts.py`; verify 3.1 to 3.3 pass and `docs/explanation/architecture.md` reads correctly with "or architecture" restored to the arbitration stage
+- [ ] 3.4 Update `engine/reflect.py`, the failure-scenario exempt set and `engine/conflicts.py`; verify 3.1 to 3.3 pass, then add architecture back to the arbitrate stage in `docs/explanation/architecture.md` and to the `pack:design` row in `docs/how-to/add-a-custom-lens.md`
 
 ## 4. Eval Fixture
 
