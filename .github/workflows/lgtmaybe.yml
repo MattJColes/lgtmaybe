@@ -1,4 +1,4 @@
-# Dogfood: lgtmaybe reviews its own PRs via OpenRouter (google/gemini-3.7-flash).
+# Dogfood: lgtmaybe reviews its own PRs via OpenRouter (deepseek/deepseek-v4.1-flash-1017).
 # Runs the in-repo action (./) so changes to action.yml are exercised too.
 # Add an OPENROUTER_API_KEY repo secret.
 #
@@ -9,7 +9,7 @@
 # Reviews run automatically on PRs from trusted authors (owner / member /
 # collaborator), and on demand via slash commands (/review, /improve, /ask,
 # /describe, /diagram) — a maintainer can opt an external PR in by commenting
-# /review on it. gemini-3.7-flash is cheap enough to run per-PR; on a
+# /review on it. DeepSeek V4.1 Flash is cheap enough to run per-PR; on a
 # `synchronize` push the review is incremental (only the new commits).
 name: lgtmaybe
 
@@ -97,28 +97,24 @@ jobs:
         with:
           image: lgtmaybe:dogfood
           provider: openrouter
-          # z-ai/glm-5.3-flash, since 2026-09-20 (was google/gemini-3.7-flash).
-          # Cheap enough to run on every PR — which is what a per-PR dogfood
-          # needs; a pricier model exhausts the key's monthly limit, and
-          # OpenRouter then rejects each call with a 402 — and by an order of
-          # magnitude the cheapest model in docs/how-to/choose-a-review-model.md
-          # (58.6% recall / 66.7% precision on the breadth suite at 2.7.0, but
-          # 0.0% clean pass: expect a nit or two on green PRs). The switch also
-          # dogfoods the reasoning ladder on the model family it was built
-          # against: GLM treats `reasoning_effort` as a switch, not a dial, so
-          # a reasoning-bound cut is answered by the ladder's reasoning-off
-          # rung (#661), and this is where that rung gets exercised on real
-          # diffs before anyone else depends on it.
+          # deepseek/deepseek-v4.1-flash-1017, since 2026-12-14 (was
+          # z-ai/glm-5.3-flash). Cheap enough to run on every PR, which is what
+          # a per-PR dogfood needs: a pricier model exhausts the key's monthly
+          # limit, and OpenRouter then rejects each call with a 402. It is the
+          # pinned 1017 snapshot, the exact id docs/how-to/choose-a-review-model.md
+          # scores (77.3% breadth, 61.3% long horizon, 84.4% recall on large
+          # diffs), so the reviews here come from a measured model, and a
+          # floating alias cannot move the model under the dogfood unannounced.
           # The id is OpenRouter's exact catalogue form. A guessed variant is
           # what OpenRouter rejected on #319 — `{"message": "... is not a valid
           # model ID","code": 400}` on every lens, so the review posted a
           # failure instead of a review.
-          model: "z-ai/glm-5.3-flash"
-          # The non-flash sibling is the last rung only: a healthy call never
+          model: "deepseek/deepseek-v4.1-flash-1017"
+          # The pinned pro snapshot is the last rung only: a healthy call never
           # reaches it, and a truncated one gets a split, a lower effort and
-          # reasoning off on flash first. At ~10x flash's per-call price it is
-          # insurance against a lost lens, not a second reviewer.
-          fallback_model: "z-ai/glm-5.3"
+          # reasoning off on flash first. At several times flash's per-call
+          # price it is insurance against a lost lens, not a second reviewer.
+          fallback_model: "deepseek/deepseek-v4-pro-0813"
           # No `temperature` override: the 1.0 that sat here was Gemini 3's
           # documented requirement (its guide warns lower values loop), not
           # ours. lgtmaybe's 0.0 default is back for reproducible reviews.

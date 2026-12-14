@@ -135,6 +135,34 @@ def test_dogfood_workflow_reviews_with_the_image_it_builds() -> None:
     )
 
 
+def test_dogfood_reviews_with_a_benchmarked_deepseek_model_on_openrouter() -> None:
+    """The dogfood review runs DeepSeek through OpenRouter, on a measured model.
+
+    The primary model must be one the model guide scores, by its exact
+    OpenRouter id, so the reviews on this repo come from a model whose recall and
+    precision we have numbers for. A pinned snapshot id also keeps the model from
+    moving under the dogfood when OpenRouter repoints a floating alias.
+    """
+    workflow = yaml.safe_load(_DOGFOOD_WORKFLOW.read_text(encoding="utf-8"))
+    [action_step] = [
+        step for step in workflow["jobs"]["review"]["steps"] if step.get("uses") == "./"
+    ]
+    inputs = action_step["with"]
+
+    assert inputs["provider"] == "openrouter"
+    assert inputs["api_key"] == "${{ secrets.OPENROUTER_API_KEY }}"
+    assert inputs["model"].startswith("deepseek/")
+    assert inputs["fallback_model"].startswith("deepseek/")
+    assert inputs["fallback_model"] != inputs["model"]
+
+    guide = (_REPO_ROOT / "docs" / "how-to" / "choose-a-review-model.md").read_text(
+        encoding="utf-8"
+    )
+    assert f"| `{inputs['model']}` |" in guide, (
+        f"{inputs['model']} has no score in docs/how-to/choose-a-review-model.md"
+    )
+
+
 def test_starter_workflows_use_the_published_image() -> None:
     """The opposite guard for the examples users copy: they must NOT build from a
     checkout — they consume the released image via the published action ref."""
