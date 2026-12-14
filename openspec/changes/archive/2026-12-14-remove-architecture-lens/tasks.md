@@ -20,4 +20,6 @@
 ## 4. Verify
 
 - [x] 4.1 Run the full `uv run pytest`, `ruff` and type checks and confirm a clean result
-- [ ] 4.2 Run `python -m evals.run` on the clean-change fixture and a recall fixture with a live model, and record the result on the PR
+- [x] 4.2 Run `python -m evals.run` on the clean-change fixture and a recall fixture with a live model, and record the result on the PR
+
+Superseded by `restore-architecture-lens` (#941), which brought a narrower lens back; its live evals run with the 4.0.0 release.

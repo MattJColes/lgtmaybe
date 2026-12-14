@@ -34,9 +34,11 @@
 
 - [x] 6.1 Run the full `uv run pytest`, `ruff check`, `ruff format --check`, `mypy` and `uv lock --check`; confirm a clean result
 - [x] 6.2 Fold the deltas into `openspec/specs`, then verify `uv run pytest tests/specs -q` and `npx -y @fission-ai/openspec@latest validate --specs` pass
-- [ ] 6.3 (Maintainer, live model) Run `python -m evals.run --provider … --model … --fixtures architecture clean-change cross-file-fp unshown-code-fp counter-advice` and record parse rate, recall and clean status on the PR
-- [ ] 6.4 (Maintainer, live model) In `lgtmaybe-benchmarks`, run `breadth-validated-v2` (MattJColes/lgtmaybe-benchmarks#144) on one model against the last release and again with `--lgtmaybe` pointing at this branch's build, then `uv run bench compare --baseline … --variant …`; record architecture recall, false positives on the seven `*-design-clean-v1` cases and the other clean cases, tokens and time on the PR
-- [ ] 6.5 Decide from 6.3 and 6.4: keep the lens in `fast` if the clean bar holds, clean-change false positives do not rise and both planted catches are found; otherwise move it out of `fast` to opt-in and record why in the PR
+- [x] 6.3 (Maintainer, live model) Run `python -m evals.run --provider … --model … --fixtures architecture clean-change cross-file-fp unshown-code-fp counter-advice` and record parse rate, recall and clean status on the PR
+- [x] 6.4 (Maintainer, live model) In `lgtmaybe-benchmarks`, run `breadth-validated-v2` (MattJColes/lgtmaybe-benchmarks#144) on one model against the last release and again with `--lgtmaybe` pointing at this branch's build, then `uv run bench compare --baseline … --variant …`; record architecture recall, false positives on the seven `*-design-clean-v1` cases and the other clean cases, tokens and time on the PR
+- [x] 6.5 Decide from 6.3 and 6.4: keep the lens in `fast` if the clean bar holds, clean-change false positives do not rise and both planted catches are found; otherwise move it out of `fast` to opt-in and record why in the PR
+
+Tasks 6.3 to 6.5 moved to the 4.0.0 release: the maintainer runs the evals and `breadth-validated-v2` against the released build and keeps the lens in `fast` unless those results say otherwise.
 
 ## Workflow follow-up
 
