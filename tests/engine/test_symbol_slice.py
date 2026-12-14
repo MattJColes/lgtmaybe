@@ -293,3 +293,26 @@ def test_typescript_decorators_ride_with_their_method() -> None:
     for kept in ('import { x } from "y";', "const LIMIT = 3;", "export class Box {", "  @memo()"):
         assert kept in lines, kept
     assert "    const a = 1;" not in lines
+
+
+def test_line_numbers_count_newlines_only() -> None:
+    """ast-grep counts ``\\n`` lines. ``str.splitlines`` also breaks on a form
+    feed or U+2028, which would shift every number after one."""
+    src = _SRC.replace('NAMES = ("a", "b")', 'NAMES = ("a ", "b")  # \x0c page')
+
+    rendered = slice_symbols(src, _PATH, ["target"])
+
+    assert rendered is not None
+    assert "[lines 17-22: target]" in rendered.split("\n")
+    assert "def target(x):" in rendered.split("\n")
+
+
+def test_a_name_defined_twice_in_one_piece_is_labelled_once() -> None:
+    src = "import os\n\n\ndef twin():\n    return 1\ndef twin():\n    return 2\n" + "".join(
+        f"\n\ndef pad_{i}(x):\n    return x + {i}\n" for i in range(12)
+    )
+
+    rendered = slice_symbols(src, _PATH, ["twin"])
+
+    assert rendered is not None
+    assert "[lines 1-7: twin]" in rendered.splitlines()

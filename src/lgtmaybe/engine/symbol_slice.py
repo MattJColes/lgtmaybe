@@ -99,7 +99,7 @@ def render_slice(text: str, outline: DefinitionOutline, names: Sequence[str]) ->
     Pure: no scan, so a caller holding an outline can cut several slices from
     it. None when any of *names* has no definition in *outline*.
     """
-    lines = text.splitlines()
+    lines = _lines(text)
     total = len(lines)
     targets = [(name, start, end) for name, start, end in outline.named if name in names]
     if {name for name, _, _ in targets} != set(names):
@@ -129,6 +129,19 @@ def render_slice(text: str, outline: DefinitionOutline, names: Sequence[str]) ->
                     own -= span(*inner)
             keep |= own
     return _render(lines, keep, labels, names)
+
+
+def _lines(text: str) -> list[str]:
+    """*text*'s lines, numbered as ast-grep numbers them: split on newlines only.
+
+    ``str.splitlines`` also breaks on a form feed, U+2028 and other separators
+    ast-grep does not count, which would shift every number after one. A
+    trailing carriage return is dropped so CRLF files render cleanly.
+    """
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
 
 
 def _contains(outer: tuple[int, int], inner: tuple[int, int]) -> bool:
@@ -165,9 +178,14 @@ def _render(
     for start, end in trimmed:
         if start > shown_to + 1:
             out.append(f"[... lines {shown_to + 1}-{start - 1} not shown ...]")
-        named = [
-            name for line, found in sorted(labels.items()) if start <= line <= end for name in found
-        ]
+        named = list(
+            dict.fromkeys(
+                name
+                for line, found in sorted(labels.items())
+                if start <= line <= end
+                for name in found
+            )
+        )
         header = f"[lines {start}-{end}: {', '.join(named)}]" if named else f"[lines {start}-{end}]"
         out.append(header)
         out.extend(lines[start - 1 : end])
