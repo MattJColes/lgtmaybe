@@ -668,6 +668,17 @@ def test_eval_ctx_loads_head_files_as_file_contents() -> None:
     assert "yaml.load" in ctx.file_contents["report.py"]
 
 
+def test_eval_ctx_keys_nested_head_files_by_their_posix_diff_path() -> None:
+    """Keys match the diff's `/` paths on every OS, or Windows looks up
+    `billing/fees.py` against `billing\\fees.py` and finds no head text."""
+    from evals.scorer import _eval_ctx
+
+    diff, manifest = _fixture("related-tests")
+    ctx = _eval_ctx(diff, manifest)
+
+    assert set(ctx.file_contents) == {"billing/fees.py"}
+
+
 def test_eval_ctx_without_head_dir_has_no_file_contents() -> None:
     from evals.scorer import _eval_ctx
 
