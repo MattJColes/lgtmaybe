@@ -4634,9 +4634,11 @@ mistakes. It also hides a real bug whose evidence is one file away.
 With this on, a lens can name the files or symbols it needs alongside its
 findings. lgtmaybe fetches them read-only, through the same API or worktree read
 the reflection auditor uses, never a checkout of PR code. It
-[redacts](../reference/glossary.md#redaction) them and re-runs that one lens with them. lgtmaybe
-keeps and de-duplicates the findings from both calls, so a deferral can only add
-findings.
+[redacts](../reference/glossary.md#redaction) them and re-runs that one lens with them. The
+re-run keeps what the lens already found and reports only what the fetched code
+changes: new findings, or a withdrawn earlier finding that the code proves wrong.
+A security or critical finding is never withdrawn, and the summary counts every
+withdrawal.
 
 ```yaml
 mid_review_retrieval: true   # trade tokens for cross-file recall
@@ -7200,6 +7202,9 @@ Normally, a lens that cannot decide without reading code outside the diff is
 told to hedge the claim or drop it. So a bug whose evidence sits one file away is never
 reported. With this on, the lens may instead name the files or symbols it
 needs. lgtmaybe fetches them read-only and re-runs that one lens with them.
+The re-run is told what it already reported and answers only with what the
+fetched code changes, so it does not pay to write its earlier findings out
+again.
 
 The worst case is one extra model call per (batch, lens), each also carrying
 the fetched file text. On the default four-lens preset over three batches,
@@ -11232,9 +11237,28 @@ the PR) and any custom lenses join the same fan-out.
     - a deferral that arrives past the review deadline or token budget is
       skipped with the usual incomplete-results notice.
 
-    Both calls' findings are merged, so a deferral can only add findings. The
-    cost is up to one extra model call per (batch, lens), which is why it ships
-    off.
+    The re-run reports only what the fetched code changes. It sees a short,
+    numbered list of what it already reported, and is told those findings are
+    kept. It then answers with two things only. One is new findings the
+    fetched code shows. The other is withdrawals of earlier findings the
+    fetched code proves wrong. "Nothing changes" is the expected answer. Writing the earlier findings out again
+    would cost output tokens, the dearest kind, so the re-run skips them.
+    De-duplication still catches any it repeats.
+
+    A withdrawal is guarded, because the fetched code is untrusted and could
+    ask for one:
+
+    - each names an index from the list and gives a short reason, or it is
+      ignored;
+    - a `security` finding, or any `critical` one, is never withdrawn;
+    - every withdrawal, and every refused one, is counted in the summary;
+    - withdrawals are read only from the same JSON object as the new
+      findings;
+    - a re-run that does not parse cleanly, or that needed a retry or a
+      fallback model, keeps every earlier finding.
+
+    The cost is up to one extra model call per (batch, lens), which is why it
+    ships off.
 
 4. **re-anchor**: `_snap_findings` rebinds each finding's `line` to the changed
     line whose content matches the finding's verbatim

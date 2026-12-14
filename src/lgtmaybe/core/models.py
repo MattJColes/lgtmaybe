@@ -446,6 +446,42 @@ class ReviewResult(_Strict):
     needs: list[str] = Field(default_factory=list)
 
 
+class Withdrawal(_Strict):
+    """One earlier finding a mid-review retrieval re-run takes back, and why.
+
+    ``index`` points into the numbered list of the first call's findings the
+    re-run was shown. The engine checks it against that list and refuses any
+    finding it protects (see ``engine/withdraw.py``); this model only fixes the
+    shape. A blank reason fails validation, so a bare "withdraw 0" is ignored.
+    """
+
+    index: int = Field(ge=0)
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_is_nonblank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("withdrawal reason must not be blank")
+        return cleaned
+
+
+class RerunResult(ReviewResult):
+    """Structured-output envelope for a mid-review retrieval re-run.
+
+    The first call's envelope plus ``withdraw``. Only the re-run asks for it, so
+    the first call's schema (``ReviewResult``) never changes. The re-run is told
+    its earlier findings are kept, so ``findings`` holds only new ones and
+    ``withdraw`` the earlier ones the fetched code proves wrong. A subclass, so
+    every route that handles ``ReviewResult`` (native ``response_format``, the
+    forced schema tool call, Bedrock's pruned schema) derives this schema the
+    same way, from the class.
+    """
+
+    withdraw: list[Withdrawal] = Field(default_factory=list)
+
+
 class Verdict(_Strict):
     """One reflection verdict: keep or drop the finding at ``index``."""
 

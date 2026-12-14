@@ -106,7 +106,7 @@ class _RunState:
 
     The sets and ``escalated`` are written directly: a set's ``add`` and a
     dict's plain store are single operations, so they need no lock. The
-    counters (``flooded``, ``self_talk`` and the token tally) are a read, an
+    counters (``flooded``, ``self_talk``, ``withdrawn`` and the token tally) are a read, an
     add and a store, so they change only through the methods below, which hold
     the lock themselves; the two degradation flags go the same way. No caller
     ever takes it by hand.
@@ -145,6 +145,11 @@ class _RunState:
     # Same shape: findings dropped per lens for being the model's note to
     # itself (see add_self_talk, selftalk.py and _stamp_and_bound).
     self_talk: dict[str, int] = field(default_factory=dict)
+    # Same shape again: earlier findings a mid-review retrieval re-run withdrew
+    # (see engine/withdraw.py), and how many withdrawals the engine refused
+    # because they named a protected finding.
+    withdrawn: dict[str, int] = field(default_factory=dict)
+    withdraw_refused: int = 0
     # Whether any call of this review went out without the structured-output
     # schema it asked for, or without the configured temperature. Read off each
     # call's result (or a failed call's exception) as it returns, never asked of
@@ -166,6 +171,13 @@ class _RunState:
         """Count *dropped* self-talk findings removed from *lens_id*."""
         with self._lock:
             self.self_talk[lens_id] = self.self_talk.get(lens_id, 0) + dropped
+
+    def add_withdrawn(self, lens_id: str, withdrawn: int, refused: int) -> None:
+        """Count one re-run's honoured and refused withdrawals for *lens_id*."""
+        with self._lock:
+            if withdrawn:
+                self.withdrawn[lens_id] = self.withdrawn.get(lens_id, 0) + withdrawn
+            self.withdraw_refused += refused
 
     def charge(self, tokens: int) -> None:
         """Add one model call's billable tokens to this review's spend."""

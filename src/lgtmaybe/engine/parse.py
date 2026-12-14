@@ -30,7 +30,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from lgtmaybe.core.logging import get_logger
-from lgtmaybe.core.models import ReviewFinding
+from lgtmaybe.core.models import ReviewFinding, Withdrawal
 
 _M = TypeVar("_M", bound=BaseModel)
 
@@ -378,6 +378,62 @@ def parse_needs(raw: str) -> list[str]:
     return []
 
 
+def _withdrawals_of(items: Any) -> list[Withdrawal]:
+    """*items* (an envelope's ``withdraw`` value) as validated withdrawals.
+
+    Each entry is validated on its own (strict, so ``"0"`` is no index): a
+    negative or non-integer index, a blank reason or a drifted field drops that
+    entry only. A value that is not a list is no withdrawal at all.
+    """
+    if not isinstance(items, list):
+        return []
+    parsed: list[Withdrawal] = []
+    for item in items:
+        try:
+            parsed.append(Withdrawal.model_validate(item, strict=True))
+        except ValidationError:
+            continue
+    return parsed
+
+
+def _is_envelope(value: Any) -> bool:
+    """Whether *value* is a ``{"findings": [...]}`` envelope object."""
+    return isinstance(value, dict) and isinstance(value.get("findings"), list)
+
+
+def parse_rerun(raw: str) -> tuple[list[ReviewFinding], list[Withdrawal]]:
+    """A retrieval re-run's findings and ``withdraw`` list, read from ONE envelope.
+
+    The findings are parsed exactly as :func:`parse_findings` reads them, and the
+    withdrawals come from the very envelope those findings came from, never from
+    some other object in the reply: an example ``{"withdraw": [...]}`` ahead of
+    the real answer must not take back a finding the answer keeps. Two
+    different envelopes in one reply are ambiguous (which is the answer?), and
+    a wrong guess deletes a real finding, so then nothing is withdrawn. A bare
+    array or lone finding carries no withdrawals.
+
+    Whether an index is in range, and whether its finding may be withdrawn, is
+    the engine's call (``engine/withdraw.py``): only it holds the list the index
+    points into.
+
+    Raises:
+        ParseError: exactly when :func:`parse_findings` would.
+    """
+    findings, source = _parse_findings_from(raw)
+    if not _is_envelope(source):
+        return findings, []
+    envelopes = {
+        json.dumps(value, sort_keys=True) for value in iter_json_values(raw) if _is_envelope(value)
+    }
+    if len(envelopes) > 1:
+        _log.warning(
+            "re-run reply held more than one findings envelope; ignoring its withdrawals",
+            extra={"envelopes": len(envelopes)},
+        )
+        return findings, []
+    return findings, _withdrawals_of(source.get("withdraw"))
+
+
 def parse_findings(raw: str) -> list[ReviewFinding]:
     """Parse *raw* LLM text into a list of ReviewFinding objects.
 
@@ -388,6 +444,16 @@ def parse_findings(raw: str) -> list[ReviewFinding]:
 
     Raises:
         ParseError: if the text cannot be recovered into valid findings.
+    """
+    return _parse_findings_from(raw)[0]
+
+
+def _parse_findings_from(raw: str) -> tuple[list[ReviewFinding], Any]:
+    """:func:`parse_findings`, plus the JSON value the findings were read from.
+
+    The value is the envelope or array that supplied them, or None for a lone
+    finding object. :func:`parse_rerun` reads ``withdraw`` off that same value,
+    so the two can never come from different objects in one reply.
     """
     if not raw or not raw.strip():
         raise ParseError("Empty response from provider", shape=ParseFailure.empty)
@@ -438,7 +504,7 @@ def parse_findings(raw: str) -> list[ReviewFinding]:
                 },
             )
         if _is_container(value):
-            return parsed
+            return parsed, value
         single = single if single is not None else parsed
 
     # Checked BEFORE returning a bare object or reporting the validation error
@@ -453,7 +519,7 @@ def parse_findings(raw: str) -> list[ReviewFinding]:
             recovered=_recover_complete_findings(raw),
         )
     if single is not None:
-        return single
+        return single, None
     if last_error is not None:
         # Something WAS findings-shaped and the strict schema refused it, which
         # `_classify` cannot see: by its lights the payload decoded fine.

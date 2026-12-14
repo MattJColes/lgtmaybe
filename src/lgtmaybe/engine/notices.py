@@ -76,6 +76,10 @@ class _NoticeState:
     # Findings dropped per lens because their prose was the model's note to
     # itself about its output format (see selftalk.py).
     self_talk: dict[str, int] = field(default_factory=dict)
+    # Earlier findings a mid-review retrieval re-run withdrew, per lens, and how
+    # many withdrawals were refused for naming a protected finding (withdraw.py).
+    withdrawn: dict[str, int] = field(default_factory=dict)
+    withdraw_refused: int = 0
     # Lenses that answered only once reasoning was switched off — the rung below
     # `stepped_down`, and a different claim about where the findings came from.
     reasoning_off: list[str] = field(default_factory=list)
@@ -237,6 +241,23 @@ def _build_notices(state: _NoticeState) -> list[str]:
             "put an instruction in front of everyone who reads this thread; whatever genuine "
             "finding it was wrapped around is lost with it. A model that keeps doing this is "
             "unstable on this workload. Try a different model."
+        )
+    if state.withdrawn:
+        count = sum(state.withdrawn.values())
+        listed = ", ".join(f"`{lens}` ({n})" for lens, n in sorted(state.withdrawn.items()))
+        notices.append(
+            f"↩️ {count} finding{_plural(count)} {_plural(count, 'was', 'were')} withdrawn "
+            f"after the model read code outside the diff: {listed}. It said the code it read "
+            f"proves {_plural(count, 'that finding', 'those findings')} wrong. Security "
+            "findings and critical findings are never withdrawn."
+        )
+    if state.withdraw_refused:
+        count = state.withdraw_refused
+        notices.append(
+            f"🛡️ {count} withdrawal{_plural(count)} {_plural(count, 'was', 'were')} refused: "
+            f"{_plural(count, 'it', 'they')} named a security or critical finding, so the "
+            "withdrawal step kept it. Code the model read asking it to drop such a finding "
+            "can be an attempt to hide it, so check that finding with care if it is posted."
         )
     if state.reflection_skipped:
         notices.append(

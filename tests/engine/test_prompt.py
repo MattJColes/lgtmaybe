@@ -1112,3 +1112,92 @@ def test_the_overview_prompts_share_the_plain_language_rule(module: str, constan
 
     system = getattr(importlib.import_module(module), constant)
     assert PLAIN_LANGUAGE in system
+
+
+# ---------------------------------------------------------------------------
+# mid-review retrieval: the re-run's delta ask
+# ---------------------------------------------------------------------------
+
+
+class TestRerunDeltaAsk:
+    """The re-run is told its earlier findings are kept and to report only what
+    the fetched code changes: new findings, and withdrawals with a reason."""
+
+    def _finding(self, **overrides: object) -> ReviewFinding:
+        fields: dict[str, object] = {
+            "path": "pkg/backfill.py",
+            "line": 12,
+            "severity": Severity.high,
+            "title": "Re-run doubles every row",
+            "body": "The backfill writes twice when run again.",
+            "category": "correctness",
+        }
+        fields.update(overrides)
+        return ReviewFinding.model_validate(fields)
+
+    def test_the_list_numbers_each_finding_compactly(self) -> None:
+        from lgtmaybe.engine.prompt import earlier_findings_list
+
+        listed = earlier_findings_list(
+            [self._finding(), self._finding(path="a.py", line=3, title="Second", category=None)]
+        )
+
+        lines = listed.splitlines()
+        assert lines[0].startswith("[0]")
+        assert "Re-run doubles every row" in lines[0]
+        assert "pkg/backfill.py" in lines[0] and "12" in lines[0]
+        assert "correctness" in lines[0] and "high" in lines[0]
+        assert lines[1].startswith("[1]") and "Second" in lines[1]
+        assert "writes twice" not in listed, "titles only: the body is not resent"
+
+    def test_an_empty_first_answer_says_so(self) -> None:
+        from lgtmaybe.engine.prompt import earlier_findings_list
+
+        assert "no findings" in earlier_findings_list([]).lower()
+
+    def test_a_long_title_is_capped(self) -> None:
+        from lgtmaybe.engine.prompt import earlier_findings_list
+
+        listed = earlier_findings_list([self._finding(title="x" * 2000)])
+
+        assert len(listed) < 400
+
+    def test_a_secret_straddling_the_title_cut_is_redacted_first(self) -> None:
+        """Cutting first can drop a quoted credential's closing quote, and the
+        quoted-password pattern then no longer matches what is left."""
+        from lgtmaybe.engine.prompt import earlier_findings_list
+
+        title = "x" * 135 + ' password = "hunter2-correct-horse-battery"'
+        listed = earlier_findings_list([self._finding(title=title)])
+
+        assert "hunter2" not in listed
+
+    def test_the_ask_names_the_withdraw_shape_and_the_expected_empty_answer(self) -> None:
+        from lgtmaybe.engine.prompt import RERUN_INSTRUCTION
+
+        assert '"withdraw"' in RERUN_INSTRUCTION
+        assert '"index"' in RERUN_INSTRUCTION and '"reason"' in RERUN_INSTRUCTION
+        assert '{"findings": [], "withdraw": []}' in RERUN_INSTRUCTION
+        assert "expected" in RERUN_INSTRUCTION.lower()
+        assert "do not write" in RERUN_INSTRUCTION.lower()
+
+    def test_the_ask_says_security_and_critical_findings_stay(self) -> None:
+        from lgtmaybe.engine.prompt import RERUN_INSTRUCTION
+
+        assert "`security`" in RERUN_INSTRUCTION
+        assert "`critical`" in RERUN_INSTRUCTION
+
+    def test_the_ask_never_pushes_for_something_new(self) -> None:
+        """Silence is the common answer; a prompt that implies otherwise makes the
+        model invent trivial findings to avoid an empty one."""
+        from lgtmaybe.engine.prompt import RERUN_INSTRUCTION
+
+        lowered = RERUN_INSTRUCTION.lower()
+        for pushy in ("find more", "look harder", "at least one", "be thorough"):
+            assert pushy not in lowered
+
+    def test_the_shared_preamble_never_carries_the_delta_ask(self) -> None:
+        """The delta ask rides the re-run's uncached block only: the shared prefix
+        is the cache entry, so it is byte-identical whether a re-run happens or not."""
+        for retrieval in (False, True):
+            assert "withdraw" not in build_shared_preamble(retrieval=retrieval)

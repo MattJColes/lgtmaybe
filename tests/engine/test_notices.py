@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
-from lgtmaybe.core.models import RiskAssessment
+from lgtmaybe.core.models import Provider, ReviewConfig, RiskAssessment
 from lgtmaybe.engine.lenses import _Lens
-from lgtmaybe.engine.notices import LENSES_MARKER_PREFIX, _compose_summary
+from lgtmaybe.engine.notices import (
+    LENSES_MARKER_PREFIX,
+    _build_notices,
+    _compose_summary,
+    _NoticeState,
+)
 from lgtmaybe.engine.risk import risk_marker
 
 _LENSES = [_Lens(id="security", user_block=""), _Lens(id="correctness", user_block="")]
@@ -40,3 +45,64 @@ def test_the_risk_marker_rides_above_the_lenses_marker() -> None:
     marker = risk_marker(risk)
     assert marker
     assert _compose([], clean=False, risk=risk).endswith(f"{marker}\n{_MARKER}")
+
+
+def _notice_state(**overrides: object) -> _NoticeState:
+    fields: dict[str, object] = {
+        "cfg": ReviewConfig(provider=Provider.ollama, model="m"),
+        "capped_files": False,
+        "total_files": 1,
+        "oversized": [],
+        "skipped_by_triage": [],
+        "errors": [],
+        "total_calls": 1,
+        "failed_calls": 0,
+        "failed_lenses": [],
+        "split_batches": 0,
+        "stepped_down": [],
+        "escalated": {},
+        "repaired": [],
+        "re_asked": [],
+        "schema_dropped": False,
+        "reflection_skipped": None,
+        "flooded": {},
+        "suppressed": 0,
+        "off_diff": 0,
+        "open_finding_threads": 0,
+    }
+    fields.update(overrides)
+    return _NoticeState(**fields)  # type: ignore[arg-type]
+
+
+class TestWithdrawnNotice:
+    """A retrieval re-run's withdrawals are counted in the summary, never silent,
+    like self-talk drops; a refused withdrawal is named too."""
+
+    def test_no_withdrawal_adds_no_notice(self) -> None:
+        assert _build_notices(_notice_state()) == []
+
+    def test_withdrawals_are_counted_per_lens(self) -> None:
+        [notice] = _build_notices(_notice_state(withdrawn={"correctness": 2, "code-health": 1}))
+
+        assert "3 findings were withdrawn" in notice
+        assert "`code-health` (1), `correctness` (2)" in notice
+
+    def test_one_withdrawal_reads_singular(self) -> None:
+        [notice] = _build_notices(_notice_state(withdrawn={"correctness": 1}))
+
+        assert "1 finding was withdrawn" in notice
+
+    def test_a_refused_withdrawal_is_named(self) -> None:
+        [notice] = _build_notices(_notice_state(withdraw_refused=1))
+
+        assert "refused" in notice
+        assert "security" in notice
+
+
+def test_a_refused_withdrawal_promises_only_what_the_withdrawal_step_does() -> None:
+    """Reflection, suppression and the severity floors can still remove the
+    finding later; the notice must not claim it stays posted."""
+    [notice] = _build_notices(_notice_state(withdraw_refused=2))
+
+    assert "stays posted" not in notice
+    assert "kept" in notice

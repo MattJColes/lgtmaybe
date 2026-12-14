@@ -470,6 +470,9 @@ Normally, a lens that cannot decide without reading code outside the diff is
 told to hedge the claim or drop it. So a bug whose evidence sits one file away is never
 reported. With this on, the lens may instead name the files or symbols it
 needs. lgtmaybe fetches them read-only and re-runs that one lens with them.
+The re-run is told what it already reported and answers only with what the
+fetched code changes, so it does not pay to write its earlier findings out
+again.
 
 The worst case is one extra model call per (batch, lens), each also carrying
 the fetched file text. On the default four-lens preset over three batches,

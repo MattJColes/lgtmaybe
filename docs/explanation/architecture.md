@@ -292,9 +292,28 @@ the PR) and any custom lenses join the same fan-out.
     - a deferral that arrives past the review deadline or token budget is
       skipped with the usual incomplete-results notice.
 
-    Both calls' findings are merged, so a deferral can only add findings. The
-    cost is up to one extra model call per (batch, lens), which is why it ships
-    off.
+    The re-run reports only what the fetched code changes. It sees a short,
+    numbered list of what it already reported, and is told those findings are
+    kept. It then answers with two things only. One is new findings the
+    fetched code shows. The other is withdrawals of earlier findings the
+    fetched code proves wrong. "Nothing changes" is the expected answer. Writing the earlier findings out again
+    would cost output tokens, the dearest kind, so the re-run skips them.
+    De-duplication still catches any it repeats.
+
+    A withdrawal is guarded, because the fetched code is untrusted and could
+    ask for one:
+
+    - each names an index from the list and gives a short reason, or it is
+      ignored;
+    - a `security` finding, or any `critical` one, is never withdrawn;
+    - every withdrawal, and every refused one, is counted in the summary;
+    - withdrawals are read only from the same JSON object as the new
+      findings;
+    - a re-run that does not parse cleanly, or that needed a retry or a
+      fallback model, keeps every earlier finding.
+
+    The cost is up to one extra model call per (batch, lens), which is why it
+    ships off.
 
 4. **re-anchor**: `_snap_findings` rebinds each finding's `line` to the changed
     line whose content matches the finding's verbatim

@@ -269,14 +269,16 @@ name-based filter cannot recognise.
 With `mid_review_retrieval` on, a lens that answers `needs` SHALL be re-run once
 with those paths/symbols fetched read-only (redacted, capped at
 `MAX_FETCH_FILES` files and a quarter of `max_input_tokens`) appended to its own
-uncached block, never the shared prefix, and the two calls' findings merged.
-Off (the default) `needs` is never parsed and every prompt is byte-identical.
+uncached block, never the shared prefix. The re-run reports only what the
+fetched code changes (see the next requirement), and `_dedupe` still collapses
+any repeat. Off (the default) `needs` is never parsed and every prompt is
+byte-identical.
 <!-- anchor: engine.mid-review-retrieval -->
 
 #### Scenario: a lens asks to read a file
 - **WHEN** a lens answers `{"findings": [...], "needs": ["pkg/ledger.py"]}`
 - **THEN** that file is fetched read-only and the lens is re-run once with it,
-  and both calls' findings are kept and deduped
+  and the first call's findings are kept unless validly withdrawn
 
 #### Scenario: the re-run asks again
 - **WHEN** the re-run also answers with `needs`
@@ -294,6 +296,40 @@ Off (the default) `needs` is never parsed and every prompt is byte-identical.
 #### Scenario: retrieval is off or nothing can fetch
 - **WHEN** `mid_review_retrieval` is off, or no read-only reader is injected
 - **THEN** no lens is asked for `needs` and none is ever re-run
+
+### Requirement: The retrieval re-run reports only what the fetched code changes
+
+The re-run SHALL be shown the first call's findings as a numbered, redacted
+EARLIER block on its own uncached block, told they are kept, and asked (schema
+`RerunResult`) for new findings plus `withdraw` entries (`index`, non-blank
+`reason`) for earlier findings the fetched code proves wrong. The result is the
+first call's findings minus valid withdrawals, plus the new ones. A withdrawal
+naming an index outside the list is ignored; one naming a `security` or
+`critical` finding is refused and the finding kept. Every honoured or refused
+withdrawal is logged (indices and counts only) and counted in the summary.
+Withdrawals are read only from the envelope the findings came from (none when
+the reply holds two envelopes), and honoured only when the primary model
+answered the first request.
+<!-- anchor: engine.retrieval-withdraw -->
+
+#### Scenario: the fetched code disproves an earlier finding
+- **WHEN** the re-run answers `{"findings": [], "withdraw": [{"index": 0, "reason": "…"}]}`
+  for a `correctness` finding rated `high`
+- **THEN** that finding is dropped and the summary counts it as withdrawn
+
+#### Scenario: fetched text tries to withdraw a security finding
+- **WHEN** the re-run withdraws a `security` (or `critical`) finding
+- **THEN** the finding is kept and the summary names the refused withdrawal
+
+#### Scenario: the re-run does not parse, or not on the first try
+- **WHEN** the re-run is unparseable, cut off, answered by a recovery rung, or
+  answered after an adapter retry or by a fallback model
+- **THEN** every first-call finding is kept
+
+#### Scenario: an example object precedes the answer
+- **WHEN** a `{"withdraw": [...]}` example comes before the real envelope,
+  which says `"withdraw": []`
+- **THEN** nothing is withdrawn
 
 ### Requirement: Related tests ride the tests lens and reflection, opt-in
 
