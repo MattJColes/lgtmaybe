@@ -120,9 +120,9 @@ jobs:
           # No `temperature` override: the 1.0 that sat here was Gemini 3's
           # documented requirement (its guide warns lower values loop), not
           # ours. lgtmaybe's 0.0 default is back for reproducible reviews.
-          # `reasoning_effort: medium` (.lgtmaybe.yml) still goes out in
-          # OpenRouter's nested `reasoning` object; see the note there on what
-          # it means for this model.
+          # `reasoning_effort: none` (.lgtmaybe.yml) turns DeepSeek's thinking
+          # off: at `medium` and `low` it spent the whole output ceiling
+          # thinking. The note there has the measurements.
           # The default 100k input budget hands one call more diff than its
           # output budget can answer for: the response is cut off mid-JSON and
           # the lens is lost (three of four on #309). Smaller batches keep each
