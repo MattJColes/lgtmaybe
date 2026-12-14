@@ -1998,11 +1998,22 @@ def test_a_path_symbol_need_in_the_deferred_findings_own_file_is_answered_from_i
     assert fetcher.calls == []
 
 
-def test_the_auditor_is_told_an_outline_is_partial_and_how_to_drill_down() -> None:
+def test_the_outline_itself_tells_the_auditor_how_to_drill_down() -> None:
+    """The how-to rides the outline, not the system prompt every audit pays
+    for: an audit that fetched no outline sends the old bytes."""
     from lgtmaybe.engine.reflect import _REFLECT_SYSTEM
 
-    assert "outline" in _REFLECT_SYSTEM
-    assert "path::name" in _REFLECT_SYSTEM
+    module = _service_module()
+    provider = _ScriptedProvider([_needs_envelope(0, ["pkg/service.py"]), _envelope([(0, True)])])
+
+    reflect_findings(
+        [_HIGH], _CTX, _CFG, provider, fetch_file=_RecordingFetcher({"pkg/service.py": module})
+    )
+
+    assert "::" not in _REFLECT_SYSTEM
+    recheck = _user_text(provider.calls[1])
+    assert '"pkg/service.py::<name>" in "needs"' in recheck
+    assert 'Naming "pkg/service.py" again sends the whole file.' in recheck
 
 
 def test_the_recheck_log_counts_outlines_and_drill_downs(caplog) -> None:  # type: ignore[no-untyped-def]

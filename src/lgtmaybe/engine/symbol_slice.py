@@ -272,7 +272,10 @@ def render_outline(
     if expand:
         lead += f" Bodies shown in full: {', '.join(expand)}."
     if drill_down:
-        lead += f' To read a cut body, put "{path}::<name>" in "needs".'
+        lead += (
+            f' To read a cut body, put "{path}::<name>" in "needs".'
+            f' Naming "{path}" again sends the whole file.'
+        )
     return _render(lines, keep, labels, lead + "]")
 
 

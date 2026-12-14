@@ -1025,14 +1025,21 @@ def test_the_retrieval_rerun_reads_an_outline_as_partial() -> None:
 
 
 def test_the_auditor_learns_how_to_read_a_body_an_outline_cut() -> None:
-    """Reflection's path request may come back as an outline. The auditor must
-    read it as partial and know that ``path::name`` reads one body, and that
-    naming the path again sends the whole file."""
+    """An outline explains itself: its lead says the bodies are cut, that
+    ``path::name`` reads one, and that naming the path again sends the whole
+    file. The reflection system prompt, sent on every audit, carries none of
+    it, so an audit that fetches no outline keeps its old bytes."""
+    from lgtmaybe.engine.boundaries import DefinitionOutline
     from lgtmaybe.engine.reflect import _REFLECT_SYSTEM
+    from lgtmaybe.engine.symbol_slice import render_outline
 
-    assert "may be an outline" in _REFLECT_SYSTEM
-    assert "`path::name`" in _REFLECT_SYSTEM
-    assert "naming the path again sends the whole file" in _REFLECT_SYSTEM
+    lead = render_outline("x = 1\n", "pkg/a.py", DefinitionOutline([], [])).splitlines()[0]
+
+    assert "::" not in _REFLECT_SYSTEM
+    assert "outline" not in _REFLECT_SYSTEM.split("excerpts")[0].lower()
+    assert "do not assume what they contain" in lead
+    assert '"pkg/a.py::<name>"' in lead
+    assert 'Naming "pkg/a.py" again sends the whole file.' in lead
 
 
 def test_all_lenses_receive_the_shared_retrieval_gate() -> None:

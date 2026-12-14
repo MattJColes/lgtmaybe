@@ -128,9 +128,8 @@ file text provided below — a finding you cannot disprove but also cannot verif
 the middle of the scale. For a dropped finding emit 0.
 
 If you would drop a finding ONLY because you cannot see a file or definition it depends on, \
-do NOT drop it — set "needs" to the file path(s) (and/or symbol names, or `path::name` for \
-one definition in a named file) you need to decide; that code will be fetched and you will \
-re-judge this finding with it in front of you. Use \
+do NOT drop it — set "needs" to the file path(s) (and/or symbol names) you need to decide; \
+that code will be fetched and you will re-judge this finding with it in front of you. Use \
 "needs" only when fetching that code would actually change your verdict — not as a default. \
 For every other finding leave "needs" empty ([]).
 
@@ -198,10 +197,7 @@ when the provided file text shows the import / symbol / await IS present (the di
 slice, so a symbol a finding calls undefined often appears elsewhere in the same file). A \
 large file is shown as numbered excerpts (its opening lines and the code around each \
 finding) plus an outline of its other definitions, and a fetched file may be a symbol \
-slice of its definition. A large file fetched by path may be an outline: its imports, \
-module-level lines, signatures and docstrings, each function body cut to a marker. To read \
-a cut body, put `path::name` in "needs"; naming the path again sends the whole file. \
-Elided lines are not evidence that \
+slice of its definition. Elided lines are not evidence that \
 anything is absent: when a verdict turns on code the excerpts leave out, and the outline \
 shows where it may live, put the file path or the symbol name in "needs" instead of \
 guessing.
