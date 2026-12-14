@@ -45,6 +45,10 @@ quality.symbol-resolution:
       kind: function_definition
       has: { field: name, regex: '^build_symbol_resolver$' }
     files: [src/lgtmaybe/engine/**/*.py]
+  - rule:
+      kind: function_definition
+      has: { field: name, regex: '^symbol_context$' }
+    files: [src/lgtmaybe/engine/symbol_slice.py]
 
 quality.failure-scenario:
   rule:

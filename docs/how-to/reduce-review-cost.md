@@ -475,7 +475,9 @@ The worst case is one extra model call per (batch, lens), each also carrying
 the fetched file text. On the default four-lens preset over three batches,
 that is up to twelve extra calls: the multiplier in the formula above,
 doubled. In practice, only the lenses that defer pay it. The fetch is also
-capped at five files, within a quarter of `max_input_tokens`. Still, budget
+capped at five files, within a quarter of `max_input_tokens`. A named symbol
+costs less than its file: lgtmaybe sends its definition with the file's imports
+and module-level lines, unless that is most of the file anyway. Still, budget
 for the worst case.
 
 To keep the bill in check:

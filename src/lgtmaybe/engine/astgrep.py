@@ -75,6 +75,11 @@ class _LangSpec(NamedTuple):
     #: plain ``identifier``; the ones that parse ``obj.name`` to a distinct kind
     #: list it too.
     refs: tuple[str, ...] = ("identifier",)
+    #: The node kinds that sit BEFORE a definition and belong to it (a Python
+    #: or TypeScript decorator, a Rust attribute), so a symbol slice can carry
+    #: them. Empty where they already sit inside the definition's own range
+    #: (Java annotations) or the language has none.
+    decorators: tuple[str, ...] = ()
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -89,12 +94,15 @@ class _LangSpec(NamedTuple):
 # extension table — we just supply the matching language name so its file
 # selection lines up.
 _LANGS: dict[str, _LangSpec] = {
-    "python": _LangSpec((".py",), ("function_definition", "class_definition")),
+    "python": _LangSpec(
+        (".py",), ("function_definition", "class_definition"), decorators=("decorator",)
+    ),
     "javascript": _LangSpec(
         (".js", ".jsx", ".mjs", ".cjs"),
         ("function_declaration", "method_definition", "class_declaration"),
         ("variable_declarator",),
         ("identifier", "property_identifier"),
+        ("decorator",),
     ),
     "typescript": _LangSpec(
         (".ts", ".mts", ".cts"),
@@ -106,6 +114,7 @@ _LANGS: dict[str, _LangSpec] = {
             "enum_declaration",
         ),
         ("identifier", "property_identifier"),
+        ("decorator",),
     ),
     "tsx": _LangSpec(
         (".tsx",),
@@ -117,6 +126,7 @@ _LANGS: dict[str, _LangSpec] = {
             "enum_declaration",
         ),
         ("identifier", "property_identifier"),
+        ("decorator",),
     ),
     "go": _LangSpec(
         (".go",),
@@ -142,6 +152,7 @@ _LANGS: dict[str, _LangSpec] = {
             "macro_definition",
         ),
         ("identifier", "field_identifier"),
+        ("attribute_item",),
     ),
     "ruby": _LangSpec((".rb",), ("method", "singleton_method", "class", "module")),
 }
@@ -157,12 +168,43 @@ def block_kinds_for_path(path: str) -> tuple[str, tuple[str, ...]] | None:
     return _BY_EXT.get(Path(path).suffix.lower())
 
 
+def outline_rule(path: str) -> str | None:
+    """One multi-rule scan of *path*'s language for a definition outline, or None.
+
+    Three rules in one ``ast-grep`` run, told apart by ``ruleId``:
+    ``lgtmaybe-outline-blocks`` (every body-opening definition),
+    ``lgtmaybe-outline-names`` (every definition symbol resolution matches,
+    with its own name as ``$NAME``) and, where the language has them,
+    ``lgtmaybe-outline-decorators``. One subprocess rather than three, since a
+    symbol slice needs all of them. None for an unsupported extension.
+    """
+    by_ext = _BY_EXT.get(Path(path).suffix.lower())
+    if by_ext is None:
+        return None
+    language = by_ext[0]
+    spec = _LANGS[language]
+    blocks = ", ".join(f"{{kind: {k}}}" for k in spec.block)
+    rules = [
+        f"id: lgtmaybe-outline-blocks\nlanguage: {language}\nrule: {{any: [{blocks}]}}\n",
+        definition_names_rule(language, spec.kinds).replace(
+            "id: lgtmaybe-def-names", "id: lgtmaybe-outline-names", 1
+        ),
+    ]
+    if spec.decorators:
+        decorators = ", ".join(f"{{kind: {k}}}" for k in spec.decorators)
+        rules.append(
+            f"id: lgtmaybe-outline-decorators\nlanguage: {language}\n"
+            f"rule: {{any: [{decorators}]}}\n"
+        )
+    return "---\n".join(rules)
+
+
 def is_identifier(name: str) -> bool:
     """Whether *name* is a bare identifier, safe inside a rule's ``^...$`` regex."""
     return bool(_IDENT.match(name))
 
 
-def _symbol_name(raw: str) -> str | None:
+def symbol_name(raw: str) -> str | None:
     """The definition name to search for, or None if *raw* isn't a bare symbol.
 
     Rejects path-shaped (`a/b.py`) and filename-shaped (`models.py`) inputs — those
@@ -351,7 +393,7 @@ def build_symbol_resolver(
         return root, _present_languages(root)
 
     def resolve(symbol: str) -> list[str]:
-        name = _symbol_name(symbol)
+        name = symbol_name(symbol)
         if name is None:
             return []
         corpus = _corpus()

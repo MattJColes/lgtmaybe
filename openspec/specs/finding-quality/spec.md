@@ -199,6 +199,17 @@ languages or any ast-grep failure fall back to the plain verdict.
 - **THEN** ast-grep finds its file in the corpus and the auditor re-judges
   against the actual code
 
+#### Scenario: a resolved symbol is sent as its definition
+- **WHEN** `validate_tenant` resolves to a file and that file can be sliced
+- **THEN** the redacted file is cut to the definition, its decorators, the
+  module-level lines and any enclosing class lines, under the file's real line
+  numbers, and the budget is charged the slice
+
+#### Scenario: a slice would not pay
+- **WHEN** the language is unsupported, ast-grep fails, the name has no
+  definition there, or the slice costs 70% of the file or more
+- **THEN** the whole redacted file is sent, as for a path need
+
 ### Requirement: Defect findings earn eligibility with causal evidence
 
 The engine SHALL require a non-blank `failure_scenario` for security,

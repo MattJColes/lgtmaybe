@@ -21,9 +21,11 @@ fixed-line pad.
 
 from __future__ import annotations
 
+import json
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 from lgtmaybe.core.logging import get_logger
 
@@ -33,6 +35,7 @@ from .astgrep import (
     block_kinds_for_path,
     definition_names_rule,
     iter_matches,
+    outline_rule,
     rule_yaml,
 )
 
@@ -100,6 +103,78 @@ def named_definitions(
         ):
             out.add((name, start + 1, end + 1))  # ast-grep lines are 0-based
     return sorted(out, key=lambda item: (item[1], item[2], item[0]))
+
+
+class DefinitionOutline(NamedTuple):
+    """Where a file's definitions sit, 1-based and inclusive, decorators attached.
+
+    ``blocks`` are the body-opening definitions (functions, methods, classes): the
+    spans a symbol slice may elide. ``named`` is every definition symbol
+    resolution can match, constants and types included, with its own name: the
+    spans a slice can be asked for. A definition's start is moved up to its first
+    decorator or attribute, so cutting the span out keeps them.
+    """
+
+    blocks: list[tuple[int, int]]
+    named: list[tuple[str, int, int]]
+
+
+def definition_outline(
+    text: str,
+    path: str,
+    *,
+    runner: BoundaryRunner | None = None,
+    find_binary: Callable[[], str | None] = _find_binary,
+) -> DefinitionOutline | None:
+    """The :class:`DefinitionOutline` of *text*, from one ast-grep scan, or None.
+
+    None when it can't be had safely: an unsupported extension, no binary, or a
+    scan whose output is not a JSON match array (a failed run). A scan that ran
+    and matched nothing is an empty outline, not None.
+    """
+    rule = outline_rule(path)
+    if rule is None:
+        return None
+    stdout = _scan_text(text, path, rule, runner, find_binary)
+    try:
+        if not isinstance(json.loads(stdout), list):
+            return None
+    except json.JSONDecodeError:
+        return None
+    blocks: set[tuple[int, int]] = set()
+    named: set[tuple[str, int, int]] = set()
+    # Decorator end line -> the earliest start of a decorator ending there.
+    decorators: dict[int, int] = {}
+    for match in iter_matches(stdout):
+        span = match.get("range", {})
+        start = span.get("start", {}).get("line")
+        end = span.get("end", {}).get("line")
+        if not (isinstance(start, int) and isinstance(end, int) and 0 <= start <= end):
+            continue
+        start, end = start + 1, end + 1  # ast-grep lines are 0-based
+        rule_id = match.get("ruleId")
+        if rule_id == "lgtmaybe-outline-blocks":
+            blocks.add((start, end))
+        elif rule_id == "lgtmaybe-outline-names":
+            name = match.get("metaVariables", {}).get("single", {}).get("NAME", {}).get("text")
+            if isinstance(name, str):
+                named.add((name, start, end))
+        elif rule_id == "lgtmaybe-outline-decorators":
+            decorators[end] = min(start, decorators.get(end, start))
+
+    def lead(start: int) -> int:
+        """*start* moved up over the decorators stacked directly above it."""
+        while start - 1 in decorators and decorators[start - 1] < start:
+            start = decorators[start - 1]
+        return start
+
+    return DefinitionOutline(
+        blocks=sorted({(lead(start), end) for start, end in blocks}),
+        named=sorted(
+            {(name, lead(start), end) for name, start, end in named},
+            key=lambda item: (item[1], item[2], item[0]),
+        ),
+    )
 
 
 def _scan_text(

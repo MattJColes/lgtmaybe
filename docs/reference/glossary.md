@@ -261,7 +261,8 @@ opt into `finding` mode posts its findings directly instead.
 
 Finding the file that defines a name. When [reflection](#reflection) needs code
 it cannot see, lgtmaybe uses ast-grep to locate the definition and reads that
-file, read-only.
+file, read-only. It sends the definition with the file's imports and
+module-level lines, not the whole file.
 
 ## Truncation
 
