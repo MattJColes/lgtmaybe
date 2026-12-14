@@ -10,9 +10,9 @@ quiet unless the evidence is strong.
 ## ADDED Requirements
 
 ### Requirement: New set members are detected deterministically
-<!-- anchor: completeness.members -->
+<!-- anchor: feature-completeness.members -->
 
-With `completeness` on (the default), the engine SHALL find, without a model
+With `feature_completeness` on (the default), the engine SHALL find, without a model
 call, each name the reviewed diff adds to a member container (an enum body, a
 constant group, a class-level constant block, a literal mapping's keys) that
 holds at least three other members in the head text. A name the diff also
@@ -36,7 +36,7 @@ members are taken per review, in diff order.
 - **THEN** no member is detected from it
 
 ### Requirement: Sibling sites are unchanged files that name most siblings but not the member
-<!-- anchor: completeness.sites -->
+<!-- anchor: feature-completeness.sites -->
 
 A sibling site SHALL be an unchanged, reviewable, non-test file in the trusted
 corpus that names at least `max(3, ceil(0.75 x siblings))` of a member's
@@ -62,7 +62,7 @@ changelog files are never sites.
 - **THEN** `factory.py` is a changed file of the pull request and is not a site
 
 ### Requirement: Discovery is bounded and degrades to silence
-<!-- anchor: completeness.bounds -->
+<!-- anchor: feature-completeness.bounds -->
 
 Discovery SHALL keep at most four sites per member and eight per review, by
 sibling coverage then path. A member with more than 25 qualifying files SHALL
@@ -80,12 +80,12 @@ no call and a byte-identical prompt, never a failed review.
 
 #### Scenario: the scan raises
 - **WHEN** reading the corpus fails part way through
-- **THEN** the review completes with no completeness evidence and the failure is logged
+- **THEN** the review completes with no feature-completeness evidence and the failure is logged
 
-### Requirement: The completeness lens judges only the sites it is shown
-<!-- anchor: completeness.lens -->
+### Requirement: The feature-completeness lens judges only the sites it is shown
+<!-- anchor: feature-completeness.lens -->
 
-When discovery finds sites, a `completeness` lens SHALL run as its own call,
+When discovery finds sites, a `feature-completeness` lens SHALL run as its own call,
 under every preset, only on batches that hold a file adding a member. Its
 evidence (each member, its siblings, and numbered redacted excerpts of each
 site within an eighth of `max_input_tokens`) rides its own uncached block,
@@ -93,20 +93,20 @@ never the shared prefix. A site whose excerpt cannot fit is left out.
 
 #### Scenario: a batch without the member's file
 - **WHEN** a review has two batches and only the second holds the enum change
-- **THEN** the completeness call runs on the second batch only
+- **THEN** the feature-completeness call runs on the second batch only
 
 #### Scenario: nothing discovered
 - **WHEN** no member is added or no site qualifies
-- **THEN** no completeness call is made and the lenses marker omits it
+- **THEN** no feature-completeness call is made and the lenses marker omits it
 
 #### Scenario: the switch is off
-- **WHEN** `completeness` is false, or an explicit `categories` list leaves it out
+- **WHEN** `feature_completeness` is false, or an explicit `categories` list leaves it out
 - **THEN** discovery does not run and no call is made
 
-### Requirement: Completeness findings pass a deterministic gate
-<!-- anchor: completeness.gate -->
+### Requirement: Feature-completeness findings pass a deterministic gate
+<!-- anchor: feature-completeness.gate -->
 
-A completeness finding SHALL be kept only when its path is a site in the
+A feature-completeness finding SHALL be kept only when its path is a site in the
 evidence and its anchor matches a shown excerpt line verbatim; its line is set
 from that excerpt. A kept finding SHALL post in the review body, be exempt from
 the unanchored floor, and have its severity capped at `medium`. At most three
@@ -125,24 +125,24 @@ post per review, most severe first; the summary SHALL name any cut.
 - **THEN** it posts at `medium`
 
 #### Scenario: five confirmed sites
-- **WHEN** five completeness findings survive the gate and reflection
+- **WHEN** five feature-completeness findings survive the gate and reflection
 - **THEN** the three most severe post and the summary names the two cut
 
-### Requirement: Reflection audits completeness findings with the evidence
-<!-- anchor: completeness.reflect -->
+### Requirement: Reflection audits feature-completeness findings with the evidence
+<!-- anchor: feature-completeness.reflect -->
 
-Reflection SHALL receive the sibling-site evidence when it judges a completeness
+Reflection SHALL receive the sibling-site evidence when it judges a feature-completeness
 finding, and zero bytes of it otherwise. It SHALL NOT treat these findings as
 gap findings it must protect: it keeps one only when the excerpt shows the site
 handles each sibling explicitly and the member is required there. A scored
-completeness finding below confidence 7 SHALL be dropped.
+feature-completeness finding below confidence 7 SHALL be dropped.
 
 #### Scenario: the site is a deliberate subset
 - **WHEN** the site lists only the providers that need an API key and the new provider is keyless
 - **THEN** reflection drops the finding
 
 #### Scenario: a low confidence verdict
-- **WHEN** reflection keeps a completeness finding at confidence 6
+- **WHEN** reflection keeps a feature-completeness finding at confidence 6
 - **THEN** the finding does not post
 
 #### Scenario: reflection is off

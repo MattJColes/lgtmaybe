@@ -25,14 +25,14 @@ showing the model the evidence, not by asking it to guess.
   `kebab`, `SCREAMING`, `camel`, the member's string value). Those files are
   the candidate **sibling sites**.
 - **The model confirms, never invents.** The candidates and numbered excerpts
-  go to a new `completeness` lens in their own untrusted `SITES` block. The
+  go to a new `feature-completeness` lens in their own untrusted `SITES` block. The
   lens may only report sites from that block. Its prompt sets a high bar: report
   only when the excerpt shows the site handles each sibling explicitly and the
   new member would fail, fall into a wrong default, or be missing from
   something a user reads to use the feature. An empty answer is expected.
 - **Conservative by construction.** A deterministic gate drops any finding
   whose path is not a discovered site or whose anchor matches no shown excerpt
-  line. Severity is capped at `medium`. At most three completeness findings
+  line. Severity is capped at `medium`. At most three feature-completeness findings
   post per review. Reflection audits each one with the same evidence and keeps
   it only at confidence 7 or above. A member whose siblings are common words
   (too many files qualify) is skipped rather than flooding the lens.
@@ -42,8 +42,8 @@ showing the model the evidence, not by asking it to guess.
   per batch that holds an added member, outside the shared prefix.
 - Findings land in the review body (the site is not in the diff), like co-change
   rules, so "what else must change" reads in one place.
-- Config: `completeness` (default `true`); CLI `--completeness/--no-completeness`;
-  Action input `completeness`. New `ReviewCategory.completeness`, so
+- Config: `feature_completeness` (default `true`); CLI `--feature-completeness/--no-feature-completeness`;
+  Action input `feature_completeness`. New `ReviewCategory.feature_completeness`, so
   `finding_rules`, `min_severity`, `ignore_fingerprints` and the lenses marker
   apply as to any lens.
 
@@ -62,14 +62,14 @@ showing the model the evidence, not by asking it to guess.
 
 ## Impact
 
-- New `src/lgtmaybe/engine/completeness.py` (member detection, corpus scan,
+- New `src/lgtmaybe/engine/feature_completeness.py` (member detection, corpus scan,
   evidence block, gate). Touches `engine/astgrep.py` (container kinds in the one
   language table), `engine/injection.py` (`SITES` family), `engine/prompt.py`
   (lens section and worked example), `engine/lenses.py` (gated lens),
   `engine/stages.py` and `engine/engine.py` (stage, per-batch gating, snap and
   gate), `engine/reflect.py` (evidence and rule), `engine/notices.py` (cap
-  notice), `core/models.py` (`ReviewCategory.completeness`,
-  `ReviewConfig.completeness`), `cli/` and `action.yml` (switch and corpus
+  notice), `core/models.py` (`ReviewCategory.feature_completeness`,
+  `ReviewConfig.feature_completeness`), `cli/` and `action.yml` (switch and corpus
   wiring).
 - No new dependency: ast-grep is already a core dependency.
 - Docs: `docs/explanation/what-gets-reviewed.md`, a new

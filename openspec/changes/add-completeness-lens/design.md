@@ -118,7 +118,7 @@ under incremental; if not, the full list is carried on `PRContext` alongside
 - Keep at most 4 sites per member and 8 per review, ranked by coverage, then
   path.
 
-These constants live in `completeness.py` with a comment each, like
+These constants live in `feature_completeness.py` with a comment each, like
 `MAX_RELATED_TEST_FILES`. The eval fixtures (task 7) are the evidence for
 tuning them; tighten them rather than add prompt prose.
 
@@ -138,8 +138,8 @@ outside the wrapper, like `related_tests.LENS_LEAD`.
 
 ### D6. A dedicated, gated lens rather than folding into artefacts
 
-`ReviewCategory.completeness` is added, and `lenses._build_lenses` appends a
-completeness lens (like `_spec_lens`) only when evidence exists, under every
+`ReviewCategory.feature_completeness` is added, and `lenses._build_lenses` appends a
+feature-completeness lens (like `_spec_lens`) only when evidence exists, under every
 preset. `_Lens` gains `only_paths: frozenset[str] | None`; the per-batch call
 builder skips a lens whose `only_paths` does not meet the batch. The default
 `fast` preset is therefore still four calls on PRs with no evidence.
@@ -151,8 +151,13 @@ artefacts call degrades tests and docs review, the same reason spec got its own
 call.
 
 Because `categories` defaults to every `ReviewCategory`, a separate
-`completeness` switch is needed: under `fast`, the only other way to turn it off
+`feature_completeness` switch is needed: under `fast`, the only other way to turn it off
 is listing categories explicitly, which also disables grouping.
+
+The category is `feature-completeness` (switch `feature_completeness`), not a
+bare `completeness`: the benchmark reports already use "completeness" for the
+share of lens calls that returned parseable findings, and one word must not
+mean both.
 
 ### D7. Findings point at the site, in the review body
 
@@ -170,7 +175,7 @@ finding schema for every lens.
 
 ### D8. Deterministic gate after parse, before reflection
 
-Completeness findings skip the diff snap (stage 6) and go through their own:
+Feature-completeness findings skip the diff snap (stage 6) and go through their own:
 
 1. Drop when `path` is not a site in this review's evidence.
 2. Drop when `anchor` matches no shown excerpt line of that site; else set
@@ -180,27 +185,27 @@ Completeness findings skip the diff snap (stage 6) and go through their own:
 4. Clamp `high`/`critical` to `medium`.
 
 Then, after reflection and before posting, keep the three most severe
-(`MAX_COMPLETENESS_FINDINGS`), naming any cut in the summary via `notices.py`.
+(`MAX_FEATURE_COMPLETENESS_FINDINGS`), naming any cut in the summary via `notices.py`.
 Drops in steps 1 and 2 are logged and counted in the profile trace, not the
 summary: they are model inventions, not real findings lost.
 
-`completeness` is not added to `conflicts.PRECEDENCE` or `OPPOSED`, so it is
+`feature-completeness` is not added to `conflicts.PRECEDENCE` or `OPPOSED`, so it is
 never arbitrated.
 
 ### D9. Reflection judges with the evidence and a confidence floor
 
-`reflect._completeness_block` passes the SITES block only when a completeness
+`reflect._feature_completeness_block` passes the SITES block only when a feature-completeness
 finding is under audit (zero bytes otherwise). The reflection prompt gains a
-rule: a completeness finding is a cross-file claim whose evidence is shown;
+rule: a feature-completeness finding is a cross-file claim whose evidence is shown;
 keep it only when the excerpt shows the site handles each sibling explicitly
 and the member is required there; drop it for a deliberate subset, a correct
 default branch, or history. It is not added to the gap carve-out.
-`COMPLETENESS_MIN_CONFIDENCE = 7` applies to scored findings regardless of
+`FEATURE_COMPLETENESS_MIN_CONFIDENCE = 7` applies to scored findings regardless of
 `min_confidence`. Unscored (reflection off or score omitted) still face D8.
 
 ### D10. Prompt
 
-A `_COMPLETENESS_SECTION` in `prompt.py` with one worked example using a real
+A `_FEATURE_COMPLETENESS_SECTION` in `prompt.py` with one worked example using a real
 hunk header (the guarded mechanic). Its bar, in plain words:
 
 - Report a site only when the excerpt shows it handles the siblings one by one
@@ -234,5 +239,5 @@ hunk header (the guarded mechanic). Its bar, in plain words:
 ## Migration Plan
 
 Additive. A new default-on lens changes review output only when it finds and
-confirms a gap. Rollback is `completeness: false` in `.lgtmaybe.yml` or the
+confirms a gap. Rollback is `feature_completeness: false` in `.lgtmaybe.yml` or the
 Action input. The release note names the new lens and the switch.
