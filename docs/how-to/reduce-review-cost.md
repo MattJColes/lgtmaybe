@@ -497,6 +497,15 @@ Measure rather than assume. Run `python -m evals.run` with and without
 `--mid-review-retrieval` against your model, then compare recall to the token
 total.
 
+We ran that measurement in December 2026 on one fast model
+(`deepseek/deepseek-v4.1-flash-1017` on OpenRouter), three repeats each way.
+Across every eval fixture, turning it on left recall flat (0.745 off, 0.741
+on). It added two false positives and spent 7.6% more input tokens. On the
+benchmark it found the planted cross-file bug in every run, where runs with it
+off never did. But on long reviews it lowered precision in both paired runs.
+So it stays off by default. Turn it on where bugs often hide one file away,
+and measure on your own model first.
+
 ## What Isn't Worth Changing
 
 **`context_lines`.** The obvious saving is not there. We measured four real
