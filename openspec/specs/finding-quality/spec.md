@@ -170,6 +170,10 @@ unanchored floor.
 - **WHEN** the rule stays broken but the matched files change
 - **THEN** the fingerprint and identity are unchanged, so `ignore_fingerprints` still applies
 
+#### Scenario: two rules share a `when` glob
+- **WHEN** one rule expects tests and another docs, and both break
+- **THEN** both post: the anchor is the normalised rule, so their identities differ
+
 #### Scenario: the pull request only deletes billing code
 - **WHEN** every `src/billing/**` file in the change is deleted
 - **THEN** no rule is broken

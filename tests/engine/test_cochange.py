@@ -157,7 +157,8 @@ def test_a_broken_rule_is_an_unanchored_deterministic_finding() -> None:
     assert finding.category == CO_CHANGE_CATEGORY
     assert finding.category.startswith("scan:")
     assert finding.anchored is False
-    assert finding.anchor is None
+    # The anchor is the normalised rule, never a diff line: it keys the identity.
+    assert finding.anchor == "co-change: src/billing/** -> docs/billing.md, tests/billing/**"
     assert finding.suggestion is None
     assert finding.severity is Severity.low
     # The rule's key, not a matched file: the hidden ids derive from it.
@@ -224,6 +225,19 @@ def test_rules_with_different_expectations_have_different_fingerprints() -> None
     )
 
     assert finding_fingerprint(one.path, one.title) != finding_fingerprint(two.path, two.title)
+    assert finding_identity(one) != finding_identity(two)
+
+
+def test_the_identity_ignores_the_order_expect_is_written_in() -> None:
+    swapped = CoChangeRule(when=BILLING.when, expect=list(reversed(BILLING.expect)))
+    one, two = co_change_findings(
+        [
+            CoChangeBreak(rule=BILLING, matched=["src/billing/a.py"]),
+            CoChangeBreak(rule=swapped, matched=["src/billing/b.py"]),
+        ]
+    )
+
+    assert finding_identity(one) == finding_identity(two)
 
 
 def test_hostile_file_names_cannot_break_out_of_their_code_span() -> None:
@@ -325,7 +339,10 @@ def test_two_rules_on_one_when_glob_both_post(tmp_path: Path) -> None:
 
     findings, _ = _review(tmp_path, _ctx(_INVOICE), co_change=[tests, docs])
 
-    assert len(_co_change(findings)) == 2
+    posted = _co_change(findings)
+    assert len(posted) == 2
+    assert len({finding_identity(f) for f in posted}) == 2
+    assert len({finding_fingerprint(f.path, f.title) for f in posted}) == 2
 
 
 def test_the_title_keeps_globs_inside_code_spans() -> None:

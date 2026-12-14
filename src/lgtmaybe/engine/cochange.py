@@ -114,6 +114,16 @@ def _finding(broken: CoChangeBreak) -> ReviewFinding:
             "and no changed file matches. "
             "Update those files too, or say in the pull request why they need no change."
         ),
+        # The normalised rule (`when` plus sorted `expect`), never a diff line.
+        # `finding_identity` hashes the anchor, so two rules on one `when`
+        # stay distinct in dedupe, and the identity holds across matched files.
+        # It matches no changed line, so the finding stays unanchored.
+        anchor=_rule_key(rule),
         anchored=False,
         category=CO_CHANGE_CATEGORY,
     )
+
+
+def _rule_key(rule: CoChangeRule) -> str:
+    """The rule as one stable line: its ``when`` and its ``expect`` globs, sorted."""
+    return f"co-change: {rule.when} -> {', '.join(sorted(set(rule.expect)))}"
