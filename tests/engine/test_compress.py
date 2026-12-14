@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 from lgtmaybe.core.diffparse import HunkHeader, parse_hunk_header, walk_diff
 from lgtmaybe.engine import compress
@@ -21,6 +23,27 @@ from lgtmaybe.engine.compress import (
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+
+_REAL_LOADER = compress.load_tiktoken_counter
+
+
+@contextmanager
+def _fallback_counter(monkeypatch, loader: Callable[[], object]) -> Iterator[None]:
+    """Make the token counter resolve through *loader*, then put the real one back.
+
+    Both memos are cleared on the way in, so *loader* is actually consulted,
+    and on the way out, so the fallback never leaks into a later test.
+    """
+    with monkeypatch.context() as patch:
+        patch.setattr(compress, "load_tiktoken_counter", loader)
+        compress._counter_for.cache_clear()
+        compress.count_tokens.cache_clear()
+        try:
+            yield
+        finally:
+            compress._counter_for.cache_clear()
+            compress.count_tokens.cache_clear()
+
 
 _SMALL_DIFF = "@@ -1,3 +1,4 @@\n context\n+added line\n context\n"
 _FILE_BLOCK = "diff --git a/{name} b/{name}\n{diff}"
@@ -745,14 +768,36 @@ class TestTokenCountingIsVisible:
 
         assert "import litellm" not in inspect.getsource(compress)
 
-    def test_the_character_fallback_says_so_instead_of_failing_silently(self, monkeypatch) -> None:
-        compress._counter_for.cache_clear()
-        compress.count_tokens.cache_clear()
-        monkeypatch.setattr(
-            compress, "load_tiktoken_counter", lambda: (_ for _ in ()).throw(OSError("403"))
-        )
+    def test_a_fallback_counter_does_not_outlive_its_test(self, monkeypatch) -> None:
+        """The fallback tests cache the character estimate in two memos. Left
+        there, every later test in the run counts with ``len // 4`` instead of
+        cl100k, so a token threshold elsewhere passes or fails by test order."""
+        with _fallback_counter(monkeypatch, lambda: None):
+            compress.count_tokens("some diff text")
+            assert compress._counter_for() is None, "the fallback really was memoised"
 
-        messages = self._warnings_while(lambda: compress.count_tokens("some diff text"))
+        assert compress.load_tiktoken_counter is _REAL_LOADER
+
+        # The next resolution must reach the loader again, not the memoised
+        # fallback: a spy loader answers only if nothing stale is cached.
+        def spy(text: str) -> int:
+            return 7
+
+        monkeypatch.setattr(compress, "load_tiktoken_counter", lambda: spy)
+        try:
+            assert compress._counter_for() is spy
+            assert compress.count_tokens("some diff text") == 7
+        finally:
+            # The spy is memoised now; clear it so this test leaks nothing either.
+            compress._counter_for.cache_clear()
+            compress.count_tokens.cache_clear()
+
+    def test_the_character_fallback_says_so_instead_of_failing_silently(self, monkeypatch) -> None:
+        def refused() -> None:
+            raise OSError("403")
+
+        with _fallback_counter(monkeypatch, refused):
+            messages = self._warnings_while(lambda: compress.count_tokens("some diff text"))
 
         assert any("character estimate" in message for message in messages), (
             "a degraded token count must be visible — every batching decision rests on it"
@@ -761,12 +806,10 @@ class TestTokenCountingIsVisible:
     def test_the_character_fallback_does_not_under_count_code(self, monkeypatch) -> None:
         """Under-counting is the dangerous direction: it produces batches larger
         than the configured budget, which is what collapsed recall."""
-        compress._counter_for.cache_clear()
-        compress.count_tokens.cache_clear()
-        monkeypatch.setattr(compress, "load_tiktoken_counter", lambda: None)
         code = 'def handler(request):\n    return {"ok": True, "id": request.id}\n' * 20
 
-        estimate = compress.count_tokens(code)
+        with _fallback_counter(monkeypatch, lambda: None):
+            estimate = compress.count_tokens(code)
 
         assert estimate >= len(code) / 4, "a 4-chars-per-token estimate under-counts code"
 
