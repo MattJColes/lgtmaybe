@@ -334,12 +334,19 @@ class RestGitHubGateway:
             def fetch(path: str) -> tuple[str, str | None]:
                 return path, self._get_file_content(path, head_sha)
 
-            # Both maps are submitted before either is read, so manifests and
-            # reviewable files are one wave rather than two in sequence.
-            scanned = pool.map(fetch, scannable)
-            results = pool.map(fetch, reviewable)
-            scan_contents = {path: text for path, text in scanned if text is not None}
-            file_contents = {path: text for path, text in results if text is not None}
+            # A reviewable manifest belongs to both corpora, but needs only one read.
+            fetched = dict(pool.map(fetch, dict.fromkeys([*scannable, *reviewable])))
+            shared = set(scannable) & set(reviewable)
+            # Previously both roles attempted the read. Keep a second attempt only
+            # for shared paths that could not be read on the first attempt.
+            retry = [path for path in fetched if path in shared and fetched[path] is None]
+            fetched.update(pool.map(fetch, retry))
+            scan_contents = {
+                path: text for path in scannable if (text := fetched[path]) is not None
+            }
+            file_contents = {
+                path: text for path in reviewable if (text := fetched[path]) is not None
+            }
             open_finding_threads = open_threads.result()
             pr_stack = stack.result()
             commit_messages = commits.result()

@@ -162,15 +162,24 @@ class GiteaGateway:
             if self._scan_manifests
             else []
         )
-        file_contents: dict[str, str] = {}
-        scan_contents: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=_CONTENT_FETCH_WORKERS) as pool:
-            if scannable:
-                fetched = pool.map(lambda p: (p, self._get_file_content(p, head_sha)), scannable)
-                scan_contents = {path: text for path, text in fetched if text is not None}
-            if reviewable:
-                fetched = pool.map(lambda p: (p, self._get_file_content(p, head_sha)), reviewable)
-                file_contents = {path: text for path, text in fetched if text is not None}
+
+            def fetch(path: str) -> tuple[str, str | None]:
+                return path, self._get_file_content(path, head_sha)
+
+            # A reviewable manifest belongs to both corpora, but needs only one read.
+            fetched = dict(pool.map(fetch, dict.fromkeys([*scannable, *reviewable])))
+            shared = set(scannable) & set(reviewable)
+            # Previously both roles attempted the read. Keep a second attempt only
+            # for shared paths that could not be read on the first attempt.
+            retry = [path for path in fetched if path in shared and fetched[path] is None]
+            fetched.update(pool.map(fetch, retry))
+            scan_contents = {
+                path: text for path in scannable if (text := fetched[path]) is not None
+            }
+            file_contents = {
+                path: text for path in reviewable if (text := fetched[path]) is not None
+            }
         self._head_texts = file_contents
 
         return PRContext(
