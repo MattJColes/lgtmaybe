@@ -528,7 +528,28 @@ code you cannot see."""
 _DEPRECATION_SECTION = _deprecation_section(include_advisories=True)
 _DEPRECATION_SECTION_NO_ADVISORIES = _deprecation_section(include_advisories=False)
 
-_TESTS_SECTION = """\
+# Weak tests the diff adds, shared by the full preset's tests lens and the fast
+# preset's artefacts group so both carry the same wording. Each pattern is about
+# a test the diff itself adds, so the auditor can see it (`reflect._REFLECT_SYSTEM`).
+_WEAK_TESTS = """\
+Also flag tests **added in the diff** that do not really test:
+
+- **Assertion-free, over-mocked or flaky**: a test with no assertions, a test so
+  over-mocked that only the mock is exercised, or flaky patterns (sleep-based
+  waits, dependence on wall-clock time or execution order).
+- **Happy path only**: the diff adds a function or code path with error, empty,
+  cancel or other failure branches, and the tests the diff adds exercise only the
+  success case. Flag only a branch the diff itself adds; never demand exhaustive
+  coverage of every conceivable path.
+- **Smoke only**: an added test asserts only that the code ran, returned, or
+  rendered, never the resulting state, return value or side effect.
+- **Bypass**: an added test calls a private helper or internal directly instead of
+  the public entry point, so the production path is never exercised.
+
+Raise one of these only when a regression in that code could ship with the added
+tests still passing. A short test that checks the right thing is not weak."""
+
+_TESTS_SECTION = f"""\
 ## Test coverage
 
 When the diff adds or changes a code path — a new function, a new branch, or a
@@ -538,9 +559,7 @@ finding for the missing coverage. Put a concrete, runnable test in the
 nearby tests in the diff/context as a guide). Do not demand tests for pure
 renames, comments, formatting, or otherwise trivial changes.
 
-Also flag tests **added in the diff** that do not really test: assertion-free
-tests, tests so over-mocked that only the mock is exercised, and flaky patterns
-— sleep-based waits, dependence on wall-clock time or execution order.
+{_WEAK_TESTS}
 
 Do NOT predict that an existing or newly added test will FAIL at runtime — you
 cannot run the suite and you cannot see its fixtures, conftest, async event-loop
@@ -548,8 +567,8 @@ setup, lazily-constructed clients, or patch targets defined elsewhere. Claims li
 "this test will error in CI", "this needs a mock or it breaks", "the `asyncio.run`
 call is wrong", or "the patch target is wrong" are runtime predictions you cannot
 verify from the diff. Flag only **missing** coverage for changed code paths and
-**weak** tests (assertion-free, over-mocked, flaky) — not predicted failures of
-tests that already pass."""
+**weak** tests (assertion-free, over-mocked, flaky, happy path only, smoke only,
+bypass) — never predicted failures of tests that already pass."""
 
 _DOCUMENTATION_SECTION = """\
 ## Documentation
@@ -816,7 +835,7 @@ complexity and needless-code purposes, not a finding."""
 _CODE_HEALTH_SECTION = _code_health_section(include_advisories=True)
 _CODE_HEALTH_SECTION_NO_ADVISORIES = _code_health_section(include_advisories=False)
 
-_ARTEFACTS_SECTION = """\
+_ARTEFACTS_SECTION = f"""\
 ## Supporting artefacts (tests · documentation)
 
 One pass over the change's supporting artefacts. For EVERY finding, set the \
@@ -830,13 +849,12 @@ runnable test in `suggestion`, matching the project's existing test framework an
 idiom (use nearby tests in the diff/context as a guide). Do not demand tests for pure
 renames, comments, formatting, or otherwise trivial changes.
 
-Also flag tests **added in the diff** that do not really test: assertion-free tests,
-tests so over-mocked that only the mock is exercised, and flaky patterns —
-sleep-based waits, dependence on wall-clock time or execution order.
+{_WEAK_TESTS}
 
 Do NOT predict that an existing or newly added test will FAIL at runtime — you cannot
 run the suite and you cannot see its fixtures, conftest, or patch targets. Flag only
-missing coverage and weak tests, never predicted failures.
+missing coverage and weak tests (assertion-free, over-mocked, flaky, happy path only,
+smoke only, bypass), never predicted failures.
 
 ### Documentation — category "documentation"
 
