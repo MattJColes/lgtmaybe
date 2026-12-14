@@ -514,6 +514,60 @@ def test_prompt_flags_weak_tests_not_just_missing_ones() -> None:
     assert "sleep" in prompt
 
 
+def _tests_guidance_surfaces() -> dict[str, str]:
+    """Both places the tests guidance appears: the full preset's per-category
+    lens block and the fast preset's artefacts group block. Whitespace is
+    collapsed so a phrase still matches across a line wrap."""
+    from lgtmaybe.engine.prompt import ARTEFACTS_GROUP, build_group_block
+
+    blocks = {
+        "full": build_lens_block(ReviewCategory.tests),
+        "fast": build_group_block(ARTEFACTS_GROUP),
+    }
+    return {name: " ".join(block.lower().split()) for name, block in blocks.items()}
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_flags_happy_path_only_tests(surface: str) -> None:
+    """A new failure branch whose added tests cover only success is a weak test,
+    but only for a branch the diff itself adds: no exhaustive-coverage demand."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "happy path only" in prompt
+    assert "only the success case" in prompt
+    assert "branch the diff itself adds" in prompt
+    assert "never demand exhaustive coverage" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_flags_smoke_only_tests(surface: str) -> None:
+    """A test that proves only that the code ran checks nothing it produced."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "smoke only" in prompt
+    assert "ran, returned, or rendered" in prompt
+    assert "return value" in prompt
+    assert "side effect" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_flags_tests_that_bypass_the_public_entry_point(surface: str) -> None:
+    """A test that calls a private helper never exercises the production path."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "bypass" in prompt
+    assert "private helper" in prompt
+    assert "public entry point" in prompt
+    assert "production path" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_weak_test_patterns_stay_quality_findings_not_failure_predictions(surface: str) -> None:
+    """The new patterns must not license "this test will fail" claims, and the
+    closing restatement names every weak-test shape the lens may raise."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "never predicted failures" in prompt
+    for shape in ("assertion-free", "over-mocked", "flaky", "happy path only", "smoke only"):
+        assert prompt.count(shape) >= 2, shape
+
+
 def test_prompt_flags_stale_documentation() -> None:
     """A docstring/comment the diff just made wrong is worse than no docs."""
     prompt = _built_in_prompt(ReviewCategory.documentation).lower()
