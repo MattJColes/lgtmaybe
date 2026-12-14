@@ -368,10 +368,10 @@ class TestRouteSchemaSupport:
     a 400 that never comes.
 
     litellm runs with `drop_params`, which strips every OpenAI-vocabulary param
-    a route's capability list omits — silently. The zai route lists `tools`
-    but not `response_format`, so the schema vanished on the way out, the model
-    answered prose, and the adapter still reported that structured output was
-    on. Neither of the two existing recoveries (a 400 naming the field, an
+    a route's capability list omits — silently. The zai route listed `tools`
+    but not `response_format` (before litellm 1.109), so the schema vanished on
+    the way out, the model answered prose, and the adapter still reported that
+    structured output was on. Neither of the two existing recoveries (a 400 naming the field, an
     empty body) can see a param litellm removed before the request left.
     """
 
@@ -518,6 +518,134 @@ class TestRouteSchemaSupport:
                 )
 
         assert calls == ["zai/glm-4.6"]
+
+
+class TestRouteSchemaDowngrade:
+    """A route can LIST ``response_format`` and still not enforce the schema.
+
+    Since litellm 1.109 the zai route lists ``response_format``, but its
+    transform rewrites a json_schema into ``{"type": "json_object"}`` plus a
+    schema prompt for any model not flagged ``supports_response_schema`` (only
+    glm-5.3 and glm-5.3-flash are). Vertex does the same with the OpenAPI-form
+    ``response_schema`` it maps for pre-2.0 and omni Gemini models. Those
+    models keep enforcement only through the forced tool call.
+
+    These run litellm's real capability lookups and its real transform, offline,
+    and assert on the request body litellm would send.
+    """
+
+    @staticmethod
+    def _sent(model: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The adapter's kwargs for one schema call on *model*, and the wire body."""
+        from tests.providers.test_provider_matrix import _wire_body
+
+        sent: list[dict[str, Any]] = []
+
+        def capture(**kwargs: Any) -> Any:
+            sent.append(kwargs)
+            if "tools" in kwargs:
+                return _tool_call_response('{"findings": []}')
+            return _fake_response('{"findings": []}')
+
+        with patch("litellm.completion", side_effect=capture):
+            LiteLLMProvider().complete(
+                [{"role": "user", "content": "hi"}], model, response_format=_Schema
+            )
+        assert len(sent) == 1, "decided up front: no wasted round-trip first"
+        return sent[0], _wire_body(sent[0])
+
+    def test_an_unflagged_zai_model_gets_the_schema_as_a_forced_tool_on_the_wire(self) -> None:
+        kwargs, body = self._sent("zai/glm-4.6")
+
+        assert "response_format" not in kwargs
+        assert body["tools"][0]["function"]["name"] == "lgtmaybe_structured_output"
+        assert body["tools"][0]["function"]["parameters"]["required"] == ["findings"]
+        assert body["tool_choice"]["function"]["name"] == "lgtmaybe_structured_output"
+        # Nothing of litellm's prompt fallback rides along.
+        assert "response_format" not in body
+        assert len(body["messages"]) == 1
+
+    @pytest.mark.parametrize("model", ["zai/glm-5.3", "zai/glm-5.3-flash"])
+    def test_a_flagged_zai_model_keeps_the_native_json_schema(self, model: str) -> None:
+        kwargs, body = self._sent(model)
+
+        assert kwargs["response_format"] is _Schema
+        assert "tools" not in kwargs
+        assert body["response_format"]["type"] == "json_schema"
+        assert body["response_format"]["json_schema"]["schema"]["required"] == ["findings"]
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            # Unflagged, yet each of these routes forwards json_schema as is.
+            "openai/my-local-model",
+            "openrouter/deepseek/deepseek-chat",
+            "ollama_chat/qwen3:8b",
+            # Gemini 2+ maps to response_json_schema, which vertex always sends.
+            "vertex_ai/gemini-2.0-flash",
+        ],
+    )
+    def test_an_unflagged_model_on_a_native_route_is_left_alone(self, model: str) -> None:
+        """The capability flag alone is not the rule: only a route whose own
+        transform consults it downgrades, so every other route stays as it was."""
+        kwargs, body = self._sent(model)
+
+        assert kwargs["response_format"] is _Schema
+        assert "tools" not in kwargs
+        assert "tools" not in body
+
+    def test_an_unflagged_vertex_openapi_schema_model_gets_the_forced_tool(self) -> None:
+        kwargs, body = self._sent("vertex_ai/gemini-1.5-pro")
+
+        assert "response_format" not in kwargs
+        assert kwargs["tool_choice"]["function"]["name"] == "lgtmaybe_structured_output"
+        declarations = body["tools"][0]["function_declarations"]
+        assert declarations[0]["name"] == "lgtmaybe_structured_output"
+        assert body["toolConfig"]["functionCallingConfig"]["mode"] == "ANY"
+        # The schema prompt litellm appends for a downgrade is absent.
+        assert len(body["contents"][0]["parts"]) == 1
+
+    def test_a_downgrading_route_without_tools_keeps_litellm_s_fallback(self) -> None:
+        """No tool to move to: litellm's json_object plus schema prompt is still
+        more than nothing, so the request is sent as it was."""
+        sent: list[dict[str, Any]] = []
+
+        def capture(**kwargs: Any) -> Any:
+            sent.append(kwargs)
+            return _fake_response('{"findings": []}')
+
+        with (
+            patch(
+                "litellm.get_supported_openai_params",
+                return_value=["max_tokens", "temperature", "response_format"],
+            ),
+            patch("litellm.completion", side_effect=capture),
+        ):
+            result = LiteLLMProvider().complete(
+                [{"role": "user", "content": "hi"}], "zai/glm-4.6", response_format=_Schema
+            )
+
+        assert sent[0]["response_format"] is _Schema
+        assert "tools" not in sent[0]
+        assert not result.schema_dropped
+
+    def test_a_failed_downgrade_lookup_leaves_the_request_unchanged(self) -> None:
+        sent: list[dict[str, Any]] = []
+
+        def capture(**kwargs: Any) -> Any:
+            sent.append(kwargs)
+            return _fake_response('{"findings": []}')
+
+        with (
+            patch("litellm.supports_response_schema", side_effect=RuntimeError("map exploded")),
+            patch("litellm.completion", side_effect=capture),
+        ):
+            LiteLLMProvider().complete(
+                [{"role": "user", "content": "hi"}], "zai/glm-4.6", response_format=_Schema
+            )
+
+        assert sent[0]["response_format"] is _Schema
+        assert "tools" not in sent[0]
 
 
 class TestContextWindowExceeded:

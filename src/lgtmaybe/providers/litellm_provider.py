@@ -39,7 +39,8 @@ from litellm.exceptions import (
     RateLimitError,
 )
 from litellm.llms.base_llm.base_utils import type_to_response_format_param
-from litellm.utils import supports_prompt_caching
+from litellm.types.utils import LlmProviders
+from litellm.utils import ProviderConfigManager, supports_prompt_caching
 from pydantic import BaseModel
 from tenacity import (
     RetryCallState,
@@ -825,6 +826,9 @@ class LiteLLMProvider:
         # first call is still being shaped derives the same answer for itself
         # instead of reading a marker the sibling set before it finished.
         self._route_params: dict[str, frozenset[str] | None] = {}
+        # Whether each model's route turns a json_schema into a prompt (see
+        # `_route_prompts_schema`). A memo of the lookup only, like the one above.
+        self._schema_prompted: dict[str, bool] = {}
         self._rejected_params: dict[str, set[str]] = {}
         # Whether the factory withheld the configured `temperature` before this
         # client existed (see `note_withheld_temperature`): a build-time fact
@@ -849,9 +853,9 @@ class LiteLLMProvider:
         400 naming the field, an empty body. A third case leaves none: litellm
         runs with ``drop_params``, which strips every OpenAI-vocabulary param a
         route's own supported-params list omits, silently, before the request
-        goes out. A route that lists ``tools`` but not ``response_format`` (the
-        zai route does) makes the schema vanish on the wire while this adapter
-        still reports enforcement was on.
+        goes out. A route that lists ``tools`` but not ``response_format`` (as
+        the zai route did before litellm 1.109) makes the schema vanish on the
+        wire while this adapter still reports enforcement was on.
 
         So the same list litellm consults is consulted here first: a route that
         omits ``response_format`` but takes ``tools`` gets the schema as the
@@ -860,6 +864,16 @@ class LiteLLMProvider:
         as the 400 path does). A lookup failure — an unknown route — leaves the
         schema on: the request-level recoveries still cover it, and a capability
         lookup must never cost enforcement on a route that would have taken it.
+
+        Listing ``response_format`` is not the same as enforcing the schema.
+        Some routes keep the field but rewrite a json_schema into
+        ``{"type": "json_object"}`` plus a schema prompt for any model litellm
+        does not flag ``supports_response_schema`` (zai since litellm 1.109;
+        vertex for its OpenAPI-form Gemini schema). The model is then asked,
+        not held, to answer in shape, and nothing reports it. Such a route that
+        takes ``tools`` gets the forced tool call too (see
+        :func:`_route_prompts_schema`); one without ``tools`` keeps litellm's
+        prompt fallback, which is still more than nothing.
 
         The lookup is memoised per model; the decision is not: the lens fan-out
         calls this concurrently on one instance, and a lens that arrived while a
@@ -875,12 +889,23 @@ class LiteLLMProvider:
         if model not in self._route_params:
             self._route_params[model] = _supported_params(model)
         supported = self._route_params[model]
-        if supported is None or "response_format" in supported:
+        if supported is None:
+            return
+        if "response_format" in supported:
+            if "tools" in supported and self._prompts_schema(model):
+                self._use_schema_tool(model, kwargs)
             return
         if "tools" in supported and self._use_schema_tool(model, kwargs):
             return
         self._set_schema_mode(model, _SchemaMode.NONE, "route-unsupported")
         self._strip_schema(kwargs)
+
+    def _prompts_schema(self, model: str) -> bool:
+        """Memoised :func:`_route_prompts_schema`, asked only of a route that
+        lists ``response_format`` and ``tools``."""
+        if model not in self._schema_prompted:
+            self._schema_prompted[model] = _route_prompts_schema(model)
+        return self._schema_prompted[model]
 
     def input_budget(self) -> int | None:
         """How many prompt tokens this provider's model can take, or None.
@@ -2032,6 +2057,56 @@ def _supported_params(model: str) -> frozenset[str] | None:
     if supported is None:
         return None
     return frozenset(str(name) for name in supported) - wire_stripped_params(model)
+
+
+# A json_schema response_format with one property, enough for a route's param
+# mapping to show which schema field it would put on the request.
+_PROBE_RESPONSE_FORMAT: dict[str, Any] = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "probe",
+        "schema": {"type": "object", "properties": {"probe": {"type": "string"}}},
+    },
+}
+
+
+def _route_prompts_schema(model: str) -> bool:
+    """Whether litellm sends *model*'s json_schema as a prompt, not a schema.
+
+    Keyed on litellm's own data, never on a route name. The flag is
+    ``supports_response_schema`` from litellm's model map: a flagged model is
+    always sent its schema natively. For an unflagged model, the schema is
+    downgraded only where the route's transform consults that flag, and
+    litellm declares both such places:
+
+    * a chat config with ``prompts_unsupported_json_schema`` set (zai and
+      bigmodel since litellm 1.109) rewrites the json_schema to
+      ``{"type": "json_object"}`` and appends the schema as a user message;
+    * a param mapping that yields Gemini's OpenAPI-form ``response_schema``
+      (vertex, for pre-2.0 and omni models) has that schema replaced by the
+      same appended prompt.
+
+    Every other route forwards json_schema whatever the flag says (openai,
+    openai-compatible, openrouter, ollama's ``format``, Gemini 2+'s
+    ``response_json_schema``), so the flag alone must not decide. Pure and
+    offline: no request is made. Any failure answers False, which leaves the
+    request exactly as litellm would send it.
+    """
+    try:
+        if litellm.supports_response_schema(model=model):
+            return False
+        bare, route, _, _ = litellm.get_llm_provider(model=model)
+        config = ProviderConfigManager.get_provider_chat_config(
+            model=bare, provider=LlmProviders(route)
+        )
+        if getattr(config, "prompts_unsupported_json_schema", False) is True:
+            return True
+        mapped = litellm.get_optional_params(
+            model=bare, custom_llm_provider=route, response_format=_PROBE_RESPONSE_FORMAT
+        )
+    except Exception:
+        return False
+    return "response_schema" in mapped
 
 
 def _litellm_drops_temperature(model: str, temperature: Any, effort: Any) -> bool:

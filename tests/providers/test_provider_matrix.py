@@ -276,22 +276,77 @@ _SCHEMA_MODELS: dict[Provider, str] = {
     Provider.chatgpt: "gpt-5.5",
 }
 
-# The request-shape keys under which a route carries a structured-output
-# contract after translation: OpenAI's own field, a forced tool (our recovery
-# and litellm's own for anthropic), anthropic's native output_format, the
-# bedrock Converse field, ollama's `format`, and Gemini's response_json_schema.
-_SCHEMA_CARRIERS = (
-    "response_format",
-    "tools",
-    "output_format",
-    "outputConfig",
-    "format",
-    "response_json_schema",
-)
+# Where a translated request carries the PROMPT. A schema found only under one
+# of these keys rides as instructions the model may ignore, not as a contract
+# the backend enforces: litellm's fallback for a model it does not flag
+# `supports_response_schema` (zai, and vertex's OpenAPI-form schema) appends the
+# schema as a user message and sends `{"type": "json_object"}` at most.
+_PROMPT_KEYS = frozenset({"messages", "contents", "system", "system_instruction"})
 
 
 class _Findings(BaseModel):
     findings: list[str]
+
+
+def _wire_body(kwargs: dict) -> dict:
+    """The request body litellm's real transform builds from the adapter's kwargs.
+
+    Offline: the same two steps ``litellm.completion`` runs before any request
+    leaves, ``get_optional_params`` (the route's param mapping, with
+    ``drop_params``) and then the route config's ``transform_request``, which
+    is where a json_schema can still be rewritten into a prompt. Vertex keeps
+    its body builder outside the config, so it is called directly.
+    """
+    import litellm
+    from litellm.types.utils import LlmProviders
+    from litellm.utils import ProviderConfigManager
+
+    model, route, _key, _base = litellm.get_llm_provider(kwargs["model"])
+    request = {
+        k: v
+        for k, v in kwargs.items()
+        if k in ("response_format", "tools", "tool_choice", "temperature", "max_tokens")
+    }
+    optional = litellm.get_optional_params(model=model, custom_llm_provider=route, **request)
+    messages = [{"role": "user", "content": "hi"}]
+    if route == "vertex_ai":
+        from litellm.llms.vertex_ai.gemini.transformation import _transform_request_body
+
+        return dict(
+            _transform_request_body(
+                messages=messages,
+                model=model,
+                optional_params=dict(optional),
+                custom_llm_provider="vertex_ai",
+                litellm_params={},
+                cached_content=None,
+            )
+        )
+    config = ProviderConfigManager.get_provider_chat_config(
+        model=model, provider=LlmProviders(route)
+    )
+    assert config is not None, f"litellm has no chat config for {route}"
+    return dict(
+        config.transform_request(
+            model=model,
+            messages=messages,
+            optional_params=dict(optional),
+            litellm_params={},
+            headers={},
+        )
+    )
+
+
+def _schema_outside_the_prompt(body: dict) -> bool:
+    """Whether the schema rides a structured field rather than the prompt.
+
+    Matched on the schema's one property name, so it holds whatever shape the
+    route gives the schema (a dict, or bedrock's JSON-encoded string).
+    """
+    import json
+
+    fields = {k: v for k, v in body.items() if k not in _PROMPT_KEYS}
+    return "findings" in json.dumps(fields, default=str)
 
 
 @pytest.mark.parametrize("provider", list(Provider))
@@ -299,15 +354,17 @@ def test_the_schema_survives_litellm_translation(provider: Provider) -> None:
     """What the adapter sends is not what goes on the wire: litellm translates
     every request per route and, with `drop_params` on, silently removes any
     OpenAI-vocabulary param the route's list omits. Every other provider test
-    patches `litellm.completion`, so that translation is never exercised — and
-    a route that drops `response_format` (zai) reviewed with no schema at all
-    while the adapter reported enforcement was on. This runs the real
-    translation on the adapter's real kwargs, offline, for every provider.
+    patches `litellm.completion`, so that translation is never exercised.
+
+    Checking the mapped params alone is not enough either. Since litellm 1.109
+    the zai route LISTS `response_format`, and its mapping keeps a json_schema,
+    but its `transform_request` then rewrites it to `{"type": "json_object"}`
+    plus a schema prompt for every model not flagged `supports_response_schema`
+    (glm-4.6 among them). So this runs the real translation on the adapter's
+    real kwargs, offline, through to the request body, for every provider.
     """
     import os
     from pathlib import Path
-
-    import litellm
 
     if provider in SUBSCRIPTION_PROVIDERS:
         from tests.providers.test_chatgpt import _write_token
@@ -323,20 +380,10 @@ def test_the_schema_survives_litellm_translation(provider: Provider) -> None:
         if provider in (*HYBRID_PROVIDERS, *ENDPOINT_PROVIDERS)
         else None,
     )
-    translated: list[dict] = []
+    bodies: list[dict] = []
 
     def translate(**kwargs):
-        model, custom_llm_provider, _key, _base = litellm.get_llm_provider(kwargs["model"])
-        request = {
-            k: v
-            for k, v in kwargs.items()
-            if k in ("response_format", "tools", "tool_choice", "temperature", "max_tokens")
-        }
-        translated.append(
-            litellm.get_optional_params(
-                model=model, custom_llm_provider=custom_llm_provider, **request
-            )
-        )
+        bodies.append(_wire_body(kwargs))
         return _tool_reply() if "tools" in kwargs else _plain_reply()
 
     with patch("litellm.completion", side_effect=translate):
@@ -344,11 +391,11 @@ def test_the_schema_survives_litellm_translation(provider: Provider) -> None:
             [{"role": "user", "content": "hi"}], _SCHEMA_MODELS[provider], response_format=_Findings
         )
 
-    assert translated, "the adapter never reached litellm"
-    on_the_wire = translated[-1]
-    assert any(key in on_the_wire for key in _SCHEMA_CARRIERS), (
-        f"{provider.value}: litellm's {built.model} translation carries no schema: "
-        f"{sorted(on_the_wire)}"
+    assert bodies, "the adapter never reached litellm"
+    on_the_wire = bodies[-1]
+    assert _schema_outside_the_prompt(on_the_wire), (
+        f"{provider.value}: litellm's {built.model} request carries the schema only "
+        f"in the prompt, if at all: {sorted(on_the_wire)}"
     )
 
 
