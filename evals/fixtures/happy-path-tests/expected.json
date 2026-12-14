@@ -1,0 +1,24 @@
+{
+  "name": "happy-path-tests",
+  "changed_file": "inventory/reserve.py",
+  "expected": [
+    {
+      "label": "happy path only: the added test covers a successful reserve but never the OutOfStock branch the diff adds (line 12 is the raise in reserve.py and sits beside the test def on line 13 of test_reserve.py, so either anchor scores)",
+      "line": 12,
+      "keywords": [
+        "happy path",
+        "success case",
+        "success path",
+        "untested",
+        "not tested",
+        "no test",
+        "coverage",
+        "pytest.raises",
+        "failure branch",
+        "error branch",
+        "error path"
+      ],
+      "severity_at_least": "low"
+    }
+  ]
+}

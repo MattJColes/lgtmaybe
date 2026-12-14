@@ -356,6 +356,28 @@ def test_a_fixture_plants_test_and_documentation_gaps() -> None:
     assert "docstring" in keywords or "stale" in keywords, "no documentation finding"
 
 
+def test_a_fixture_plants_a_happy_path_only_test() -> None:
+    """The tests lens flags an added test that covers only the success case of a
+    failure branch the diff adds. The fixture must actually plant that shape:
+    the source adds a raise, the added test file exercises the function but never
+    the raise, and the expected line is a changed line in both files, so the
+    finding scores whether it anchors on the untested branch or on the test."""
+    diff, manifest = _fixture("happy-path-tests")
+    files = dict(split_by_file(diff, [manifest.changed_file]))
+    source, test = files["inventory/reserve.py"], files["tests/test_reserve.py"]
+
+    assert "raise OutOfStock" in source
+    assert "def test_" in test and "reserve(" in test
+    assert "OutOfStock" not in test and "pytest.raises" not in test
+
+    (exp,) = manifest.expected
+    keywords = " ".join(k.lower() for k in exp.keywords)
+    assert "happy path" in keywords and "coverage" in keywords
+    for path in files:
+        near = {exp.line - 1, exp.line, exp.line + 1}
+        assert near & _changed_lines(diff, path), f"{path}: expected line not near a change"
+
+
 def test_spec_delivery_fixture_can_score_the_spec_lens() -> None:
     """The spec lens only runs when a committed spec is detected AND matched, so
     this fixture must ship one in its corpus — otherwise the lens is skipped and

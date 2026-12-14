@@ -9946,10 +9946,25 @@ Two lighter checks round out a review:
 - **Missing or weak tests**: the diff adds a function, branch, or error case
   with no accompanying test. The reviewer raises a `low`/`medium` finding. Its
   `suggestion` field holds a concrete, runnable test in the project's existing
-  test idiom. It also flags tests added in the diff that don't really test
-  anything: assertion-free, mocked until only the mock is exercised, or flaky
-  (sleep-based waits, wall-clock or ordering dependence). It leaves renames,
-  comments, and trivial formatting changes alone.
+  test idiom. It leaves renames, comments, and trivial formatting changes
+  alone. It also flags tests added in the diff that don't really test
+  anything:
+
+    - **Assertion-free, over-mocked or flaky**: no assertions, mocked until
+      only the mock is exercised, or flaky (sleep-based waits, wall-clock or
+      ordering dependence).
+    - **Happy path only**: the diff adds a failure branch (an error, empty or
+      cancel case), but its new tests cover only the success case. Only a
+      branch the diff adds counts. It never asks for every possible path.
+    - **Smoke only**: a new test checks that the code ran, returned or
+      rendered. It never checks the resulting state, return value or side
+      effect.
+    - **Bypass**: a new test calls a private helper directly instead of the
+      public entry point, so the real code path never runs.
+
+    These are coverage findings. The reviewer never predicts that a test will
+    fail, because it cannot run the suite.
+
 - **Documentation gaps and stale docs**: a public surface added without a
   docstring, or a name or signature that contradicts what the code does, is
   flagged at `info`/`low`. A docstring or comment the change made wrong is
