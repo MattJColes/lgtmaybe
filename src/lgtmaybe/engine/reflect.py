@@ -132,6 +132,12 @@ is an absence claim about code you cannot see, like any other: the coverage may 
 in an untouched file, so drop it unless the diff itself shows the absence (it deletes the \
 test, or it changes the very test file that fails to cover the new path).
 
+A weak test the diff itself adds is in front of you, so it is not an absence claim: one \
+that covers only the success case of a failure branch the diff adds (happy path only), \
+asserts only that the code ran (smoke only), or calls a private helper instead of the \
+public entry point (bypass). Judge whether the weakness is real from the test shown. It is \
+a coverage finding, not a predicted test failure, so rule (c) below does not drop it.
+
 Also apply these four drop-rules:
 (a) Drop a finding that asserts library/cloud/framework SEMANTICS the diff does not itself \
 prove — "this SDK call swallows errors", "this API is rate-limited", "this ORM method runs \

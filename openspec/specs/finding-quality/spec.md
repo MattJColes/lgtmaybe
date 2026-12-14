@@ -30,6 +30,10 @@ about unshown code like any other. An unparseable audit keeps everything.
 - **WHEN** a finding says the change adds no test and no test file is in front of the auditor
 - **THEN** the carve-out does not protect it — it is judged as a cross-file absence claim
 
+#### Scenario: a finding flags a weak test the diff itself adds
+- **WHEN** a finding says an added test covers only the success case, only checks that the code ran, or calls a private helper instead of the public entry point
+- **THEN** the test is in front of the auditor, so it is judged on what it shows, never as an absence claim or a predicted test failure
+
 #### Scenario: the lens fan-out overruns a whole-review ceiling
 - **WHEN** lens calls pass `max_review_seconds` or `max_review_tokens`
 - **THEN** the audit still runs, because a review that overran still needs
