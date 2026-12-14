@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -43,6 +44,7 @@ _FP_FIXTURES = [
     "unshown-code-fp",
     "counter-advice",
     "mid-file-grounding",
+    "architecture",
 ]
 
 _VIBE_FILES = {
@@ -697,6 +699,24 @@ def test_counter_advice_plants_a_lean_catch_beside_never_cut_traps() -> None:
     labels = " ".join(f.label for f in manifest.forbidden).lower()
     assert "trust boundary" in labels
     assert "implements the blobstore port" in labels
+
+
+def test_architecture_fixture_plants_design_catches_beside_restraint_traps() -> None:
+    """The architecture lens's recall pair (a domain module importing an adapter,
+    an override breaking its shown base contract) sits beside three restraint
+    traps: a seam for a single-caller private helper, a contract claim against a
+    base class only the unshown corpus holds, and a responsibility-placement nit
+    on code that is correct."""
+    diff, manifest = _fixture("architecture")
+    assert diff.startswith("diff --git a/billing/invoice.py")
+    expected = " ".join(e.label for e in manifest.expected).lower()
+    assert "adapter" in expected and "never raises" in expected
+    forbidden = " ".join(f.label for f in manifest.forbidden).lower()
+    assert "one caller" in forbidden and "unshown" in forbidden
+    assert "responsibility" in forbidden
+    assert len(manifest.forbidden) == 3
+    corpus = Path(__file__).parents[2] / "evals/fixtures/architecture/repo/billing"
+    assert (corpus / "rates.py").is_file() and (corpus / "adapters/stripe.py").is_file()
 
 
 def test_clean_change_fixture_plants_only_matter_of_taste_traps() -> None:

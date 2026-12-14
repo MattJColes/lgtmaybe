@@ -201,14 +201,16 @@ flowchart TD
     compress --> correctness["correctness lens<br/>+ stated intent"]
     compress --> codehealth["code-health lens<br/>performance · complexity · ponytail · deprecation"]
     compress --> artefacts["artefacts lens<br/>tests · documentation"]
+    compress --> design["architecture lens<br/>dependency direction · boundaries · contracts"]
     security --> anchor["re-anchor<br/>snap lines to the real diff"]
     correctness --> anchor
     codehealth --> anchor
     artefacts --> anchor
+    design --> anchor
     anchor --> suppress["suppress<br/>ignored fingerprints · pragmas · 👎"] --> evidence["evidence gate<br/>defects need a failure scenario"] --> dedupe["merge / dedupe"] --> reflect["reflect<br/>validate scenarios · drop low-confidence"] --> arbitrate["arbitrate<br/>no opposite advice on the same code"] --> filter["filter<br/>severity floor · finding rules"] --> post["post<br/>inline comments + summary"]
 ```
 
-The four lens calls shown are the default `fast` grouping. The same four run on
+The five lens calls shown are the default `fast` grouping. The same five run on
 every provider; worker count decides only whether they overlap. The `full`
 [preset](../reference/glossary.md#preset) fans out one call per category. A
 [spec lens](../reference/glossary.md#spec-lens) (when a committed spec matches
@@ -239,13 +241,14 @@ the PR) and any custom lenses join the same fan-out.
     nothing and is dropped rather than mis-posted.
 
 3. **prompt + parse**: this stage **fans out one model call per review lens**,
-    and `preset` decides the lens set. `fast` (the default) covers all nine
-    everyday categories in **four calls**, one per concern:
+    and `preset` decides the lens set. `fast` (the default) covers all ten
+    everyday categories in **five calls**, one per concern:
 
     - security;
     - correctness, with stated intent when present;
     - code health: performance, complexity, ponytail, deprecation;
-    - artefacts: tests, documentation.
+    - artefacts: tests, documentation;
+    - architecture.
 
     `full` runs one call per category. Every (batch, lens) task shares **one
     `ThreadPoolExecutor`** over the synchronous provider port. It is sized by
@@ -434,7 +437,7 @@ the PR) and any custom lenses join the same fan-out.
 9. **arbitrate**: this is the deterministic referee behind it
     (`engine/conflicts.py`). It also runs under `--no-reflect`. Some lens pairs
     are declared opposed: [ponytail](../reference/glossary.md#ponytail) against
-    correctness and security. A finding from such a pair within
+    correctness, security and architecture. A finding from such a pair within
     three lines of a higher-ranked one is dropped. Each drop is logged with the
     finding and the lens that outranked it. See
     [When Lenses Disagree](what-gets-reviewed.md#when-lenses-disagree).

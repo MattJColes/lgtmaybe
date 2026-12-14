@@ -206,8 +206,8 @@ budget-scaled context → batch to token budget → fan out one call per review
 lens → parse → merge & dedupe → self-reflect → arbitrate opposing advice →
 filter by severity →
 findings + summary`. The lens set follows the `preset` — `fast` (default)
-covers the nine everyday categories in four calls (security, correctness, code
-health, artefacts) on every provider; `full` runs one call per
+covers the ten everyday categories in five calls (security, correctness, code
+health, artefacts, architecture) on every provider; `full` runs one call per
 category — and every
 (batch, lens) call shares one pool (`max_concurrency`: 8 cloud, 1
 ollama/openai-compatible) with a cacheable preamble-plus-diff prompt prefix on
@@ -261,12 +261,11 @@ engine/provider.
 
 ## Features
 
-**Review intelligence** — nine review lenses, fanned out per the `preset`:
-`fast` (default) covers seven in four concurrent calls when parallelism is
-available — security, correctness flow/intent, correctness state/lifecycle, and
-merged code health — while a single-worker provider keeps correctness combined
-for three calls. `full` restores tests and documentation and runs each lens as
-its own focused call with a lens-matched worked example. Findings from every
+**Review intelligence** — ten everyday review lenses, fanned out per the
+`preset`: `fast` (default) covers them in five calls on every provider —
+security, correctness (stated intent folded in), code health, artefacts (tests
+and documentation), and architecture. `full` runs each lens as its own focused
+call with a lens-matched worked example. Findings from every
 call are merged & de-duped:
 - **Security** — OWASP-aligned checklist: injection, XSS, CSRF/open redirect,
   hardcoded secrets, broken authn/authz (incl. JWT pitfalls), path traversal,
@@ -295,6 +294,10 @@ call are merged & de-duped:
 - **Ponytail** — the "lazy senior dev" lens (the best code is the code you never
   wrote): needless code (YAGNI), reinventing the standard library, code that could
   be far shorter, premature configurability (restrained, `info`/`medium`).
+- **Architecture** — decisions expensive to reverse that the diff can prove: a
+  dependency pointing outward across an existing boundary, code reaching across
+  one, an implementation breaking a shown base contract. Each finding opens with
+  a change scenario (restrained, `info`/`medium`).
 
 **Custom lenses (BYO)** — beyond the built-ins, users define their own
 lenses in trusted config (`extra_lenses` inline, or skill files via the loader's

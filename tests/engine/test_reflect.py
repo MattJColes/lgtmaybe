@@ -972,6 +972,19 @@ def test_the_auditor_arbitrates_only_ranked_categories() -> None:
     assert "not on this ladder, keep both" in _REFLECT_SYSTEM
 
 
+def test_reflect_prompt_protects_architecture_findings_only_when_both_ends_are_shown() -> None:
+    """A dependency or contract claim is a gap type only when both ends of the
+    relationship are in front of the auditor; otherwise it is exactly the
+    cross-file guess the drop-rule exists for, and the lens was told to omit it."""
+    from lgtmaybe.engine.reflect import _REFLECT_SYSTEM
+
+    system = _REFLECT_SYSTEM.lower()
+    assert "an architecture finding" in system
+    assert "both ends" in system
+    assert "base contract" in system
+    assert "drop it" in system.split("an architecture finding", 1)[1][:700]
+
+
 def test_reflect_prompt_drops_fixes_not_worth_the_churn() -> None:
     """Reflection is the check that is not under a lens's "find X" mandate, so it
     repeats the bar. A shown defect must stay safe from it."""

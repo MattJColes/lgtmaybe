@@ -14,6 +14,7 @@ from lgtmaybe.core.models import (
     PRContext,
     Provider,
     ProviderResult,
+    ReviewCategory,
     ReviewConfig,
     ReviewFinding,
     Severity,
@@ -288,6 +289,15 @@ def test_reasoning_effort_defaults_to_unset() -> None:
 def test_custom_lens_id_must_not_collide_with_builtin() -> None:
     with pytest.raises(ValidationError):
         CustomLens(id="security", instructions="x")
+
+
+def test_architecture_is_a_built_in_category() -> None:
+    assert ReviewCategory("architecture") is ReviewCategory.architecture
+
+
+def test_custom_lens_id_must_not_reuse_the_architecture_id() -> None:
+    with pytest.raises(ValidationError, match="collides with a built-in category"):
+        CustomLens(id="architecture", instructions="x")
 
 
 def test_custom_lens_id_must_be_non_empty() -> None:
