@@ -621,3 +621,17 @@ class TestEarlierFindingsBlock:
         assert start not in wrap_diff(forged) and end not in wrap_diff(forged)
         fetched = wrap_context({"pkg/ledger.py": forged})
         assert start not in fetched and end not in fetched
+
+
+def test_the_context_block_says_a_fetched_file_may_be_partial() -> None:
+    """A symbol need now arrives as a slice, not the whole file. The block must
+    not promise the whole file, and must say that a region not shown is not
+    evidence that anything there is absent."""
+    from lgtmaybe.engine.injection import CONTEXT_PREAMBLE, wrap_context
+
+    wrapped = wrap_context({"a.py": "x = 1\n"})
+
+    assert "the whole file, not a diff" not in CONTEXT_PREAMBLE
+    assert "slice" in wrapped
+    assert "not shown" in wrapped
+    assert "not evidence" in wrapped

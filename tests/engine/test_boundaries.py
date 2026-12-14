@@ -218,3 +218,24 @@ def test_outline_rule_is_valid_for_every_supported_language() -> None:
         outline = definition_outline(src, path)
         assert outline is not None, path
         assert "target" in {name for name, _, _ in outline.named}, path
+
+
+def test_outline_attaches_a_decorator_only_to_the_definition_that_owns_it() -> None:
+    from lgtmaybe.engine.boundaries import definition_outline
+
+    src = (
+        "export class Box {\n"  # 1
+        "  @Input() limit = 1;\n"  # 2
+        "  method(): number { return this.limit; }\n"  # 3
+        "  @A()\n"  # 4
+        "  // why B\n"  # 5
+        "  @B()\n"  # 6
+        "  other(): number { return 2; }\n"  # 7
+        "}\n"  # 8
+    )
+
+    outline = definition_outline(src, "src/box.ts")
+
+    assert outline is not None
+    assert ("method", 3, 3) in outline.named  # the field's decorator stays with the field
+    assert ("other", 4, 7) in outline.named  # its own stack, comment included

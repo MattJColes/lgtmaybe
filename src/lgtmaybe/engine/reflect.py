@@ -176,7 +176,8 @@ below) shows the behaviour, that is a guess about third-party internals, not a f
 when the provided file text shows the import / symbol / await IS present (the diff is only a \
 slice, so a symbol a finding calls undefined often appears elsewhere in the same file). A \
 large file is shown as numbered excerpts (its opening lines and the code around each \
-finding) plus an outline of its other definitions. Elided lines are not evidence that \
+finding) plus an outline of its other definitions, and a fetched file may be a symbol \
+slice of its definition. Elided lines are not evidence that \
 anything is absent: when a verdict turns on code the excerpts leave out, and the outline \
 shows where it may live, put the file path or the symbol name in "needs" instead of \
 guessing.
@@ -219,6 +220,7 @@ def reflect_findings(
     related_tests: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder | None = None,
+    sliced: dict[str, list[str]] | None = None,
 ) -> list[ReviewFinding]:
     """Filter *findings* by asking the provider to score confidence.
 
@@ -262,6 +264,10 @@ def reflect_findings(
     be trimmed to fit the input budget. Callers read only whether it grew (the
     summary wording lives in the engine); it stays a list, not a flag, so the
     deferral recursion can mark its own passes through the same out-param.
+
+    ``sliced`` is the recursion's record of files shown only as symbol slices
+    (``retrieve.resolve_needs``), so a later hop can still fetch another symbol
+    from one of them instead of treating the whole file as seen.
     """
     if not findings:
         return []
@@ -329,6 +335,7 @@ def reflect_findings(
     # Try to resolve the deferral: fetch the named files (read-only, redacted) and
     # re-run the auditor on ONLY the deferred subset with that text in context.
     if fetch_file is not None and hop < MAX_HOPS:
+        sliced = {} if sliced is None else sliced
         # Only the files RENDERED WHOLE into this pass's grounding block count
         # as already seen: ``ctx.file_contents`` lists every reviewable changed
         # file, but the auditor only saw the budget-capped block built from
@@ -344,6 +351,7 @@ def reflect_findings(
             ),  # 1/4 of input budget per fetch hop
             max_files=MAX_FETCH_FILES,
             resolve_symbol=resolve_symbol,
+            sliced=sliced,
         )
         if newly_fetched:
             _log.info(
@@ -373,6 +381,7 @@ def reflect_findings(
                     related_tests=related_tests,
                     notices=notices,
                     find_definitions=find_definitions,
+                    sliced=sliced,
                 )
             )
             return survivors
@@ -660,7 +669,8 @@ def _grounding_block(
     body = "\n\n".join(blocks)
     lead = _EXCERPT_LEAD if excerpted else ""
     return (
-        f"Full head text of the changed files (for verification only):\n{lead}{body}\n\n",
+        f"Head text of the changed files (for verification only; some may be partial):\n"
+        f"{lead}{body}\n\n",
         whole,
     )
 

@@ -232,6 +232,12 @@ languages or any ast-grep failure fall back to the plain verdict.
   definition there, or the slice costs 70% of the file or more
 - **THEN** the whole redacted file is sent, as for a path need
 
+#### Scenario: a later hop names another symbol from a sliced file
+- **WHEN** hop 1 sent a slice of a file for `validate_tenant` and hop 2 names
+  `load_tenant` from the same file
+- **THEN** the file is re-sliced for both, since only what was shown whole
+  counts as seen, and the finding waiting on it is re-judged, not dropped
+
 ### Requirement: Defect findings earn eligibility with causal evidence
 
 The engine SHALL require a non-blank `failure_scenario` for security,
