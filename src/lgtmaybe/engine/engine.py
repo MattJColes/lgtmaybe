@@ -25,6 +25,7 @@ from typing import Any
 from lgtmaybe.core.diffparse import changed_line_index
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
+    CO_CHANGE_CATEGORY,
     SCAN_CATEGORY_PREFIX,
     PRContext,
     ReviewCategory,
@@ -36,6 +37,7 @@ from lgtmaybe.core.models import (
 from lgtmaybe.core.ports import Message, ProviderClient, SupportsRecovery
 
 from .astgrep import SymbolResolver
+from .cochange import co_change_breaks, co_change_findings
 from .compress import count_tokens
 from .conflicts import resolve_conflicts
 from .injection import wrap_context, wrap_diff, wrap_not_shown, wrap_stack
@@ -343,6 +345,13 @@ class LLMReviewEngine:
         with profiler.stage("risk"):
             return assess_risk(ctx, cfg, self._workspace_root)
 
+    def _co_change(self, ctx: PRContext, cfg: ReviewConfig) -> list[ReviewFinding]:
+        """The broken co-change rules as findings; none when no rule is declared."""
+        breaks = (
+            ctx.co_change if ctx.co_change is not None else co_change_breaks(ctx, cfg.co_change)
+        )
+        return co_change_findings(breaks)
+
     def _fit_input_budget(self, cfg: ReviewConfig) -> ReviewConfig:
         """Shrink the default batching budget to what the model can actually take.
 
@@ -389,6 +398,8 @@ class LLMReviewEngine:
         # already carries was assessed on the WHOLE pull request (the CLI does so
         # before incremental scoping narrows the diff), so it is reported as is.
         risk = self._risk(ctx, cfg)
+        # Judged on that same whole-PR context, for the same reason.
+        co_change = self._co_change(ctx, cfg)
         prepared = self._prepare_review(ctx, cfg)
 
         all_findings: list[ReviewFinding] = []
@@ -454,6 +465,7 @@ class LLMReviewEngine:
             total_calls=total_calls,
             failed_calls=failed_calls,
             risk=risk,
+            co_change=co_change,
         )
 
     def _collect_findings(
@@ -467,6 +479,7 @@ class LLMReviewEngine:
         total_calls: int,
         failed_calls: int,
         risk: RiskAssessment | None,
+        co_change: list[ReviewFinding],
     ) -> tuple[list[ReviewFinding], str]:
         """Stages 5c to 9b plus the summary: everything after the fan-out.
 
@@ -481,7 +494,9 @@ class LLMReviewEngine:
         #     they get re-anchored, suppressed and rule-filtered by exactly the
         #     same stages. Dedupe never merges them with a model finding (see
         #     `_dedupe`), and reflection is the one stage they skip; see step 8.
-        all_findings = findings + prepared.scan_findings
+        #     Broken co-change rules join them: deterministic too, and unanchored
+        #     by construction, so every gateway puts them in the review body.
+        all_findings = findings + prepared.scan_findings + co_change
 
         with profiler.stage("snap"):
             all_findings, hinted_no_line_paths = _snap_to_diff(
@@ -1125,10 +1140,15 @@ class LLMReviewEngine:
 def _is_droppable_scan(finding: ReviewFinding) -> bool:
     """A scan finding the diff-scoping rule may drop when it fails to anchor.
 
-    Dependency findings are exempt — they are unanchorable by construction, so
-    dropping them for failing to anchor would delete every one of them.
+    Dependency findings and broken co-change rules are exempt — they are
+    unanchorable by construction, so dropping them for failing to anchor would
+    delete every one of them.
     """
-    return _is_scan_finding(finding) and finding.category not in UNANCHORABLE_SCAN_CATEGORIES
+    return (
+        _is_scan_finding(finding)
+        and finding.category not in UNANCHORABLE_SCAN_CATEGORIES
+        and finding.category != CO_CHANGE_CATEGORY
+    )
 
 
 def _is_scan_finding(finding: ReviewFinding) -> bool:
@@ -1158,9 +1178,13 @@ def _passes_severity_floor(
     to a lens flagged. A model finding there can never anchor, because the file is
     never in the reviewed diff, but it confirms a hint rather than guessing a
     line, so only the plain floor applies; a tool's own direct-post finding keeps
-    the stricter one.
+    the stricter one. A broken co-change rule has no line by construction and
+    is a maintainer's declared rule, not a guess, so it too takes only the plain
+    floor.
     """
-    no_line = finding.path in no_line_paths and not _is_scan_finding(finding)
+    no_line = (
+        finding.path in no_line_paths and not _is_scan_finding(finding)
+    ) or finding.category == CO_CHANGE_CATEGORY
     return finding.severity >= cfg.min_severity and (
         finding.anchored or no_line or finding.severity >= cfg.unanchored_min_severity
     )
@@ -1354,11 +1378,17 @@ def _suppress(
 
 def _cap_scans(findings: list[ReviewFinding], off_diff: int) -> list[ReviewFinding]:
     """Stage 7a: keep the most severe ``MAX_SCAN_FINDINGS`` scan findings."""
+
     # 7a. Cap the scan findings after scoping (6b) and suppression (7): the
     #     cap bounds posted comments, so findings those stages drop must not
     #     spend its slots — the slot a suppressed hit vacates goes to the
-    #     next on-diff hit instead. Model findings never count against it.
-    scans = [f for f in findings if _is_scan_finding(f)]
+    #     next on-diff hit instead. Model findings never count against it, and
+    #     nor do broken co-change rules: they post in the body, and the config
+    #     that declares them bounds how many there can be.
+    def capped(finding: ReviewFinding) -> bool:
+        return _is_scan_finding(finding) and finding.category != CO_CHANGE_CATEGORY
+
+    scans = [f for f in findings if capped(f)]
     if len(scans) <= MAX_SCAN_FINDINGS:
         return findings
     considered = len(scans) + off_diff  # pre-cap count, before reassignment
@@ -1367,7 +1397,7 @@ def _cap_scans(findings: list[ReviewFinding], off_diff: int) -> list[ReviewFindi
         "scan findings capped after diff scoping",
         extra={"kept": MAX_SCAN_FINDINGS, "considered": considered},
     )
-    return [f for f in findings if not _is_scan_finding(f)] + scans
+    return [f for f in findings if not capped(f)] + scans
 
 
 def _apply_floors(
