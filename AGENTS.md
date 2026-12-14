@@ -351,9 +351,10 @@ docstrings.
   index and a reason, are counted in the summary, and **never touch a
   `security` or `critical` finding**; they come only from the findings'
   own envelope, on the primary's first request, else every first-call
-  finding is kept. Off by default
-  because the worst case is one extra call per (batch, lens) and the recall win
-  is unmeasured.
+  finding is kept. Off by default:
+  measured on deepseek-v4.1-flash (Dec 2026), it caught the benchmark's
+  cross-file probe but left eval recall flat, cost 7.6% more input tokens and
+  lowered long-horizon precision (`docs/how-to/reduce-review-cost.md`).
 - **Tests lens weak patterns** (`prompt._WEAK_TESTS`, shared by the tests lens
   and the fast artefacts group): happy path only, smoke only, bypass, each
   about a test **the diff adds**, so the auditor can see it.
