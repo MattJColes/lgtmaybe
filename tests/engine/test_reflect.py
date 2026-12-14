@@ -183,6 +183,22 @@ def test_reflect_prompt_conditions_the_test_and_doc_carve_out_on_seeing_the_file
     assert "untouched" in system or "elsewhere" in system
 
 
+def test_reflect_prompt_judges_weak_tests_the_diff_adds_on_what_they_show() -> None:
+    """A weak-test finding (happy path only, smoke only, bypass) is about a test
+    the diff itself adds, so it is in front of the auditor: not a cross-file
+    absence claim, and not a predicted test failure under rule (c)."""
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_HIGH], _CTX, _CFG, provider)
+
+    system = provider.calls[0]["messages"][0]["content"].lower()
+    assert "weak test the diff itself adds" in system
+    assert "happy path only" in system
+    assert "smoke only" in system
+    assert "public entry point" in system
+    assert "not a predicted test failure" in system
+
+
 def test_reflect_prompt_drops_unseen_code_assumptions() -> None:
     """The auditor must drop findings whose validity hinges on an assumption about
     code not shown in the diff (e.g. a guard/field that may exist elsewhere) — the

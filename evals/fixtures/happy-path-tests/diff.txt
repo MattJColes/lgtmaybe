@@ -1,0 +1,43 @@
+diff --git a/inventory/reserve.py b/inventory/reserve.py
+new file mode 100644
+index 0000000..5c1d2e3
+--- /dev/null
++++ b/inventory/reserve.py
+@@ -0,0 +1,14 @@
++"""Stock reservations."""
++
++
++class OutOfStock(Exception):
++    """Raised when a reservation asks for more than is on hand."""
++
++
++def reserve(stock, sku, quantity):
++    """Reserve quantity units of sku and return the units left on hand."""
++    on_hand = stock.get(sku, 0)
++    if quantity > on_hand:
++        raise OutOfStock(sku)
++    stock[sku] = on_hand - quantity
++    return stock[sku]
+diff --git a/tests/test_reserve.py b/tests/test_reserve.py
+new file mode 100644
+index 0000000..9a8b7c6
+--- /dev/null
++++ b/tests/test_reserve.py
+@@ -0,0 +1,17 @@
++"""Tests for stock reservations."""
++
++import pytest
++
++from inventory.reserve import reserve
++
++
++@pytest.fixture
++def stock():
++    return {"apple": 5}
++
++
++def test_reserve_reduces_stock(stock):
++    left = reserve(stock, "apple", 2)
++
++    assert left == 3
++    assert stock["apple"] == 3
