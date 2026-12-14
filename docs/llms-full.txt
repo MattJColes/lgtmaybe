@@ -763,6 +763,7 @@ through the [CLI](run-locally.md) rather than a posting workflow.
 ## Contents
 
 - [Security requirement: pull_request_target](#security-requirement-pull_request_target)
+- [Allow pull_request_target in a public repository](#allow-pull_request_target-in-a-public-repository)
 - [Who can trigger a review](#who-can-trigger-a-review)
 - [Minimal workflow: openai](#minimal-workflow-openai)
 - [Choose the GitHub author](#choose-the-github-author)
@@ -815,6 +816,40 @@ Use `/ask` when you want the model to answer a question.
 > who can trigger one (next section). The default limits that to people you
 > trust. The `max_files` and `max_input_tokens` inputs keep any single
 > run modest.
+
+## Allow pull_request_target in a Public Repository
+
+Since 2 December 2026, GitHub blocks `pull_request_target` in public
+repositories by default. A public repository needs an Actions event policy that
+allows the event, or lgtmaybe never runs. Private and internal repositories are
+not affected.
+
+You will see the block in the run, not on the pull request:
+
+- the run ends in `startup_failure` with zero jobs and no logs;
+- the run page shows an annotation that points to an Actions policy;
+- no review and no "review failed" comment appears, because lgtmaybe never
+  started.
+
+A repository or organisation admin allows the event with a policy:
+
+1. Open the **Settings** tab of the repository or organisation.
+2. In the left sidebar, under **Actions**, click **Policies**, then create a
+   new policy.
+3. Name it and choose an enforcing status. **Evaluate** only reports what
+   would be blocked, so the review stays blocked.
+4. Target the lgtmaybe workflow file, such as
+   `.github/workflows/lgtmaybe.yml`, rather than every workflow.
+5. Add a **Restrict events** rule that allows `pull_request_target` and
+   `issue_comment`.
+
+The event rule permits only the events it lists. Leave out `issue_comment` and
+the [slash commands](#security-requirement-pull_request_target) stop starting.
+
+Scope the policy to workflows that, like lgtmaybe's, never check out or run PR
+code. GitHub's guide to
+[securely using pull_request_target](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
+explains the risk this default guards against.
 
 ## Who Can Trigger a Review
 
