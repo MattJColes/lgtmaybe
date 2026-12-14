@@ -626,3 +626,66 @@ class TestSymbolSlices:
 
         assert out == {"f.py": "a+b"}
         assert calls == [["a"], ["a", "b"]]  # a repeated symbol costs no rescan
+
+
+def test_a_symbol_deferral_end_to_end_with_the_real_ast_grep(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The whole symbol path with nothing faked: the real ast-grep resolver
+    finds the defining file in a corpus, the real workspace fetcher reads it,
+    and the real slicer cuts it. The slice must carry what the definition
+    needs and cost well under the whole-file fetch it replaces."""
+    from lgtmaybe.engine.astgrep import build_symbol_resolver
+
+    pkg = tmp_path / "billing"
+    pkg.mkdir()
+    helpers = "".join(
+        f"\n\ndef helper_{i}(order):\n"
+        f'    """Adjust the order by step {i}."""\n'
+        f"    total = order.total * {i + 1}\n"
+        f"    if total > LIMIT:\n"
+        f"        total = LIMIT\n"
+        f"    return round(total, 2)\n"
+        for i in range(20)
+    )
+    source = (
+        "from decimal import Decimal\n"
+        "\n"
+        "LIMIT = Decimal('1000')\n"
+        "RATES = {'gold': Decimal('0.2'), 'silver': Decimal('0.1')}\n"
+        + helpers
+        + "\n\nclass Pricing:\n"
+        "    tier = 'gold'\n"
+        "\n"
+        "    def apply_discount(self, amount):\n"
+        "        return amount - amount * RATES[self.tier]\n"
+    )
+    (pkg / "pricing.py").write_text(source, encoding="utf-8")
+    (pkg / "other.py").write_text("def unrelated():\n    return 1\n", encoding="utf-8")
+
+    resolve = build_symbol_resolver(lambda: tmp_path)
+    assert resolve is not None, "ast-grep is a core dependency"
+    fetch = local_file_fetcher(tmp_path)
+
+    out = resolve_needs(
+        ["Pricing.apply_discount"],
+        fetch,
+        already=set(),
+        budget_tokens=10_000,
+        max_files=5,
+        resolve_symbol=resolve,
+    )
+
+    assert list(out) == ["billing/pricing.py"]
+    lines = out["billing/pricing.py"].splitlines()
+    for kept in (
+        "from decimal import Decimal",
+        "LIMIT = Decimal('1000')",
+        "RATES = {'gold': Decimal('0.2'), 'silver': Decimal('0.1')}",
+        "class Pricing:",
+        "    tier = 'gold'",
+        "    def apply_discount(self, amount):",
+        "        return amount - amount * RATES[self.tier]",
+    ):
+        assert kept in lines, kept
+    assert "def helper_3(order):" not in lines
+    sent, whole = count_tokens(out["billing/pricing.py"]), count_tokens(source)
+    assert sent < whole * 0.4, (sent, whole)
