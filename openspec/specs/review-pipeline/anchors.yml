@@ -74,6 +74,12 @@ engine.mid-review-retrieval:
     has: { field: name, regex: '^_review_with_context$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+engine.related-tests:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^related_tests_context$' }
+  files: [src/lgtmaybe/engine/**/*.py]
+
 engine.context-expansion:
   - rule:
       kind: function_definition

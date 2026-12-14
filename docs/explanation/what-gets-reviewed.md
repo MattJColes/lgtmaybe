@@ -193,6 +193,20 @@ A documentation gap on a new public function:
 
     ![The lgtmaybe CLI printing an [INFO] missing-docstring finding for demo/client.py](../assets/cli-documentation.png){ width="660" }
 
+### Existing Tests of the Changed Code
+
+A test that covers a changed function usually sits in a file the diff never
+touched. So [reflection](../reference/glossary.md#reflection) drops a "missing
+test" finding unless that test file is in front of it.
+
+With `related_tests` on (off by default), lgtmaybe finds those tests itself:
+[related-test discovery](../reference/glossary.md#related-test-discovery). It
+shows the tests lens and reflection a few existing test files that use the
+changed functions. A refactor leaves them correct, so no finding. A behaviour
+change they do not assert is a gap the reviewer can now name, against a test it
+has seen. It still never predicts that a test will pass or fail. See
+[related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
+
 ## Performance
 
 The reviewer watches for performance regressions the change introduces, graded

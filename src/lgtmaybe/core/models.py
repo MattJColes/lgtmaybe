@@ -1113,6 +1113,16 @@ class ReviewConfig(_Strict):
     # (the GitHub gateway, or the local worktree), and reuses the same read-only
     # fetch path reflection's deferral uses. See docs/how-to/reduce-review-cost.md.
     mid_review_retrieval: bool = False
+    # Related-test discovery: find the existing test files that reference the
+    # functions the diff changes (ast-grep names the changed functions in the head
+    # text, then searches the trusted corpus, the base checkout or the local
+    # worktree, for test files using those names) and show them, redacted and
+    # capped at engine.related_tests.MAX_RELATED_TEST_FILES files, to the tests
+    # lens and to reflection. A coverage finding about them is then verifiable
+    # instead of pruned as unseen. Off by default: it costs a base clone on GitHub
+    # and tokens on every tests call, and its recall win is unmeasured. A forge
+    # with no base checkout (GitLab, Gitea, Azure DevOps) skips it silently.
+    related_tests: bool = False
     # Cross-file symbol resolution during reflection: when the auditor defers a
     # finding because it needs to see a SYMBOL (function/class/type) defined outside
     # the diff, ast-grep locates that symbol's file in the corpus (the local

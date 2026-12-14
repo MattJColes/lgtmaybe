@@ -1,0 +1,19 @@
+diff --git a/billing/fees.py b/billing/fees.py
+index 1111111..2222222 100644
+--- a/billing/fees.py
++++ b/billing/fees.py
+@@ -1,10 +1,12 @@
+ """Late fees for overdue invoices."""
+ 
++GRACE_DAYS = 3
++DAILY_FEE_CENTS = 100
+ BASE_FEE_CENTS = 500
+ 
+ 
+ def late_fee(days_late: int) -> int:
+     """The fee in cents for an invoice paid *days_late* days after its due date."""
+-    if days_late <= 0:
++    if days_late <= GRACE_DAYS:
+         return 0
+-    return BASE_FEE_CENTS
++    return BASE_FEE_CENTS + DAILY_FEE_CENTS * (days_late - GRACE_DAYS)

@@ -110,6 +110,10 @@ inputs:
     description: "Let a review lens defer ONCE for bounded, read-only codebase context: instead of hedging or dropping a finding that hinges on code outside the diff, the lens names the files (or symbols) it must read, lgtmaybe fetches them read-only, and re-runs that one lens with them. Off by default — it costs at most one extra model call per (batch, lens); set to true to trade tokens for cross-file recall."
     required: false
     default: ""
+  related_tests:
+    description: "Find the existing test files that reference the functions this PR changes (searched with ast-grep in a read-only shallow clone of the base branch) and show up to three of them to the tests lens and the reflection audit, so a coverage finding about them is checked against the real tests instead of dropped as unseen. Off by default; set to true to trade a base clone and some tokens for test-coverage recall."
+    required: false
+    default: ""
   symbol_resolution:
     description: "During reflection, use ast-grep to resolve a deferred finding's referenced symbol to the file that defines it — searched in a read-only shallow clone of the PR's base branch — so the auditor re-judges a cross-file finding against the real definition. On by default; set to false to disable."
     required: false
@@ -323,6 +327,7 @@ runs:
         INPUT_REPAIR_UNPARSEABLE: ${{ inputs.repair_unparseable }}
         INPUT_RETRY_WITHOUT_SCHEMA: ${{ inputs.retry_without_schema }}
         INPUT_MID_REVIEW_RETRIEVAL: ${{ inputs.mid_review_retrieval }}
+        INPUT_RELATED_TESTS: ${{ inputs.related_tests }}
         INPUT_SYMBOL_RESOLUTION: ${{ inputs.symbol_resolution }}
         INPUT_INCREMENTAL: ${{ inputs.incremental }}
         INPUT_SPEC_REVIEW: ${{ inputs.spec_review }}

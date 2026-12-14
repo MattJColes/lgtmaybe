@@ -70,6 +70,11 @@ class _LangSpec(NamedTuple):
     exts: tuple[str, ...]
     block: tuple[str, ...]
     other: tuple[str, ...] = ()
+    #: The node kinds a USE of a name parses to (a call, an attribute access),
+    #: which the related-test reference search matches. Every language has a
+    #: plain ``identifier``; the ones that parse ``obj.name`` to a distinct kind
+    #: list it too.
+    refs: tuple[str, ...] = ("identifier",)
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -89,6 +94,7 @@ _LANGS: dict[str, _LangSpec] = {
         (".js", ".jsx", ".mjs", ".cjs"),
         ("function_declaration", "method_definition", "class_declaration"),
         ("variable_declarator",),
+        ("identifier", "property_identifier"),
     ),
     "typescript": _LangSpec(
         (".ts", ".mts", ".cts"),
@@ -99,6 +105,7 @@ _LANGS: dict[str, _LangSpec] = {
             "type_alias_declaration",
             "enum_declaration",
         ),
+        ("identifier", "property_identifier"),
     ),
     "tsx": _LangSpec(
         (".tsx",),
@@ -109,11 +116,13 @@ _LANGS: dict[str, _LangSpec] = {
             "type_alias_declaration",
             "enum_declaration",
         ),
+        ("identifier", "property_identifier"),
     ),
     "go": _LangSpec(
         (".go",),
         ("function_declaration", "method_declaration"),
         ("type_spec", "const_spec"),
+        ("identifier", "field_identifier"),
     ),
     "java": _LangSpec(
         (".java",),
@@ -132,6 +141,7 @@ _LANGS: dict[str, _LangSpec] = {
             "mod_item",
             "macro_definition",
         ),
+        ("identifier", "field_identifier"),
     ),
     "ruby": _LangSpec((".rb",), ("method", "singleton_method", "class", "module")),
 }
@@ -145,6 +155,11 @@ _BY_EXT: dict[str, tuple[str, tuple[str, ...]]] = {
 def block_kinds_for_path(path: str) -> tuple[str, tuple[str, ...]] | None:
     """``(ast-grep language, body-opening kinds)`` for *path*, or None if unsupported."""
     return _BY_EXT.get(Path(path).suffix.lower())
+
+
+def is_identifier(name: str) -> bool:
+    """Whether *name* is a bare identifier, safe inside a rule's ``^...$`` regex."""
+    return bool(_IDENT.match(name))
 
 
 def _symbol_name(raw: str) -> str | None:
@@ -185,6 +200,40 @@ def rule_yaml(language: str, kinds: Sequence[str], symbol: str | None = None) ->
         "  all:\n"
         f"    - any: [{kinds_flow}]\n"
         f"    - has: {{field: name, regex: ^{symbol}$, stopBy: end}}\n"
+    )
+
+
+def definition_names_rule(language: str, kinds: Sequence[str]) -> str:
+    """A rule matching any of *kinds* and capturing its own ``name`` as ``$NAME``.
+
+    The direct ``name`` field only (no ``stopBy``), so a class captures its own
+    name rather than a nested method's. The capture is the one ``pattern``: a
+    bare metavariable, which is how ast-grep binds a node's text for the JSON.
+    """
+    kinds_flow = ", ".join(f"{{kind: {k}}}" for k in kinds)
+    return (
+        "id: lgtmaybe-def-names\n"
+        f"language: {language}\n"
+        "rule:\n"
+        f"  any: [{kinds_flow}]\n"
+        "  has: {field: name, pattern: $NAME}\n"
+    )
+
+
+def reference_rule(language: str, names: Sequence[str]) -> str:
+    """A rule matching every use of any of *names* in *language*.
+
+    One rule for every name, so a review pays one scan per language rather than
+    one per symbol. The names are identifier-validated by the caller, so the
+    alternation needs no escaping.
+    """
+    kinds_flow = ", ".join(f"{{kind: {k}}}" for k in _LANGS[language].refs)
+    return (
+        "id: lgtmaybe-find-refs\n"
+        f"language: {language}\n"
+        "rule:\n"
+        f"  any: [{kinds_flow}]\n"
+        f"  regex: ^({'|'.join(names)})$\n"
     )
 
 
@@ -330,3 +379,58 @@ def build_symbol_resolver(
         return found
 
     return resolve
+
+
+# (ast-grep language, symbol names) -> {name: sorted repo-relative paths using it}.
+ReferenceSearch = Callable[[str, Sequence[str]], dict[str, list[str]]]
+
+
+def build_reference_search(
+    get_root: RootProvider,
+    *,
+    runner: AstGrepRunner | None = None,
+    find_binary: Callable[[], str | None] = _find_binary,
+) -> ReferenceSearch | None:
+    """A search mapping symbol names to the files that USE them, or None.
+
+    The mirror of :func:`build_symbol_resolver`: that one finds where a name is
+    defined, this one where it is referenced (a call, an attribute access, an
+    import). Related-test discovery narrows the answer to test files. Returns None
+    when ast-grep isn't installed. Same corpus posture: ``get_root()`` is resolved
+    once, on first use, and is the trusted base checkout or the local worktree,
+    parsed and never executed.
+
+    Best-effort throughout: an unknown language, a non-identifier name, an absent
+    corpus or any ast-grep failure yields ``{}``.
+    """
+    binary = find_binary()
+    if binary is None:
+        _log.info("ast-grep not found — related-test discovery disabled")
+        return None
+    run = runner or _default_runner
+
+    @functools.cache
+    def _root() -> Path | None:
+        root = get_root()
+        return root.resolve() if root is not None else None
+
+    def search(language: str, names: Sequence[str]) -> dict[str, list[str]]:
+        wanted = [name for name in dict.fromkeys(names) if is_identifier(name)]
+        if language not in _LANGS or not wanted:
+            return {}
+        root = _root()
+        if root is None:
+            return {}
+        found: dict[str, set[str]] = {}
+        for match in iter_matches(run(binary, reference_rule(language, wanted), root)):
+            name, file = match.get("text"), match.get("file")
+            if name not in wanted or not isinstance(file, str):
+                continue
+            try:
+                rel = Path(file).resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            found.setdefault(name, set()).add(rel)
+        return {name: sorted(found[name]) for name in wanted if name in found}
+
+    return search

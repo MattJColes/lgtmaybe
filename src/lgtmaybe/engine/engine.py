@@ -54,6 +54,7 @@ from .profiling import profiler
 from .prompt import CODE_HEALTH_GROUP, build_shared_preamble, project_context
 from .recovery import _Ladder, _rescue
 from .reflect import reflect_findings
+from .related_tests import ReferenceCorpus
 from .retrieve import MAX_FETCH_FILES, FileFetcher, resolve_needs
 from .risk import assess_risk
 from .rules import apply_finding_rules
@@ -85,6 +86,7 @@ from .stages import (
     lens_ceilings,
     passes_path_filters,
     redact_inputs,
+    related_tests_context,
     retrieval_budget,
     scan_files,
     spec_context,
@@ -224,6 +226,9 @@ class _PreparedReview:
     unbatched_hints_dropped: int
     spec_unfit: list[str]
     spec_reviewed: bool
+    # The wrapped related-tests block the tests lens carried, reflection's
+    # evidence for a tests finding; "" when the feature found nothing or is off.
+    related_tests: str = ""
 
 
 def _lens_messages(
@@ -294,6 +299,7 @@ class LLMReviewEngine:
         fetch_file: FileFetcher | None = None,
         resolve_symbol: SymbolResolver | None = None,
         workspace_root: Path | None = None,
+        related_tests: ReferenceCorpus | None = None,
     ) -> None:
         self._provider = provider
         # The checked-out repository the engine may READ from: directory-rule
@@ -313,6 +319,11 @@ class LLMReviewEngine:
         # SYMBOL (not a path), this maps it to the file that defines it so the
         # fetcher above can pull it. None keeps the prior path-only behaviour.
         self._resolve_symbol = resolve_symbol
+        # Optional corpus for related-test discovery (`related_tests`): the trusted
+        # base checkout or the local worktree, searched for the tests that
+        # reference a changed function. None (a forge with no base checkout, or
+        # ast-grep missing) skips the feature with zero prompt bytes.
+        self._related_tests = related_tests
 
     def _recovery(self) -> SupportsRecovery | None:
         """The adapter's recovery steps, or None when it offers none.
@@ -602,6 +613,7 @@ class LLMReviewEngine:
                         # The hints a lockfile finding was confirmed from: the
                         # auditor's only evidence for a file the diff never shows.
                         scan_hints=prepared.unbatched,
+                        related_tests=prepared.related_tests,
                         notices=reflection_notices,
                     )
         return findings, reflection_skipped, reflection_notices
@@ -654,6 +666,9 @@ class LLMReviewEngine:
             file_patches, scan.tool_findings, cfg, provider
         )
         file_patches, capped_files = cap_files(file_patches, cfg)
+        lenses, related_tests = related_tests_context(
+            file_patches, ctx, cfg, lenses, self._related_tests
+        )
         file_patches = expand_context(file_patches, ctx, cfg)
         batches = batch_patches(file_patches, lenses, cfg)
         dir_contents = directory_context(cfg, self._workspace_root)
@@ -703,6 +718,7 @@ class LLMReviewEngine:
             unbatched_hints_dropped=unbatched.dropped,
             spec_unfit=list(spec.unfit),
             spec_reviewed=clean_spec is not None,
+            related_tests=related_tests,
         )
 
     def _arm_calls(

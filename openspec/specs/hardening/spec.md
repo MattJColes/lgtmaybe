@@ -51,6 +51,18 @@ own neutralised marker family, framed as "confirm, contextualise, or discard".
 - **WHEN** static analysis produced findings for a batch
 - **THEN** they are prepended wrapped, never as trusted instructions
 
+### Requirement: Related tests are their own untrusted block
+
+Related-test evidence SHALL enter a lens or audit call only inside a wrapped
+TESTS block with its own neutralised marker family: the symbol names come from
+the diff (attacker-chosen on a fork PR) and the test text from the repository,
+so neither may close the block early or forge another family's markers.
+<!-- anchor: hardening.wrap-related-tests -->
+
+#### Scenario: a test file forges a closer
+- **WHEN** a related test file's text contains `===TESTS_END===` or a `DIFF_START`
+- **THEN** both are neutralised, and the block still closes exactly once
+
 ### Requirement: The reflection audit treats its inputs as untrusted too
 
 The audit call SHALL carry the same posture as a lens call: the diff and the

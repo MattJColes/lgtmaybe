@@ -10,6 +10,7 @@ function that can be tested, reordered or reused alone. In pipeline order:
 5. :func:`scan_files` — static-analysis hints and direct-post findings;
 6. :func:`triage_patches` — the cheap model's skips and risk ranking;
 7. :func:`cap_files` — the ``max_files`` cap, after triage;
+7b. :func:`related_tests_context` — existing tests of the changed functions;
 8. :func:`expand_context` — surrounding lines from the head text;
 9. :func:`batch_patches` — token-budgeted batches;
 10. :func:`directory_context` — directory-rule context files, read once;
@@ -60,6 +61,7 @@ from .lenses import _Lens
 from .profiling import profiler
 from .prompt import build_shared_preamble, project_context
 from .redact import redact
+from .related_tests import ReferenceCorpus, changed_symbols, discover_related_tests, lens_block
 from .run import _BlocksFor
 from .static_analysis import (
     ToolFinding,
@@ -602,6 +604,59 @@ def expand_context(file_patches: list[_Patch], ctx: PRContext, cfg: ReviewConfig
                 for path, patch in file_patches
             ]
     return file_patches
+
+
+def _carries_tests(lens: _Lens) -> bool:
+    """Whether *lens* is the call judging tests: the tests lens, or the group holding it."""
+    tests = ReviewCategory.tests.value
+    if lens.allowed_categories is not None:
+        return tests in lens.allowed_categories
+    return lens.id == tests
+
+
+# The share of the input budget the related tests' text may take. Smaller than
+# mid-review retrieval's quarter: this block rides EVERY batch's tests call, not
+# one deferral.
+_RELATED_TESTS_BUDGET_DIVISOR = 8
+
+
+def related_tests_context(
+    file_patches: Sequence[_Patch],
+    ctx: PRContext,
+    cfg: ReviewConfig,
+    lenses: list[_Lens],
+    corpus: ReferenceCorpus | None,
+) -> tuple[list[_Lens], str]:
+    """Stage 3e: the tests lens carries existing tests of the changed functions.
+
+    Returns the lenses (the call carrying the ``tests`` category with the block
+    ahead of its own uncached block, every other lens untouched) and the block
+    for reflection's evidence. ``(lenses, "")`` when the switch is off, no corpus
+    is wired (a forge with no base checkout), no lens judges tests, or nothing
+    references a changed function: the prompt is then byte-identical. Run before
+    batching, so the batch budget reserves room for the block.
+    """
+    if not (cfg.related_tests and corpus is not None and file_patches):
+        return lenses, ""
+    if not any(_carries_tests(lens) for lens in lenses):
+        return lenses, ""
+    with profiler.stage("related_tests"):
+        symbols = changed_symbols("\n".join(patch for _, patch in file_patches), ctx.file_contents)
+        block = discover_related_tests(
+            symbols,
+            corpus,
+            changed_files=ctx.changed_files,
+            budget_tokens=max(0, cfg.batching.max_input_tokens // _RELATED_TESTS_BUDGET_DIVISOR),
+        )
+    if block is None:
+        return lenses, ""
+    carried = [
+        replace(lens, user_block=lens_block(block, lens.user_block))
+        if _carries_tests(lens)
+        else lens
+        for lens in lenses
+    ]
+    return carried, block
 
 
 def batch_patches(

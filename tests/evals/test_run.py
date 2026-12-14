@@ -788,3 +788,23 @@ def test_static_analysis_follows_the_production_default(
     seen = _capture_static_analysis(monkeypatch, argv)
 
     assert seen and all(v is expected for v in seen)
+
+
+def test_related_tests_threads_the_flag_and_the_corpus(monkeypatch: pytest.MonkeyPatch) -> None:
+    """--related-tests reaches the ReviewConfig, and the fixture's repo/ corpus
+    reaches the engine as the tree to search."""
+    seen: list[tuple[bool, bool]] = []
+    real_review = run_mod.LLMReviewEngine.review
+
+    def spy_review(self, ctx, cfg):  # type: ignore[no-untyped-def]
+        seen.append((cfg.related_tests, self._related_tests is not None))
+        return real_review(self, ctx, cfg)
+
+    monkeypatch.setattr(run_mod, "build_provider", lambda *a, **k: _ShellInjectionProvider())
+    monkeypatch.setattr(run_mod.LLMReviewEngine, "review", spy_review)
+    argv = ["--provider", "ollama", "--model", "x", "--min-recall", "0.0"]
+
+    run_mod.main([*argv, "--fixture", "related-tests", "--related-tests"])
+    run_mod.main([*argv, "--fixture", "related-tests"])
+
+    assert seen == [(True, True), (False, False)]

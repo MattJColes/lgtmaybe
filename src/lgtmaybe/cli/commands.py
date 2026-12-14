@@ -516,6 +516,14 @@ local_diff_options = _stack(
     "model call per batch and lens)",
 )
 @click.option(
+    "--related-tests/--no-related-tests",
+    default=None,
+    help="Show the tests lens and the reflection audit the existing test files (in "
+    "your worktree) that reference the functions you changed, so a coverage finding "
+    "is checked against the real tests (off by default; costs tokens on every "
+    "tests-lens call)",
+)
+@click.option(
     "--symbol-resolution/--no-symbol-resolution",
     default=None,
     help="During reflection, use ast-grep to resolve a deferred finding's "

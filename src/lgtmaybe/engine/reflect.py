@@ -18,6 +18,7 @@ from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
     PRContext,
     ReflectionResult,
+    ReviewCategory,
     ReviewConfig,
     ReviewFinding,
     ReviewPreset,
@@ -177,6 +178,7 @@ def reflect_findings(
     hop: int = 0,
     fetched_paths: list[str] | None = None,
     scan_hints: Sequence[ToolFinding] = (),
+    related_tests: str = "",
     notices: list[str] | None = None,
 ) -> list[ReviewFinding]:
     """Filter *findings* by asking the provider to score confidence.
@@ -206,6 +208,11 @@ def reflect_findings(
     lockfile advisory). The ones on a finding's own path ground that finding,
     because the auditor otherwise has nothing to verify it against.
 
+    ``related_tests`` is the wrapped block of existing tests that reference the
+    changed functions (``engine/related_tests.py``), or "". It grounds a tests
+    finding, so a coverage gap judged against shown tests is not pruned as an
+    absence claim about unseen code.
+
     ``notices``, when supplied, collects one entry per pass whose diff had to
     be trimmed to fit the input budget. Callers read only whether it grew (the
     summary wording lives in the engine); it stays a list, not a flag, so the
@@ -221,6 +228,7 @@ def reflect_findings(
             provider,
             fetched_paths=fetched_paths or [],
             scan_hints=scan_hints,
+            related_tests=related_tests,
             notices=notices,
         )
     except Exception:
@@ -319,6 +327,7 @@ def reflect_findings(
                     hop=hop + 1,
                     fetched_paths=sorted(fetched),
                     scan_hints=scan_hints,
+                    related_tests=related_tests,
                     notices=notices,
                 )
             )
@@ -341,6 +350,7 @@ def _audit(
     provider: ProviderClient,
     fetched_paths: list[str],
     scan_hints: Sequence[ToolFinding] = (),
+    related_tests: str = "",
     notices: list[str] | None = None,
 ) -> tuple[dict[int, _ParsedVerdict], set[str]]:
     """Run one auditor completion over *findings*; ``(verdicts, grounded paths)``.
@@ -374,7 +384,9 @@ def _audit(
     # and the scan-hint block all count against the budget too: the hint block
     # rides the audit's own message, so leaving it out would spend hint tokens
     # on top of a prompt sized to exactly fill the budget.
-    hint_block = _scan_hint_block(findings, scan_hints)
+    hint_block = _scan_hint_block(findings, scan_hints) + _related_tests_block(
+        findings, related_tests
+    )
     scaffold_tokens = sum(count_tokens(part) for part in _PROMPT_SCAFFOLD)
     overhead = (
         count_tokens(_REFLECT_SYSTEM)
@@ -485,6 +497,24 @@ def _scan_hint_block(findings: list[ReviewFinding], scan_hints: Sequence[ToolFin
     if not matching:
         return ""
     return f"{_SCAN_HINTS_LEAD}{wrap_hints(redact(format_hints(matching)))}\n\n"
+
+
+# Rides the audit's own block, and only when a tests finding is being judged, so
+# every other audit adds zero bytes. It restates rule (c) beside the evidence:
+# shown tests let the auditor check what is pinned, never what would pass.
+_RELATED_TESTS_LEAD = (
+    "Existing tests that reference the functions this change modifies follow, read "
+    "from the repository. A tests finding about them is not a claim about "
+    "unseen code: the reviewer saw these files. Keep it when the shown tests do not pin "
+    "the changed behaviour; drop it when they do. Rule (c) still holds.\n"
+)
+
+
+def _related_tests_block(findings: list[ReviewFinding], related_tests: str) -> str:
+    """The related-tests evidence when a finding is a tests finding, else ""."""
+    if not related_tests or not any(f.category == ReviewCategory.tests for f in findings):
+        return ""
+    return f"{_RELATED_TESTS_LEAD}{related_tests}\n\n"
 
 
 def _grounding_block(

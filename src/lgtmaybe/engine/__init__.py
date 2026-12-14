@@ -10,6 +10,7 @@ from .engine import (
     interrupt_requested,
     request_interrupt,
 )
+from .related_tests import ReferenceCorpus, build_reference_corpus
 from .retrieve import FileFetcher
 
 __all__ = [
@@ -21,6 +22,8 @@ __all__ = [
     "interrupt_requested",
     "request_interrupt",
     "FileFetcher",
+    "ReferenceCorpus",
     "SymbolResolver",
+    "build_reference_corpus",
     "build_symbol_resolver",
 ]
