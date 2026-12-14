@@ -31,6 +31,7 @@ from .boundaries import named_definitions
 from .compress import count_tokens, take_lines
 from .conflicts import PRECEDENCE
 from .grounding import (
+    ELIDED_MARK,
     MAX_SPAN_LINES,
     DefinitionFinder,
     Excerpt,
@@ -807,16 +808,19 @@ def _file_block(
     cost = count_tokens(head)
     if cost <= remaining:
         return head, cost, "excerpt"
-    for radius in shrinking_radii(MAX_SPAN_LINES // 2):
-        narrow = label + render_excerpts(lines, window_ranges(targets, radius, total=len(lines)))
-        cost = count_tokens(narrow)
-        if cost <= remaining:
-            return narrow, cost, "excerpt"
+    # Shrink towards the finding lines plus any definitions a deferral asked
+    # for, so the recheck still shows them; when even their narrowest view does
+    # not fit, the finding lines alone, which always come first.
+    for keep in ([*targets, *named], targets) if named else (targets,):
+        for radius in shrinking_radii(MAX_SPAN_LINES // 2):
+            narrow = label + render_excerpts(lines, window_ranges(keep, radius, total=len(lines)))
+            cost = count_tokens(narrow)
+            if cost <= remaining:
+                return narrow, cost, "excerpt"
     return None
 
 
-# What every elision marker carries (``grounding._elided``).
-_ELIDED = " not shown]"
+_ELIDED = ELIDED_MARK
 
 
 def _render_excerpt(path: str, shown: Excerpt) -> str:
