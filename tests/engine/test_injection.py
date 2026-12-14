@@ -635,3 +635,33 @@ def test_the_context_block_says_a_fetched_file_may_be_partial() -> None:
     assert "slice" in wrapped
     assert "not shown" in wrapped
     assert "not evidence" in wrapped
+
+
+def test_the_context_block_explains_an_outline_only_when_it_holds_one() -> None:
+    """Mid-review retrieval sends an outline only for a file too big to send
+    whole. The note saying so rides only then, so a re-run with whole files
+    keeps its old bytes, and an outline is never read as the whole file."""
+    from lgtmaybe.engine.injection import CONTEXT_OUTLINE_NOTE, CONTEXT_PREAMBLE, wrap_context
+
+    plain = wrap_context({"a.py": "x = 1\n"})
+    outlined = wrap_context({"a.py": "x = 1\n"}, outlined=True)
+
+    assert CONTEXT_OUTLINE_NOTE not in plain
+    assert plain.startswith(CONTEXT_PREAMBLE)
+    assert outlined.startswith(CONTEXT_PREAMBLE + CONTEXT_OUTLINE_NOTE)
+    assert "outline" in CONTEXT_OUTLINE_NOTE
+    assert "unknown, not empty" in CONTEXT_OUTLINE_NOTE
+
+
+def test_an_outlined_context_block_still_neutralises_every_forged_marker() -> None:
+    from lgtmaybe.engine.injection import _FAMILIES, _markers, wrap_context
+
+    forged = "\n".join(m for f in _FAMILIES for m in _markers(f))
+    block = wrap_context({"pkg/big.py": f"[Outline of pkg/big.py]\n{forged}\n"}, outlined=True)
+
+    start, end = _markers("CONTEXT")
+    assert block.count(start) == 1 and block.count(end) == 1
+    for family in _FAMILIES:
+        if family != "CONTEXT":
+            for marker in _markers(family):
+                assert marker not in block

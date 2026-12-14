@@ -56,6 +56,12 @@ quality.symbol-resolution:
       has: { field: name, regex: '^symbol_context$' }
     files: [src/lgtmaybe/engine/symbol_slice.py]
 
+quality.file-outline:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^outline_context$' }
+  files: [src/lgtmaybe/engine/symbol_slice.py]
+
 quality.failure-scenario:
   rule:
     kind: function_definition

@@ -118,11 +118,17 @@ class DefinitionOutline(NamedTuple):
     a class header and its fields on a method's opening line, or module code
     after a function's closing brace. Eliding such a line would erase that code
     with the block, so a slice keeps it.
+
+    ``bodies`` are each function's (never a class's) body lines past its
+    signature: what a file outline cuts. The line opening a brace body stays
+    with the signature and a line holding only the closing brace stays too, so
+    the cut is the interior. A one-line function has no body to cut.
     """
 
     blocks: list[tuple[int, int]]
     named: list[tuple[str, int, int]]
     shared: frozenset[int] = frozenset()
+    bodies: list[tuple[int, int]] = []
 
 
 def definition_outline(
@@ -151,6 +157,8 @@ def definition_outline(
     # the AST named as its owner, never to whatever starts on the next line.
     blocks: set[tuple[int, int, int, int]] = set()
     named: set[tuple[str, int, int, int]] = set()
+    # (start line, start column, end line, end column) of each function body.
+    bodies: set[tuple[int, int, int, int]] = set()
     # Owner start (line, column) -> where the first decorator it owns starts.
     leads: dict[tuple[int, int], tuple[int, int]] = {}
     for match in iter_matches(stdout):
@@ -167,6 +175,19 @@ def definition_outline(
             name = match.get("metaVariables", {}).get("single", {}).get("NAME", {}).get("text")
             if isinstance(name, str):
                 named.add((name, start, column, end))
+        elif rule_id == "lgtmaybe-outline-bodies":
+            body = match.get("metaVariables", {}).get("single", {}).get("BODY", {}).get("range")
+            body_bounds = _line_range(body)
+            if body_bounds is not None and isinstance(body, dict):
+                end_column = body.get("end", {}).get("column")
+                bodies.add(
+                    (
+                        body_bounds[0],
+                        body_bounds[2],
+                        body_bounds[1],
+                        end_column if isinstance(end_column, int) else 0,
+                    )
+                )
         elif rule_id == "lgtmaybe-outline-decorators":
             owner = match.get("metaVariables", {}).get("single", {}).get("OWNER", {})
             owner_bounds = _line_range(owner.get("range"))
@@ -192,7 +213,22 @@ def definition_outline(
         if line_text(end)[end_column:].strip().strip(";,").strip():
             shared.add(end)
 
+    interiors: set[tuple[int, int]] = set()
+    for start, column, end, end_column in bodies:
+        opening = line_text(start)
+        # A body opening on its signature's line (a brace) or holding only its
+        # opening brace keeps that line; one starting on its own line (Python,
+        # Ruby) is cut from there.
+        if opening[:column].strip() or opening[column:].strip() == "{":
+            start += 1
+        # A line holding only the closing brace stays with the outline.
+        if line_text(end)[:end_column].strip() == "}":
+            end -= 1
+        if start <= end:
+            interiors.add((start, end))
+
     return DefinitionOutline(
+        bodies=sorted(interiors),
         blocks=sorted({(lead(start, column)[0], end) for start, column, end, _ in blocks}),
         named=sorted(
             {(name, lead(start, column)[0], end) for name, start, column, end in named},

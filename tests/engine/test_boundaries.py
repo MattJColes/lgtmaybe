@@ -239,3 +239,79 @@ def test_outline_attaches_a_decorator_only_to_the_definition_that_owns_it() -> N
     assert outline is not None
     assert ("method", 3, 3) in outline.named  # the field's decorator stays with the field
     assert ("other", 4, 7) in outline.named  # its own stack, comment included
+
+
+# ---------------------------------------------------------------------------
+# definition_outline bodies: what a file outline may cut
+# ---------------------------------------------------------------------------
+
+
+def test_outline_bodies_are_function_interiors_not_signatures_or_classes() -> None:
+    """A file outline keeps every signature and cuts function bodies, so the
+    outline reports each function's body lines: past the signature, and never a
+    class body, whose own lines (fields, method signatures) are the outline."""
+    from lgtmaybe.engine.boundaries import definition_outline
+
+    src = (
+        "import os\n"  # 1
+        "\n"  # 2
+        "def f(x,\n"  # 3
+        "      y):\n"  # 4
+        '    """Doc."""\n'  # 5
+        "    z = x + y\n"  # 6
+        "    return z\n"  # 7
+        "\n"  # 8
+        "def g(x): return x\n"  # 9
+        "\n"  # 10
+        "class Box:\n"  # 11
+        "    size = 1\n"  # 12
+        "\n"  # 13
+        "    def area(self):\n"  # 14
+        "        return self.size\n"  # 15
+    )
+
+    outline = definition_outline(src, "src/sample.py")
+
+    assert outline is not None
+    # Python bodies start on their own line and run to the definition's end.
+    # A one-line function has no body to cut, and the class is never cut.
+    assert outline.bodies == [(5, 7), (15, 15)]
+
+
+def test_outline_bodies_keep_the_braces_of_a_braced_language() -> None:
+    from lgtmaybe.engine.boundaries import definition_outline
+
+    ts = (
+        'import { x } from "y";\n'  # 1
+        "export function f(a: number): number {\n"  # 2
+        "  const b = 1;\n"  # 3
+        "  return a + b;\n"  # 4
+        "}\n"  # 5
+        "export class Box {\n"  # 6
+        "  size = 1;\n"  # 7
+        "  m(): number {\n"  # 8
+        "    return 1;\n"  # 9
+        "  }\n"  # 10
+        "}\n"  # 11
+    )
+    go = (
+        "package main\n"  # 1
+        "\n"  # 2
+        "// F does things.\n"  # 3
+        "func F(a int) int {\n"  # 4
+        "\tb := 1\n"  # 5
+        "\treturn a + b\n"  # 6
+        "}\n"  # 7
+    )
+    ruby = "class C\n  def m(a)\n    b = 1\n    b\n  end\nend\n"
+
+    ts_outline = definition_outline(ts, "src/box.ts")
+    go_outline = definition_outline(go, "main.go")
+    ruby_outline = definition_outline(ruby, "c.rb")
+
+    assert ts_outline is not None and go_outline is not None and ruby_outline is not None
+    # The opening brace stays on the signature line and the closing brace
+    # keeps its own line, so only the interior is reported.
+    assert ts_outline.bodies == [(3, 4), (9, 9)]
+    assert go_outline.bodies == [(5, 6)]
+    assert ruby_outline.bodies == [(3, 4)]

@@ -405,8 +405,20 @@ the PR) and any custom lenses join the same fan-out.
     The prompts say a region marked not shown is not evidence that anything is
     missing. lgtmaybe sends the whole file instead when the
     language is unsupported, ast-grep fails, a name has no definition there,
-    or the slice would cost 70% of the file or more. A path need is always
-    the whole file. Mid-review retrieval fetches symbols the same way.
+    or the slice would cost 70% of the file or more. Mid-review retrieval
+    fetches symbols the same way.
+
+    A path need on the auditor's first fetch hop gets an **outline** of the
+    file instead of all of it. The outline keeps the imports, module-level
+    lines, class lines, and each function's signature and docstring. Each
+    function body is cut to a marker naming its lines. The auditor can then ask
+    for `path::name` to read one body, as a slice. Asking for the path again
+    sends the whole file. A small file (2,000 tokens or less) is sent whole,
+    and so is one whose outline would cost 70% of it or more. The last fetch
+    hop never outlines, since there is no round left to drill down in.
+    Mid-review retrieval sends whole files. Only a file too big for its budget,
+    which used to get nothing, is sent as an outline. It keeps the bodies of
+    the definitions the diff names when they fit.
 
     This stays inside the fork-safety model: ast-grep only *parses* the corpus
     (never executes it), and the base clone is never the PR head.

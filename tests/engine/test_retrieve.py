@@ -788,3 +788,278 @@ def test_at_the_cap_an_earlier_hops_slice_needs_a_slot_like_any_new_file() -> No
 
     assert out == {"other.py": "text\n"}
     assert coverage == {"f.py": ["a"]}
+
+
+class TestPathSymbolNeeds:
+    """``path::name`` asks for one definition in a named file: the drill-down
+    an outline offers. It goes through the slicer, needs no symbol resolver,
+    and is recorded in the coverage map like any other slice."""
+
+    @staticmethod
+    def _slicer(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+        return "slice:" + "+".join(names)
+
+    def test_a_path_symbol_need_slices_that_file_for_that_name(self) -> None:
+        calls: list[str] = []
+
+        def fetch(path: str) -> str | None:
+            calls.append(path)
+            return "text\n" if path == "pkg/f.py" else None
+
+        coverage: dict[str, list[str]] = {}
+        out = resolve_needs(
+            ["pkg/f.py::Box.size"],
+            fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            slicer=self._slicer,
+            sliced=coverage,
+        )
+
+        assert calls == ["pkg/f.py"]
+        assert out == {"pkg/f.py": "slice:Box.size"}
+        assert coverage == {"pkg/f.py": ["Box.size"]}
+
+    def test_a_path_symbol_need_on_a_file_shown_whole_fetches_nothing(self) -> None:
+        calls: list[str] = []
+
+        def fetch(path: str) -> str | None:
+            calls.append(path)
+            return "text\n"
+
+        out = resolve_needs(
+            ["pkg/f.py::target"],
+            fetch,
+            already={"pkg/f.py"},
+            budget_tokens=10_000,
+            max_files=5,
+            slicer=self._slicer,
+        )
+
+        assert out == {}
+        assert calls == []
+
+    def test_a_rust_path_is_not_mistaken_for_a_file(self) -> None:
+        """``std::io::Read`` is a symbol path, not ``file::name``: it keeps
+        going to the symbol resolver."""
+        asked: list[str] = []
+
+        def resolve(symbol: str) -> list[str]:
+            asked.append(symbol)
+            return []
+
+        resolve_needs(
+            ["std::io::Read"],
+            lambda path: None,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=resolve,
+        )
+
+        assert asked == ["std::io::Read"]
+
+
+class TestOutlines:
+    """With an ``outliner`` (reflection's first fetch hop), a path need sends
+    the file's outline, and the coverage map records that only an outline was
+    shown, so a later ``path::name`` still slices it and a later bare path
+    upgrades it to the whole file."""
+
+    @staticmethod
+    def _outliner(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+        return "outline" + "".join(f"+{name}" for name in names)
+
+    @staticmethod
+    def _slicer(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+        return "slice:" + "+".join(names)
+
+    @staticmethod
+    def _fetch(path: str) -> str | None:
+        return "whole text\n" if path == "f.py" else None
+
+    def test_a_path_need_sends_the_outline_and_records_it(self) -> None:
+        from lgtmaybe.engine.retrieve import OUTLINED
+
+        coverage: dict[str, list[str]] = {}
+        out = resolve_needs(
+            ["f.py"],
+            self._fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            outliner=self._outliner,
+            sliced=coverage,
+        )
+
+        assert out == {"f.py": "outline"}
+        assert coverage == {"f.py": [OUTLINED]}
+
+    def test_an_outline_that_does_not_pay_is_the_whole_file(self) -> None:
+        coverage: dict[str, list[str]] = {}
+        out = resolve_needs(
+            ["f.py"],
+            self._fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            outliner=lambda text, path, names: text,
+            sliced=coverage,
+        )
+
+        assert out == {"f.py": "whole text\n"}
+        assert coverage == {}  # shown whole: nothing partial to record
+
+    def test_the_outliner_only_ever_sees_redacted_text(self) -> None:
+        secret = "AKIA" + "A" * 16
+        seen: list[str] = []
+
+        def outliner(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+            seen.append(text)
+            return "outline"
+
+        resolve_needs(
+            ["f.py"],
+            lambda path: f"key = '{secret}'\n",
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            outliner=outliner,
+        )
+
+        assert seen and all(secret not in text for text in seen)
+
+    def test_a_later_path_symbol_need_slices_an_outlined_file(self) -> None:
+        """The next hop has no outliner (no round after it to drill down in),
+        so the body comes through the symbol slicer."""
+        from lgtmaybe.engine.retrieve import OUTLINED
+
+        coverage = {"f.py": [OUTLINED]}
+        out = resolve_needs(
+            ["f.py::target"],
+            self._fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            slicer=self._slicer,
+            sliced=coverage,
+        )
+
+        assert out == {"f.py": "slice:target"}
+        assert coverage == {"f.py": [OUTLINED, "target"]}
+
+    def test_a_later_path_need_upgrades_an_outline_to_the_whole_file(self) -> None:
+        """Asking for a file already shown as an outline insists on all of it."""
+        from lgtmaybe.engine.retrieve import OUTLINED
+
+        for outliner in (self._outliner, None):
+            coverage = {"f.py": [OUTLINED]}
+            out = resolve_needs(
+                ["f.py"],
+                self._fetch,
+                already=set(),
+                budget_tokens=10_000,
+                max_files=5,
+                outliner=outliner,
+                sliced=coverage,
+            )
+
+            assert out == {"f.py": "whole text\n"}
+            assert coverage == {}
+
+    def test_a_path_and_a_body_in_one_hop_give_one_outline_with_that_body(self) -> None:
+        from lgtmaybe.engine.retrieve import OUTLINED
+
+        for needs in (["f.py", "f.py::target"], ["f.py::target", "f.py"]):
+            coverage: dict[str, list[str]] = {}
+            out = resolve_needs(
+                needs,
+                self._fetch,
+                already=set(),
+                budget_tokens=10_000,
+                max_files=5,
+                outliner=self._outliner,
+                slicer=self._slicer,
+                sliced=coverage,
+            )
+
+            assert out == {"f.py": "outline+target"}, needs
+            assert sorted(coverage["f.py"]) == sorted([OUTLINED, "target"])
+
+    def test_a_repeated_path_need_in_one_hop_is_not_an_insistence(self) -> None:
+        out = resolve_needs(
+            ["f.py", "f.py"],
+            self._fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            outliner=self._outliner,
+        )
+
+        assert out == {"f.py": "outline"}
+
+    def test_a_path_need_on_a_sliced_file_outlines_it_with_its_bodies(self) -> None:
+        from lgtmaybe.engine.retrieve import OUTLINED
+
+        coverage = {"f.py": ["a"]}
+        out = resolve_needs(
+            ["f.py"],
+            self._fetch,
+            already={"f.py"},
+            budget_tokens=10_000,
+            max_files=5,
+            outliner=self._outliner,
+            sliced=coverage,
+        )
+
+        assert out == {"f.py": "outline+a"}
+        assert coverage == {"f.py": [OUTLINED, "a"]}
+
+
+class TestOversizeViews:
+    """``oversize`` (mid-review retrieval): what a file too big for the budget
+    can still send. A file that fits is sent whole exactly as before."""
+
+    def test_a_file_that_fits_is_sent_whole_and_the_views_are_never_built(self) -> None:
+        def views(text: str, path: str) -> list[str]:
+            raise AssertionError("never asked for a file that fits")
+
+        out = resolve_needs(
+            ["f.py"],
+            lambda path: "whole text\n",
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            oversize=views,
+        )
+
+        assert out == {"f.py": "whole text\n"}
+
+    def test_an_oversized_file_sends_the_first_view_that_fits(self) -> None:
+        big = "word " * 400
+        rich = "rich " * 150
+        bare = "bare " * 20
+
+        out = resolve_needs(
+            ["f.py"],
+            lambda path: big,
+            already=set(),
+            budget_tokens=100,
+            max_files=5,
+            oversize=lambda text, path: [rich, bare],
+        )
+
+        assert out == {"f.py": bare}
+
+    def test_nothing_fits_sends_nothing(self) -> None:
+        out = resolve_needs(
+            ["f.py"],
+            lambda path: "word " * 400,
+            already=set(),
+            budget_tokens=100,
+            max_files=5,
+            oversize=lambda text, path: ["rich " * 150],
+        )
+
+        assert out == {}

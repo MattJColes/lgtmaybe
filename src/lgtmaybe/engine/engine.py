@@ -13,6 +13,7 @@ notices in ``notices.py``.
 
 from __future__ import annotations
 
+import re
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
@@ -67,7 +68,7 @@ from .recovery import _Ladder, _rescue
 from .redact import redact
 from .reflect import reflect_findings
 from .related_tests import ReferenceCorpus
-from .retrieve import MAX_FETCH_FILES, FileFetcher, resolve_needs
+from .retrieve import MAX_FETCH_FILES, OUTLINED, FileFetcher, resolve_needs
 from .risk import assess_risk
 from .rules import apply_finding_rules
 from .run import (
@@ -106,6 +107,7 @@ from .stages import (
 )
 from .static_analysis import MAX_SCAN_FINDINGS, UNANCHORABLE_SCAN_CATEGORIES, ToolFinding
 from .suppress import apply_suppressions
+from .symbol_slice import outline_views
 from .withdraw import apply_withdrawals
 
 # The public surface, including the names that moved out of this module when
@@ -242,6 +244,25 @@ class _PreparedReview:
     # The wrapped related-tests block the tests lens carried, reflection's
     # evidence for a tests finding; "" when the feature found nothing or is off.
     related_tests: str = ""
+
+
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _diff_identifiers(batch: Sequence[tuple[str, str]]) -> frozenset[str]:
+    """Every identifier on the added or removed lines of *batch*'s patches.
+
+    The definitions a diff calls or changes: an outline of a file too big to
+    send whole keeps their bodies (``symbol_slice.outline_views``). A plain
+    scan, no parse: a name that is only a keyword or a string just matches no
+    definition.
+    """
+    names: set[str] = set()
+    for _path, patch in batch:
+        for line in patch.split("\n"):
+            if line[:1] in ("+", "-") and not line.startswith(("+++", "---")):
+                names.update(_IDENTIFIER.findall(line[1:]))
+    return frozenset(names)
 
 
 def _lens_messages(
@@ -1030,6 +1051,12 @@ class LLMReviewEngine:
         # Never offered without both; the guard is here so the types line up.
         if self._fetch_file is None or run.retrieval_budget is None:  # pragma: no cover
             return findings, None
+        # There is no second hop to drill down in, so a file that fits is sent
+        # whole, exactly as before. Only one too big to send at all, which got
+        # nothing, falls back to its outline, with the bodies of the
+        # definitions the batch's diff names when those fit too.
+        called = _diff_identifiers(batch)
+        coverage: dict[str, list[str]] = {}
         fetched = resolve_needs(
             needs,
             self._fetch_file,
@@ -1037,6 +1064,8 @@ class LLMReviewEngine:
             budget_tokens=run.retrieval_budget,
             max_files=MAX_FETCH_FILES,
             resolve_symbol=self._resolve_symbol,
+            sliced=coverage,
+            oversize=lambda text, path: outline_views(text, path, called),
         )
         if not fetched:
             # Nothing readable came back (bad paths, a symbol with no definition,
@@ -1060,7 +1089,10 @@ class LLMReviewEngine:
             lens,
             spec_block=spec_block,
             hidden_block=hidden_block,
-            context=f"{wrap_context(fetched)}\n\n{wrap_earlier(redact(earlier_findings_list(findings)))}",
+            context=(
+                f"{wrap_context(fetched, outlined=any(OUTLINED in n for n in coverage.values()))}"
+                f"\n\n{wrap_earlier(redact(earlier_findings_list(findings)))}"
+            ),
             closing=RERUN_INSTRUCTION,
         )
         withdrawals: list[Withdrawal] = []

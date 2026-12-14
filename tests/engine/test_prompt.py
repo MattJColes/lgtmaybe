@@ -1012,6 +1012,29 @@ def test_the_retrieval_rerun_reads_a_partial_file_as_partial() -> None:
     assert "not evidence" in text
 
 
+def test_the_retrieval_rerun_reads_an_outline_as_partial() -> None:
+    """A file too big to send whole reaches the re-run as an outline. The note
+    saying so must call the cut bodies unknown, and the lens is never offered
+    a drill-down it has no round left to use."""
+    from lgtmaybe.engine.injection import CONTEXT_OUTLINE_NOTE
+
+    text = CONTEXT_OUTLINE_NOTE.lower()
+    assert "outline" in text
+    assert "unknown, not empty" in text
+    assert "::" not in text
+
+
+def test_the_auditor_learns_how_to_read_a_body_an_outline_cut() -> None:
+    """Reflection's path request may come back as an outline. The auditor must
+    read it as partial and know that ``path::name`` reads one body, and that
+    naming the path again sends the whole file."""
+    from lgtmaybe.engine.reflect import _REFLECT_SYSTEM
+
+    assert "may be an outline" in _REFLECT_SYSTEM
+    assert "`path::name`" in _REFLECT_SYSTEM
+    assert "naming the path again sends the whole file" in _REFLECT_SYSTEM
+
+
 def test_all_lenses_receive_the_shared_retrieval_gate() -> None:
     assert '"needs"' in _built_in_prompt(ReviewCategory.security, retrieval=True)
     assert '"needs"' in _custom_lens_prompt(CustomLens(id="x", instructions="y"), retrieval=True)

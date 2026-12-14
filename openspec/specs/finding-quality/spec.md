@@ -246,6 +246,31 @@ languages or any ast-grep failure fall back to the plain verdict.
 - **THEN** the file is re-sliced for both, since only what was shown whole
   counts as seen, and the finding waiting on it is re-judged, not dropped
 
+### Requirement: A whole-file fetch in reflection is an outline
+
+A path need on reflection's first fetch hop SHALL send the redacted file's
+outline: every line but function bodies, each cut body a marker naming its
+lines, and a lead saying `path::name` reads one body. A file at most
+`OUTLINE_MIN_TOKENS` (2,000), one whose outline costs 70% of it or more, an
+unsupported language, any ast-grep failure, and a deferred finding's own file
+are sent whole. The last fetch hop never outlines, since no round follows.
+<!-- anchor: quality.file-outline -->
+
+#### Scenario: the auditor drills into an outline
+- **WHEN** hop 1 sent an outline of `pkg/tenant.py` and hop 2 names
+  `pkg/tenant.py::load_tenant`
+- **THEN** the file is sliced for `load_tenant`, since an outline is not the
+  whole file
+
+#### Scenario: the auditor insists on the file
+- **WHEN** a later hop names `pkg/tenant.py` again after its outline
+- **THEN** the whole redacted file is sent
+
+#### Scenario: a definition the grounding already shows
+- **WHEN** a deferral names a definition in a deferred finding's own file
+- **THEN** the recheck's excerpt of that file shows it once, and no slice of
+  that file is fetched beside it
+
 ### Requirement: Defect findings earn eligibility with causal evidence
 
 The engine SHALL require a non-blank `failure_scenario` for security,
