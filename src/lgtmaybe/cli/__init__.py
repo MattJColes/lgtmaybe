@@ -58,7 +58,9 @@ from lgtmaybe.engine import (
     INCOMPLETE_MARKER,
     FileFetcher,
     LLMReviewEngine,
+    ReferenceCorpus,
     SymbolResolver,
+    build_reference_corpus,
     build_symbol_resolver,
     concurrency_cap,
     request_interrupt,
@@ -294,6 +296,7 @@ def build_provider_engine(
     *,
     fetch_file: FileFetcher | None = None,
     resolve_symbol: SymbolResolver | None = None,
+    related_tests: ReferenceCorpus | None = None,
 ) -> tuple[LLMReviewEngine, ProviderClient]:
     """Resolve credentials and build the provider + engine from config + runtime.
 
@@ -401,7 +404,12 @@ def build_provider_engine(
         temperature=cfg.request.temperature,
         **extra,
     )
-    engine = LLMReviewEngine(provider, fetch_file=fetch_file, resolve_symbol=resolve_symbol)
+    engine = LLMReviewEngine(
+        provider,
+        fetch_file=fetch_file,
+        resolve_symbol=resolve_symbol,
+        related_tests=related_tests,
+    )
     return engine, provider
 
 
@@ -453,8 +461,21 @@ def build_review_context(
         else None
     )
     fetch_file = github.get_file_contents if isinstance(github, SupportsFileContents) else None
+    # Related-test discovery searches the same lazily cloned BASE tree for the
+    # tests that reference a changed function. A forge with no base checkout
+    # (GitLab, Gitea, Azure DevOps) wires nothing, so the review skips it with
+    # zero prompt bytes.
+    related_tests = (
+        build_reference_corpus(github.base_checkout_root)
+        if cfg.related_tests and isinstance(github, SupportsBaseCheckout)
+        else None
+    )
     engine, provider = build_provider_engine(
-        cfg, runtime, fetch_file=fetch_file, resolve_symbol=resolve_symbol
+        cfg,
+        runtime,
+        fetch_file=fetch_file,
+        resolve_symbol=resolve_symbol,
+        related_tests=related_tests,
     )
     return github, engine, provider
 
@@ -485,8 +506,14 @@ def run_local_review(
     # And let ast-grep resolve a deferred symbol to its defining file by searching
     # that same worktree — the corpus is already on disk, so no clone is needed.
     resolve_symbol = build_symbol_resolver(local_repo_root) if cfg.symbol_resolution else None
+    # Related tests come from that same worktree: the user's own checkout.
+    related_tests = build_reference_corpus(local_repo_root) if cfg.related_tests else None
     engine, _provider = build_provider_engine(
-        cfg, runtime, fetch_file=fetch_file, resolve_symbol=resolve_symbol
+        cfg,
+        runtime,
+        fetch_file=fetch_file,
+        resolve_symbol=resolve_symbol,
+        related_tests=related_tests,
     )
     try:
         ctx = local_pr_context(base=base, working=working, uncommitted=uncommitted)

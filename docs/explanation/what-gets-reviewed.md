@@ -208,6 +208,32 @@ A documentation gap on a new public function:
 
     ![The lgtmaybe CLI printing an [INFO] missing-docstring finding for demo/client.py](../assets/cli-documentation.png){ width="660" }
 
+### Existing Tests of the Changed Code
+
+A test that covers a changed function usually sits in a file the diff never
+touched. So [reflection](../reference/glossary.md#reflection) drops a "missing
+test" finding unless that test file is in front of it.
+
+With `related_tests` on (off by default), lgtmaybe finds those tests itself:
+[related-test discovery](../reference/glossary.md#related-test-discovery). It
+shows the tests lens and reflection a few existing test files that use the
+changed functions. A refactor leaves them correct, so no finding. A behaviour
+change they do not assert is a gap the reviewer can now name, against a test it
+has seen. It still never predicts that a test will pass or fail. See
+[related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
+
+### Files That Must Change Together
+
+Some files should move together. A change to the billing code should come
+with a change to its tests or its docs. You can declare that pairing in
+`co_change` rules. When a change matches a rule's `when` glob and no changed
+file matches its `expect` globs, the review says so in its body.
+
+No model call is made, so the check costs nothing and never guesses. It looks
+at the whole pull request, even when the review itself is incremental. A pull
+request that only deletes the matched files breaks no rule. See
+[co_change](../how-to/configure-lgtmaybe-yml.md#co_change).
+
 ## Performance
 
 The reviewer watches for performance regressions the change introduces, graded

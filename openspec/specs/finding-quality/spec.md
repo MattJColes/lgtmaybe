@@ -30,6 +30,10 @@ about unshown code like any other. An unparseable audit keeps everything.
 - **WHEN** a finding says the change adds no test and no test file is in front of the auditor
 - **THEN** the carve-out does not protect it — it is judged as a cross-file absence claim
 
+#### Scenario: related tests are in front of the auditor
+- **WHEN** `related_tests` found tests of the changed functions and a tests finding is audited
+- **THEN** the audit gets that block as evidence; with no tests finding it adds zero bytes
+
 #### Scenario: a finding flags a weak test the diff itself adds
 - **WHEN** a finding says an added test covers only the success case, only checks that the code ran, or calls a private helper instead of the public entry point
 - **THEN** the test is in front of the auditor, so it is judged on what it shows, never as an absence claim or a predicted test failure

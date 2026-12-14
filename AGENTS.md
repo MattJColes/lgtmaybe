@@ -203,7 +203,7 @@ and what we look for in the PR.
   everywhere they flow; on a fork PR they are attacker-chosen.
 - **Injection defence** (`engine/injection.py`): each untrusted block gets its
   own marker family (`_FAMILIES`: DIFF, INTENT, HINTS, CONTEXT, SPEC,
-  VALIDATION, HIDDEN, SIGNALS, STACK) via its `wrap_*` helper, and forged
+  VALIDATION, HIDDEN, SIGNALS, STACK, TESTS) via its `wrap_*` helper, and forged
   markers of every family are neutralised in every block. Other untrusted text
   goes through `injection.neutralise`. A new untrusted block gets its own family
   and a test.
@@ -348,6 +348,14 @@ docstrings.
   it can only add findings; off is a zero-byte prompt change. Off by default
   because the worst case is one extra call per (batch, lens) and the recall win
   is unmeasured.
+- **Tests lens weak patterns** (`prompt._WEAK_TESTS`, shared by the tests lens
+  and the fast artefacts group): happy path only, smoke only, bypass, each
+  about a test **the diff adds**, so the auditor can see it.
+- **Related-test discovery** (`engine/related_tests.py`, `related_tests`,
+  default off): tests that use the changed functions, searched in the base
+  checkout or the local worktree only, **never the PR head**; one TESTS block
+  on the tests call's own uncached block (and reflection's tests evidence),
+  **never the shared prefix**; zero bytes when off or no corpus; best-effort.
 
 **Calls and filtering**
 
@@ -404,6 +412,11 @@ docstrings.
   carries that caveat; any other failure is "risk unavailable" with
   no marker. **Never approval state.** Detail:
   `docs/explanation/risk-of-change.md`.
+- **Co-change rules** (`engine/cochange.py`, `co_change`, YAML-only trusted
+  config, no model call): judged on the **whole PR** before incremental
+  scoping (`PRContext.co_change`); one unanchored `scan:co-change` body finding
+  per broken rule, its hidden ids keyed on the whole rule (`when` plus
+  sorted `expect`), never the matched files, **never reflected**.
 - **Labels** (`features/labels.py`, `pr_labels`, default off): touch only
   lgtmaybe's own label families.
 
@@ -561,7 +574,8 @@ Where a check lives depends on whether it can be deterministic.
   `tests/evals/`; per-lens coverage in `tests/evals/test_fixtures.py`.
   Lens-specific fixtures: `counter-advice` (ponytail), `clean-change`
   (staying silent), `spec-delivery`, `cross-file-fp` and `unshown-code-fp` (codebase humility),
-  `cross-file-recall` (`--mid-review-retrieval`). A/B sweeps: `python -m
+  `cross-file-recall` (`--mid-review-retrieval`), `happy-path-tests` (tests
+  lens weak patterns), `related-tests` (`--related-tests`). A/B sweeps: `python -m
   evals.ab --sweep key=a,b`. Real-spend hosted e2e is label-gated in
   `action-e2e.yml`.
 

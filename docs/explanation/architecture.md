@@ -614,6 +614,7 @@ following:
 - reads the last completed head and scopes an
   [incremental review](../reference/glossary.md#incremental-review);
 - assesses the risk of the whole pull request;
+- checks the declared `co_change` rules against the whole pull request;
 - applies learned 👎 feedback;
 - calls the engine;
 - stamps the watermark and the diff fingerprint;

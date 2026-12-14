@@ -205,6 +205,14 @@ A second pass where the model checks its own findings and drops the ones it
 cannot back up. Each finding it keeps gets a [confidence](#confidence) score.
 `--no-reflect` skips it.
 
+## Related-Test Discovery
+
+An opt-in step (`related_tests`) that finds the existing tests of the functions
+a pull request changes. lgtmaybe searches the base branch for test files that
+use those names, and shows a few to the tests [lens](#lens) and to
+[reflection](#reflection). See
+[related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
+
 ## Risk of Change
 
 A rating of the whole pull request as low, medium, high or critical. lgtmaybe

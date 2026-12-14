@@ -916,6 +916,11 @@
       "default": null,
       "title": "Reflect Model"
     },
+    "related_tests": {
+      "default": false,
+      "title": "Related Tests",
+      "type": "boolean"
+    },
     "repair_unparseable": {
       "default": true,
       "title": "Repair Unparseable",

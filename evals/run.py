@@ -20,7 +20,12 @@ from pathlib import Path
 from statistics import fmean
 
 from lgtmaybe.core.models import Provider, ReviewCategory, ReviewConfig, StaticAnalysisConfig
-from lgtmaybe.engine import LLMReviewEngine, ReviewIncompleteError, build_symbol_resolver
+from lgtmaybe.engine import (
+    LLMReviewEngine,
+    ReviewIncompleteError,
+    build_reference_corpus,
+    build_symbol_resolver,
+)
 from lgtmaybe.engine.profiling import profiler
 from lgtmaybe.local import local_file_reader
 from lgtmaybe.providers.credentials import resolve_credentials
@@ -119,6 +124,7 @@ def _review(
     recursive: bool = True,
     symbol_resolution: bool = True,
     mid_review_retrieval: bool = False,
+    related_tests: bool = False,
     temperature: float | None = None,
     top_p: float | None = None,
     top_k: int | None = None,
@@ -148,6 +154,10 @@ def _review(
         # A/B the cross-file recall the one-round lens deferral buys: the same
         # fixtures, the same model, with and without the extra call.
         cfg_overrides["mid_review_retrieval"] = True
+    if related_tests:
+        # A/B the coverage recall related-test discovery buys: the tests lens
+        # and the auditor see the corpus's tests of the changed functions.
+        cfg_overrides["related_tests"] = True
     if preset is not None:
         cfg_overrides["preset"] = preset
     cfg = ReviewConfig(
@@ -181,11 +191,15 @@ def _review(
     # Toggle it off to A/B the forbidden-FP rate with vs without resolution.
     fetch_file = None
     resolve_symbol = None
+    corpus = None
     if manifest.corpus_root is not None:
         fetch_file = local_file_reader(manifest.corpus_root)
+        root = manifest.corpus_root
         if symbol_resolution:
-            root = manifest.corpus_root
             resolve_symbol = build_symbol_resolver(lambda: root)
+        if related_tests:
+            # The corpus stands in for the base checkout the Action clones.
+            corpus = build_reference_corpus(lambda: root)
     engine = LLMReviewEngine(
         build_provider(
             provider,
@@ -198,6 +212,7 @@ def _review(
         ),
         fetch_file=fetch_file,
         resolve_symbol=resolve_symbol,
+        related_tests=corpus,
         # Root the workspace at the fixture's corpus, not the process cwd, so a
         # fixture that commits a spec (or directory-rule context files) is read
         # from ITS tree — and so a run started inside a repo that happens to have
@@ -395,6 +410,15 @@ def main(argv: list[str] | None = None) -> int:
         "to measure what the extra call buys in cross-file recall and costs in tokens",
     )
     ap.add_argument(
+        "--related-tests",
+        dest="related_tests",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="show the tests lens and the auditor the tests in the fixture's repo/ "
+        "corpus that reference the changed functions (default off); run the same "
+        "model with and without to measure the coverage recall it buys",
+    )
+    ap.add_argument(
         "--static-analysis",
         dest="static_analysis",
         action=argparse.BooleanOptionalAction,
@@ -445,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             recursive=args.recursive,
             symbol_resolution=args.symbol_resolution,
             mid_review_retrieval=args.mid_review_retrieval,
+            related_tests=args.related_tests,
             temperature=args.temperature,
             top_p=args.top_p,
             top_k=args.top_k,

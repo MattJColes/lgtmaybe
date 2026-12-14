@@ -27,7 +27,14 @@ from pathlib import Path
 
 from lgtmaybe.core.logging import get_logger
 
-from .astgrep import _default_runner, _find_binary, block_kinds_for_path, iter_matches, rule_yaml
+from .astgrep import (
+    _default_runner,
+    _find_binary,
+    block_kinds_for_path,
+    definition_names_rule,
+    iter_matches,
+    rule_yaml,
+)
 
 _log = get_logger(__name__)
 
@@ -57,16 +64,64 @@ def definition_spans(
     lang_defs = block_kinds_for_path(path)
     if lang_defs is None:
         return []
+    return _parse_spans(_scan_text(text, path, rule_yaml(*lang_defs), runner, find_binary))
+
+
+def named_definitions(
+    text: str,
+    path: str,
+    *,
+    runner: BoundaryRunner | None = None,
+    find_binary: Callable[[], str | None] = _find_binary,
+) -> list[tuple[str, int, int]]:
+    """``(name, start, end)`` of each definition in *text*, 1-based and inclusive.
+
+    The same body-opening kinds as :func:`definition_spans`, each with the name
+    its own ``name`` field holds, so related-test discovery can say WHICH
+    function a changed line sits in. A definition with no direct ``name`` field
+    (a Rust ``impl``) is simply absent. ``[]`` on the same failures as
+    :func:`definition_spans`.
+    """
+    lang_defs = block_kinds_for_path(path)
+    if lang_defs is None:
+        return []
+    stdout = _scan_text(text, path, definition_names_rule(*lang_defs), runner, find_binary)
+    out: set[tuple[str, int, int]] = set()
+    for match in iter_matches(stdout):
+        name = match.get("metaVariables", {}).get("single", {}).get("NAME", {}).get("text")
+        span = match.get("range", {})
+        start = span.get("start", {}).get("line")
+        end = span.get("end", {}).get("line")
+        if (
+            isinstance(name, str)
+            and isinstance(start, int)
+            and isinstance(end, int)
+            and 0 <= start <= end
+        ):
+            out.add((name, start + 1, end + 1))  # ast-grep lines are 0-based
+    return sorted(out, key=lambda item: (item[1], item[2], item[0]))
+
+
+def _scan_text(
+    text: str,
+    path: str,
+    rule: str,
+    runner: BoundaryRunner | None,
+    find_binary: Callable[[], str | None],
+) -> str:
+    """Scan *text* (as a throwaway file with *path*'s suffix) with *rule*; stdout.
+
+    "" when no binary is installed. The text is written, parsed and discarded,
+    never executed.
+    """
     binary = find_binary()
     if binary is None:
-        return []
-    rule = rule_yaml(*lang_defs)
+        return ""
     run = runner if runner is not None else _default_runner
     with tempfile.TemporaryDirectory(prefix="lgtmaybe-bounds-", ignore_cleanup_errors=True) as tmp:
         target = Path(tmp) / f"file{Path(path).suffix.lower()}"
         target.write_text(text, encoding="utf-8")
-        stdout = run(binary, rule, target)
-    return _parse_spans(stdout)
+        return run(binary, rule, target)
 
 
 def _parse_spans(stdout: str) -> list[tuple[int, int]]:

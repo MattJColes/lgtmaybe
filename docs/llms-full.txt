@@ -1020,6 +1020,7 @@ review question for the model, such as security or correctness. The
 | `spec_review` | `true` | Check the diff against a committed spec (OpenSpec, GitHub Spec Kit, Kiro). Runs only when a spec is detected and matches the PR, so a repository without specs pays nothing |
 | `static_analysis` | `true` | Run deterministic tools (ruff, bandit, mypy, gitleaks, zizmor, ast-grep, osv-scanner, semgrep) in a sandbox with no network over the changed files. Every tool feeds the model untrusted hints to confirm or discard; set `static_analysis.tool_mode` in `.lgtmaybe.yml` to make a tool post directly. Set `false` to turn it off. The image bundles every tool and an offline vulnerability database |
 | `mid_review_retrieval` | `false` | Let a lens ask once for read-only files outside the diff, then re-run with them, instead of hedging a cross-file finding. Costs at most one extra call per batch and lens |
+| `related_tests` | `false` | Show the tests lens and [reflection](../reference/glossary.md#reflection) up to three existing test files that use the functions the PR changes, found with ast-grep in a read-only shallow clone of the base branch. A coverage finding is then checked against the real tests |
 | `symbol_resolution` | `true` | During [reflection](../reference/glossary.md#reflection), use ast-grep in a read-only shallow clone of the base branch to find the definition of a symbol a finding depends on, so cross-file findings are re-judged against the real code |
 | `learn_feedback` | `true` | On a re-run, suppress a finding a human reacted 👎 to on its inline comment. Resolving a thread is not a suppress signal (it means fixed) |
 | `resolve_fixed` | `true` | Resolve a finding's conversation once a re-run no longer reports it and the thread is outdated. Set `false` to resolve by hand |
@@ -4199,6 +4200,7 @@ your CI secrets.
   - [reflect](#reflect)
   - [min_confidence](#min_confidence)
   - [mid_review_retrieval](#mid_review_retrieval)
+  - [related_tests](#related_tests)
   - [incremental](#incremental)
   - [static_analysis](#static_analysis)
   - [triage_model](#triage_model)
@@ -4616,6 +4618,46 @@ lens, carrying the fetched text too. The other bounds are fixed:
 Read [Reduce Review Cost](reduce-review-cost.md#what-costs-more-on-purpose)
 first, and set `max_review_tokens` if the worst case matters. CLI:
 `--mid-review-retrieval`; Action input: `mid_review_retrieval`.
+
+### related_tests
+
+Shows the tests [lens](../reference/glossary.md#lens) the existing tests of the
+functions you changed. This is [related-test discovery](../reference/glossary.md#related-test-discovery).
+
+[Reflection](../reference/glossary.md#reflection) drops a "missing test" finding
+unless the test file is in front of it. The test usually lives in a file the
+diff never touched, so a real gap gets dropped as a guess about unseen code.
+
+With this on, lgtmaybe names each function whose body the diff changes. It uses
+ast-grep on the new file text. Then it searches the trusted tree for test files
+that use those names. On GitHub that tree is a read-only clone of the base
+branch. For `lgtmaybe review` it is your own checkout. lgtmaybe parses those
+files and never runs them.
+
+The tests lens gets one line per function, such as "`parse` is referenced by 3
+test files, none changed in this PR". It also gets the
+[redacted](../reference/glossary.md#redaction) text of up to three unchanged
+test files. Reflection gets the same files when it judges a tests finding. The
+model still decides what a test means. A refactor leaves an unchanged test
+correct. A behaviour change leaves it pinning the old behaviour.
+
+```yaml
+related_tests: true   # trade tokens for test-coverage recall
+```
+
+Default: `false`. On GitHub it costs a shallow clone of the base branch, and the
+test text rides every tests-lens call. The bounds are fixed:
+
+- at most eight changed functions and three test files, within an eighth of
+  `max_input_tokens`;
+- a test file the pull request changes is named but not read, because the diff
+  already shows it;
+- the block rides the tests lens's own message, never the shared
+  [prompt cache](../reference/glossary.md#prompt-cache) prefix.
+
+GitLab, Gitea and Azure DevOps have no base clone, so they skip it with no
+change to the prompt. Any search failure does the same. CLI: `--related-tests`;
+Action input: `related_tests`.
 
 ### incremental
 
@@ -6763,6 +6805,10 @@ input tokens  ≈  batches × calls per batch × (diff + context padding + hints
   `auto_diagram: false` drops all three.
 - **Mid-review retrieval.** Off by default. When on, it adds up to one more
   call per (batch, lens). See [What Costs More, on Purpose](#what-costs-more-on-purpose).
+- **[Related-test discovery](../reference/glossary.md#related-test-discovery).**
+  Off by default. When on, it adds no calls. It adds up to three existing
+  test files to each batch's call that judges tests, within an eighth of
+  `max_input_tokens`.
 
 Two settings look expensive but are not. `max_concurrency` only changes how
 many calls run at once, never how many there are. `temperature` costs nothing.
@@ -7605,6 +7651,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `provider` | `anthropic` / `azure` / `bedrock` / `chatgpt` / `ollama` / `openai` / `openai-compatible` / `openrouter` / `vertex` / `zai` | Yes | — |  |
 | `reflect` | boolean | No | `True` | Reflect |
 | `reflect_model` | string / null | No | `null` | Reflect Model |
+| `related_tests` | boolean | No | `False` | Related Tests |
 | `repair_unparseable` | boolean | No | `True` | Repair Unparseable |
 | `request` | RequestConfig | No | `{'timeout': None, 'temperature': 0.0, 'max_tokens': None, 'reasoning_effort': None, 'num_ctx': None}` |  |
 | `resolve_fixed` | boolean | No | `True` | Resolve Fixed |
@@ -8675,6 +8722,11 @@ The canonical machine-readable schemas. These are the source of truth for provid
       ],
       "default": null,
       "title": "Reflect Model"
+    },
+    "related_tests": {
+      "default": false,
+      "title": "Related Tests",
+      "type": "boolean"
     },
     "repair_unparseable": {
       "default": true,
@@ -9765,6 +9817,14 @@ A second pass where the model checks its own findings and drops the ones it
 cannot back up. Each finding it keeps gets a [confidence](#confidence) score.
 `--no-reflect` skips it.
 
+## Related-Test Discovery
+
+An opt-in step (`related_tests`) that finds the existing tests of the functions
+a pull request changes. lgtmaybe searches the base branch for test files that
+use those names, and shows a few to the tests [lens](#lens) and to
+[reflection](#reflection). See
+[related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
+
 ## Risk of Change
 
 A rating of the whole pull request as low, medium, high or critical. lgtmaybe
@@ -10101,6 +10161,32 @@ A documentation gap on a new public function:
 === "On the CLI"
 
     ![The lgtmaybe CLI printing an [INFO] missing-docstring finding for demo/client.py](../assets/cli-documentation.png){ width="660" }
+
+### Existing Tests of the Changed Code
+
+A test that covers a changed function usually sits in a file the diff never
+touched. So [reflection](../reference/glossary.md#reflection) drops a "missing
+test" finding unless that test file is in front of it.
+
+With `related_tests` on (off by default), lgtmaybe finds those tests itself:
+[related-test discovery](../reference/glossary.md#related-test-discovery). It
+shows the tests lens and reflection a few existing test files that use the
+changed functions. A refactor leaves them correct, so no finding. A behaviour
+change they do not assert is a gap the reviewer can now name, against a test it
+has seen. It still never predicts that a test will pass or fail. See
+[related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
+
+### Files That Must Change Together
+
+Some files should move together. A change to the billing code should come
+with a change to its tests or its docs. You can declare that pairing in
+`co_change` rules. When a change matches a rule's `when` glob and no changed
+file matches its `expect` globs, the review says so in its body.
+
+No model call is made, so the check costs nothing and never guesses. It looks
+at the whole pull request, even when the review itself is incremental. A pull
+request that only deletes the matched files breaks no rule. See
+[co_change](../how-to/configure-lgtmaybe-yml.md#co_change).
 
 ## Performance
 
@@ -11430,6 +11516,7 @@ following:
 - reads the last completed head and scopes an
   [incremental review](../reference/glossary.md#incremental-review);
 - assesses the risk of the whole pull request;
+- checks the declared `co_change` rules against the whole pull request;
 - applies learned 👎 feedback;
 - calls the engine;
 - stamps the watermark and the diff fingerprint;
@@ -11884,6 +11971,10 @@ pass follows. These calls can contain:
 - **Additional file context**, when a review or reflection needs to check a
   finding against another file. Retrieval is read-only, bounded, and redacted.
   `mid_review_retrieval` is opt-in.
+- **Related test files**, when `related_tests` is on (it is off by default).
+  Up to three existing test files that use the changed functions, read from
+  the base branch or your checkout, bounded and redacted. See
+  [related-test discovery](../reference/glossary.md#related-test-discovery).
 
 With `triage_model` set, one extra call sends the same redacted per-file diffs
 to the triage model, on the same provider. The triage model is a cheaper model
@@ -12018,7 +12109,7 @@ depth (OWASP LLM01):
    labelled as untrusted data. The stated-intent text gets its own
    `INTENT_START`/`INTENT_END` block with the same labelling. Every other
    untrusted block (static-analysis hints, spec text, path signals, fetched
-   context) has its own delimiter family.
+   context, related tests) has its own delimiter family.
 2. lgtmaybe **neutralises** forged delimiter markers smuggled into the diff or
    the intent text before wrapping. It does this for both marker families in
    both blocks. So a malicious PR can't close a data block early, append its own

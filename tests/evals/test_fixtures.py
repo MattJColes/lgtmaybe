@@ -668,6 +668,17 @@ def test_eval_ctx_loads_head_files_as_file_contents() -> None:
     assert "yaml.load" in ctx.file_contents["report.py"]
 
 
+def test_eval_ctx_keys_nested_head_files_by_their_posix_diff_path() -> None:
+    """Keys match the diff's `/` paths on every OS, or Windows looks up
+    `billing/fees.py` against `billing\\fees.py` and finds no head text."""
+    from evals.scorer import _eval_ctx
+
+    diff, manifest = _fixture("related-tests")
+    ctx = _eval_ctx(diff, manifest)
+
+    assert set(ctx.file_contents) == {"billing/fees.py"}
+
+
 def test_eval_ctx_without_head_dir_has_no_file_contents() -> None:
     from evals.scorer import _eval_ctx
 
@@ -695,3 +706,62 @@ def test_clean_change_fixture_plants_only_matter_of_taste_traps() -> None:
     assert manifest.expected == []
     assert len(manifest.forbidden) == 3
     assert "tests/billing/test_plans.py" in diff
+
+
+# ---------------------------------------------------------------------------
+# related-tests fixture (`--related-tests`)
+# ---------------------------------------------------------------------------
+
+
+def test_related_tests_fixture_keeps_its_test_outside_the_diff() -> None:
+    """A behaviour change whose referencing test still passes but no longer pins
+    it. The test lives in the corpus, never the diff: in the diff it is visible
+    anyway and discovery buys nothing. Structural only (no model)."""
+    diff, manifest = _fixture("related-tests")
+
+    assert manifest.corpus_root is not None and manifest.head_root is not None
+    test = (manifest.corpus_root / "tests" / "test_fees.py").read_text(encoding="utf-8")
+    assert "late_fee(" in test, "the corpus test must reference the changed function"
+    assert "test_fees" not in diff
+    head = (manifest.head_root / "billing" / "fees.py").read_text(encoding="utf-8")
+    added = [line[1:] for line in diff.splitlines() if line.startswith("+") and "+++" not in line]
+    assert all(line in head.splitlines() for line in added), "head/ must match the diff"
+
+    assert manifest.expected and manifest.forbidden
+    changed = _changed_lines(diff, manifest.changed_file)
+    for entry in [*manifest.expected, *manifest.forbidden]:
+        assert entry.keywords, f"{entry.label}: needs keywords to score against"
+        assert entry.line in changed, f"{entry.label}: line {entry.line} is not a changed line"
+
+
+@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep binary not installed")
+def test_related_tests_fixture_puts_its_test_in_front_of_the_tests_lens() -> None:
+    """Real ast-grep over the fixture: the changed function is named from head/,
+    found in the corpus's test, and the test's text rides the tests lens."""
+    from lgtmaybe.engine import build_reference_corpus
+
+    diff, manifest = _fixture("related-tests")
+    root = manifest.corpus_root
+    assert root is not None
+    provider = FakeProvider(findings=[])
+    cfg = ReviewConfig(
+        provider=Provider.ollama,
+        model="m",
+        reflect=False,
+        related_tests=True,
+        static_analysis={"enabled": False},
+    )
+
+    LLMReviewEngine(provider, related_tests=build_reference_corpus(lambda: root)).review(
+        run_mod._eval_ctx(diff, manifest), cfg
+    )
+
+    carrying = [
+        call
+        for call in provider.calls
+        if "===TESTS_START===" in str(call["messages"][-1]["content"])
+    ]
+    assert len(carrying) == 1, "only the call judging tests carries the block"
+    block = str(carrying[0]["messages"][-1]["content"])
+    assert "`late_fee` (billing/fees.py) is referenced by 1 test file" in block
+    assert "def test_a_late_invoice_is_charged" in block

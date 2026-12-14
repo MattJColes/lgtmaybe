@@ -33,6 +33,7 @@ your CI secrets.
   - [reflect](#reflect)
   - [min_confidence](#min_confidence)
   - [mid_review_retrieval](#mid_review_retrieval)
+  - [related_tests](#related_tests)
   - [incremental](#incremental)
   - [static_analysis](#static_analysis)
   - [triage_model](#triage_model)
@@ -450,6 +451,46 @@ lens, carrying the fetched text too. The other bounds are fixed:
 Read [Reduce Review Cost](reduce-review-cost.md#what-costs-more-on-purpose)
 first, and set `max_review_tokens` if the worst case matters. CLI:
 `--mid-review-retrieval`; Action input: `mid_review_retrieval`.
+
+### related_tests
+
+Shows the tests [lens](../reference/glossary.md#lens) the existing tests of the
+functions you changed. This is [related-test discovery](../reference/glossary.md#related-test-discovery).
+
+[Reflection](../reference/glossary.md#reflection) drops a "missing test" finding
+unless the test file is in front of it. The test usually lives in a file the
+diff never touched, so a real gap gets dropped as a guess about unseen code.
+
+With this on, lgtmaybe names each function whose body the diff changes. It uses
+ast-grep on the new file text. Then it searches the trusted tree for test files
+that use those names. On GitHub that tree is a read-only clone of the base
+branch. For `lgtmaybe review` it is your own checkout. lgtmaybe parses those
+files and never runs them.
+
+The tests lens gets one line per function, such as "`parse` is referenced by 3
+test files, none changed in this PR". It also gets the
+[redacted](../reference/glossary.md#redaction) text of up to three unchanged
+test files. Reflection gets the same files when it judges a tests finding. The
+model still decides what a test means. A refactor leaves an unchanged test
+correct. A behaviour change leaves it pinning the old behaviour.
+
+```yaml
+related_tests: true   # trade tokens for test-coverage recall
+```
+
+Default: `false`. On GitHub it costs a shallow clone of the base branch, and the
+test text rides every tests-lens call. The bounds are fixed:
+
+- at most eight changed functions and three test files, within an eighth of
+  `max_input_tokens`;
+- a test file the pull request changes is named but not read, because the diff
+  already shows it;
+- the block rides the tests lens's own message, never the shared
+  [prompt cache](../reference/glossary.md#prompt-cache) prefix.
+
+GitLab, Gitea and Azure DevOps have no base clone, so they skip it with no
+change to the prompt. Any search failure does the same. CLI: `--related-tests`;
+Action input: `related_tests`.
 
 ### incremental
 
