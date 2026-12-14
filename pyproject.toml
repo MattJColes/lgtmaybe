@@ -13,7 +13,14 @@ dependencies = [
     # 1.101.0 corrected the bundled price map (69 output, 66 input, 37 cache-read
     # rates across 306 entries) and added per-entry `off_peak_pricing`, which
     # `litellm.cost_calculator.cost_per_token` applies for us — so the `--profile`
-    # cost line is only accurate from 1.101.0 on. Hence the floor.
+    # cost line is only accurate from 1.101.0 on.
+    #
+    # The floor is 1.113.0. Before it, litellm tried to create a Vertex / AI
+    # Studio `cachedContents` cache for any Gemini request carrying
+    # `cache_control`, and Gemini 4 answers that with a 400 (BerriAI/litellm
+    # #54999, backported to 1.113.0 in #55644). We mark `vertex_ai/` prefixes
+    # (`_CACHE_CONTROL_PREFIXES`) and treat a 400 as permanent, so an older
+    # litellm fails every lens call on Gemini 4. The 3.14 line shares the floor.
     #
     # The 3.14 cap is a SEPARATE constraint and stays. Its original reason —
     # litellm shipped cp311–cp313 wheels only and its sdist needed pyo3 0.23
@@ -23,8 +30,8 @@ dependencies = [
     # legs were dropped deliberately — openspec/changes/archive/
     # 2026-07-25-reduce-ci-python-matrix), so lifting the cap would ship an
     # untested combination. Lift it together with a 3.14 CI leg, not before.
-    "litellm>=1.101.0; python_version < '3.14'",
-    "litellm>=1.87.1,<1.114; python_version >= '3.14'",
+    "litellm>=1.113.0; python_version < '3.14'",
+    "litellm>=1.113.0,<1.114; python_version >= '3.14'",
     "pydantic>=2.7",
     "pyyaml>=6.0.3",
     "tenacity>=9.2.1",
