@@ -766,3 +766,25 @@ class TestPartialCoverageAcrossCalls:
         )
 
         assert out == {}
+
+
+def test_at_the_cap_an_earlier_hops_slice_needs_a_slot_like_any_new_file() -> None:
+    """A path sliced on an earlier hop is not in this call's output, so
+    re-slicing it would add an entry. At the file cap there is no slot for it,
+    whether the walk stops early or not: the cap bounds what one call sends.
+    Its coverage is left as it was, so a later call can still re-slice it."""
+    coverage = {"f.py": ["a"]}
+
+    out = resolve_needs(
+        ["other.py", "b"],
+        lambda path: "text\n" if path.endswith(".py") else None,
+        already={"f.py"},
+        budget_tokens=10_000,
+        max_files=1,
+        resolve_symbol=lambda symbol: ["f.py"] if symbol == "b" else [],
+        slicer=lambda text, path, names: "slice:" + "+".join(names),
+        sliced=coverage,
+    )
+
+    assert out == {"other.py": "text\n"}
+    assert coverage == {"f.py": ["a"]}

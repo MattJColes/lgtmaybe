@@ -422,3 +422,30 @@ def test_module_code_sharing_a_line_with_an_elided_function_is_kept() -> None:
     lines = rendered.splitlines()
     assert "} const LIMIT = 2;" in lines
     assert "  const v3 = 3;" not in lines
+
+
+def test_a_decorated_blocks_own_opening_line_is_never_shared() -> None:
+    """The decorator rule only matches when everything between a decorator and
+    its owner is more decorators or comments, so text before the owner on its
+    own line always belongs to the block. Checking that line for leading code
+    would keep ``/* why */ other() {`` and leak a slice of an elided body."""
+    src = (
+        'import { A } from "a";\n'  # 1
+        "export class Box {\n"  # 2
+        "  @A()\n"  # 3
+        "  /* why */ other(): number {\n"  # 4
+        + "".join(f"    const v{i} = {i};\n" for i in range(8))  # 5-12
+        + "    return 0;\n"  # 13
+        "  }\n"  # 14
+        "  target(): number { return 1; }\n"  # 15
+        "}\n"  # 16
+    )
+
+    rendered = slice_symbols(src, "src/box.ts", ["target"])
+
+    assert rendered is not None
+    lines = rendered.splitlines()
+    assert "  @A()" not in lines
+    assert "  /* why */ other(): number {" not in lines
+    assert "export class Box {" in lines
+    assert "  target(): number { return 1; }" in lines
