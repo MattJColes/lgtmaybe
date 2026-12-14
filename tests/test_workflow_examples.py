@@ -1,5 +1,6 @@
 """Structural guards for the supplied lgtmaybe workflows."""
 
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -137,6 +138,38 @@ def test_dogfood_workflow_reviews_with_the_image_it_builds() -> None:
     )
 
 
+def test_dogfood_reviews_with_a_benchmarked_deepseek_model_on_openrouter() -> None:
+    """The dogfood review runs DeepSeek through OpenRouter, on a measured model.
+
+    The fallback is GLM 5.3 Flash: a different model family, so a lens that
+    DeepSeek keeps failing on gets a second opinion rather than a bigger copy of
+    the same model.
+
+    The primary model must be one the model guide scores, by its exact
+    OpenRouter id, so the reviews on this repo come from a model whose recall and
+    precision we have numbers for. A pinned snapshot id also keeps the model from
+    moving under the dogfood when OpenRouter repoints a floating alias.
+    """
+    workflow = yaml.safe_load(_DOGFOOD_WORKFLOW.read_text(encoding="utf-8"))
+    [action_step] = [
+        step for step in workflow["jobs"]["review"]["steps"] if step.get("uses") == "./"
+    ]
+    inputs = action_step["with"]
+
+    assert inputs["provider"] == "openrouter"
+    assert inputs["api_key"] == "${{ secrets.OPENROUTER_API_KEY }}"
+    assert inputs["model"].startswith("deepseek/")
+    assert inputs["fallback_model"] == "z-ai/glm-5.3-flash"
+
+    guide = (_REPO_ROOT / "docs" / "how-to" / "choose-a-review-model.md").read_text(
+        encoding="utf-8"
+    )
+    for slot in ("model", "fallback_model"):
+        assert f"| `{inputs[slot]}` |" in guide, (
+            f"{inputs[slot]} has no score in docs/how-to/choose-a-review-model.md"
+        )
+
+
 def test_starter_workflows_use_the_published_image() -> None:
     """The opposite guard for the examples users copy: they must NOT build from a
     checkout — they consume the released image via the published action ref."""
@@ -258,6 +291,39 @@ def test_comment_arm_starts_no_job_without_a_slash_command() -> None:
         assert flat.count("github.event.comment.body") == len(SlashCommand), (
             f"{path.name} references the comment body outside the issue_comment arm"
         )
+
+
+_TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def test_every_arm_admits_only_repository_collaborators() -> None:
+    """A review starts only for someone with write access to the repository.
+
+    The pull_request_target arm checks the PR author, the issue_comment arm the
+    commenter, and both against exactly OWNER, MEMBER and COLLABORATOR.
+    CONTRIBUTOR looks like it belongs but does not: GitHub gives it to anyone
+    who has ever had a commit merged, write access or not, so admitting it lets
+    a drive-by PR or `/review` spend the provider key.
+    """
+    for path in _workflows():
+        condition = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["review"]["if"]
+        arms = _top_level_arms(" ".join(condition.split()))
+        gated_on = {
+            "github.event_name == 'pull_request_target'": "pull_request.author_association",
+            "github.event.issue.pull_request": "comment.author_association",
+        }
+        assert len(arms) == len(gated_on), f"{path.name}: unexpected arms {arms!r}"
+        for marker, field in gated_on.items():
+            [arm] = [arm for arm in arms if marker in arm]
+            match = re.search(
+                rf"contains\(fromJson\('(\[[^\]]*\])'\),\s*github\.event\.{re.escape(field)}\)",
+                arm,
+            )
+            assert match, f"{path.name}: the {marker} arm does not gate on {field}"
+            assert set(json.loads(match.group(1))) == _TRUSTED_ASSOCIATIONS, (
+                f"{path.name}: the {marker} arm trusts {match.group(1)}, "
+                f"not exactly {sorted(_TRUSTED_ASSOCIATIONS)}"
+            )
 
 
 def test_workflows_do_not_subscribe_to_review_comment_events() -> None:
