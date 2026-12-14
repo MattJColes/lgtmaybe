@@ -13,8 +13,10 @@ network. The contract under test:
   ``bedrock/``, ``vertex_ai/``, ``zai/``, ``openrouter/``) whose model litellm's
   capability map says supports caching;
 - only the shared prefix is marked — the per-lens block stays outside it;
-- below the lowest documented minimum cacheable block (1,024 tokens) the request
-  is sent unchanged, since no model can cache a prefix that small;
+- a breakpoint is placed only once the prefix it closes reaches the model's own
+  minimum cacheable block, read from litellm's model map
+  (``prompt_cache_min_tokens``), else the flat 1,024-token floor; below it the
+  request is sent unchanged, since the provider would not cache it;
 - on a route with neither mechanism (ollama, openai-compatible), split user
   blocks are merged into one plain message;
 - a sticky ``prompt_cache_key`` derived from the prefix pins the fan-out to one
@@ -223,6 +225,165 @@ class TestSplitShapeCacheMarking:
         assert len(sent) == 2
         assert sent[0] == {"role": "system", "content": _BIG_SYSTEM}
         assert sent[1] == {"role": "user", "content": f"{_DIFF_PREFIX}\n\n{_LENS_BLOCK}"}
+
+
+# Above the 1,024 floor and below the 2,048 and 4,096 minimums some models
+# declare, so whether it is marked depends on the model. That holds under both
+# counters the engine may use: cl100k (~1,410 tokens) and the character
+# estimate it falls back to (~1,810), which another test can leave cached.
+_MID_PREFIX = "diff --git a/x b/x\n" + ("+some changed line of code\n" * 200)
+
+
+def _sent_mid_prefix(model: str) -> list[Any]:
+    with patch("litellm.completion", return_value=_fake_response()) as mock_completion:
+        provider = LiteLLMProvider(model=model)
+        provider.complete(_split_messages(_SMALL_SYSTEM, _MID_PREFIX), model)
+    return mock_completion.call_args.kwargs["messages"]
+
+
+def _marked(sent: list[Any]) -> bool:
+    import json
+
+    return "cache_control" in json.dumps(sent)
+
+
+class TestPerModelCacheMinimum:
+    """The breakpoint threshold is the model's own minimum when litellm maps one.
+
+    A provider does not cache a prefix under that model's minimum, and the
+    minimum differs per model (1,024 for Sonnet 4.5, 4,096 for Haiku 4.5 and
+    Opus 4.5, 2,048 for Gemini 2.5 Pro). litellm's map records it as
+    ``prompt_cache_min_tokens``; with no usable entry the flat 1,024 floor
+    stands, so those requests keep their bytes.
+    """
+
+    @pytest.mark.parametrize(
+        ("model", "minimum"),
+        [
+            ("anthropic/claude-sonnet-4-5", 1024),
+            ("anthropic/claude-haiku-4-5", 4096),
+            ("anthropic/claude-opus-4-5", 4096),
+            ("vertex_ai/gemini-2.5-pro", 2048),
+        ],
+    )
+    def test_locked_map_declares_the_minimums_these_tests_rely_on(
+        self, model: str, minimum: int
+    ) -> None:
+        """Pins the map the suite runs on (LITELLM_LOCAL_MODEL_COST_MAP), so a
+        litellm upgrade that moves a minimum fails here, not as a silent cost."""
+        import litellm
+
+        assert litellm.get_model_info(model)["prompt_cache_min_tokens"] == minimum
+
+    def test_a_prefix_over_the_models_minimum_is_marked(self) -> None:
+        sent = _sent_mid_prefix("anthropic/claude-sonnet-4-5")
+        prefix_block, lens_block = sent[1]["content"]
+        assert prefix_block["cache_control"] == {"type": "ephemeral"}
+        assert "cache_control" not in lens_block
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "anthropic/claude-haiku-4-5",
+            "anthropic/claude-opus-4-5",
+            "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "vertex_ai/gemini-2.5-pro",
+        ],
+    )
+    def test_a_prefix_under_the_models_minimum_is_not_marked(self, model: str) -> None:
+        """Over the flat floor but under this model's own minimum: the provider
+        would not cache it, so no breakpoint is sent."""
+        sent = _sent_mid_prefix(model)
+        assert not _marked(sent)
+        assert sent[0] == {"role": "system", "content": _SMALL_SYSTEM}
+
+    def test_the_minimum_is_cumulative_across_the_prefix(self) -> None:
+        """Providers count the whole prefix up to a breakpoint, so the system
+        preamble counts toward the diff block's minimum."""
+        model = "anthropic/claude-haiku-4-5"
+        # Each under 4,096 alone and over it together, under either counter:
+        # cl100k ~1,010 + ~3,160, character estimate ~1,810 + ~4,060.
+        system = "You are an expert code reviewer. " + ("Review the diff carefully. " * 200)
+        prefix = "diff --git a/x b/x\n" + ("+some changed line of code\n" * 450)
+        with patch("litellm.completion", return_value=_fake_response()) as mock_completion:
+            provider = LiteLLMProvider(model=model)
+            provider.complete(_split_messages(system, prefix), model)
+        sent = mock_completion.call_args.kwargs["messages"]
+        assert sent[0]["content"] == system  # under 4,096 alone: unmarked
+        prefix_block, _ = sent[1]["content"]
+        assert prefix_block["cache_control"] == {"type": "ephemeral"}
+
+    @pytest.mark.parametrize(
+        "info",
+        [
+            {},
+            {"prompt_cache_min_tokens": None},
+            {"prompt_cache_min_tokens": 0},
+            {"prompt_cache_min_tokens": -5},
+            {"prompt_cache_min_tokens": True},
+            {"prompt_cache_min_tokens": "4096"},
+            {"prompt_cache_min_tokens": 4096.5},
+            "not a mapping",
+        ],
+    )
+    def test_a_missing_or_unusable_field_falls_back_to_the_flat_floor(self, info: Any) -> None:
+        with patch("litellm.get_model_info", return_value=info):
+            sent = _sent_mid_prefix("anthropic/claude-haiku-4-5")
+        prefix_block, _ = sent[1]["content"]
+        assert prefix_block["cache_control"] == {"type": "ephemeral"}
+
+    def test_a_lookup_error_falls_back_to_the_flat_floor(self) -> None:
+        with patch("litellm.get_model_info", side_effect=RuntimeError("boom")):
+            sent = _sent_mid_prefix("anthropic/claude-haiku-4-5")
+        prefix_block, _ = sent[1]["content"]
+        assert prefix_block["cache_control"] == {"type": "ephemeral"}
+
+    def test_a_whole_number_float_minimum_is_honoured(self) -> None:
+        """The locked map stores Gemini 2.5 Pro's minimum as 2048.0."""
+        with patch("litellm.get_model_info", return_value={"prompt_cache_min_tokens": 4096.0}):
+            sent = _sent_mid_prefix("anthropic/claude-sonnet-4-5")
+        assert not _marked(sent)
+
+    def test_bytes_unchanged_for_a_model_without_the_field(self) -> None:
+        """A mapped model with no minimum (Sonnet 4) is shaped exactly as under
+        the flat floor: the same blocks, the same breakpoint."""
+        model = "anthropic/claude-sonnet-4-20250514"
+        import litellm
+
+        assert litellm.get_model_info(model).get("prompt_cache_min_tokens") is None
+        sent = _sent_mid_prefix(model)
+        assert sent == [
+            {"role": "system", "content": _SMALL_SYSTEM},
+            {"role": "user", "content": [_block(_MID_PREFIX, cached=True), _block(_LENS_BLOCK)]},
+        ]
+
+    @pytest.mark.parametrize(
+        "model", ["openrouter/deepseek/deepseek-v4.1-flash-1017", "openai/local-model"]
+    )
+    def test_unmarked_routes_never_consult_the_minimum(self, model: str) -> None:
+        """No breakpoint route, no lookup: the request bytes cannot depend on it."""
+        with (
+            patch("litellm.get_model_info", side_effect=AssertionError("looked up")) as lookup,
+            patch("litellm.completion", return_value=_fake_response()) as mock_completion,
+        ):
+            provider = LiteLLMProvider(model=model)
+            provider.complete(_split_messages(_SMALL_SYSTEM, _MID_PREFIX), model)
+        lookup.assert_not_called()
+        assert mock_completion.call_args.kwargs["messages"] == [
+            {"role": "system", "content": _SMALL_SYSTEM},
+            {"role": "user", "content": f"{_MID_PREFIX}\n\n{_LENS_BLOCK}"},
+        ]
+
+    def test_minimum_lookup_memoized_per_model(self) -> None:
+        model = "anthropic/claude-haiku-4-5"
+        with (
+            patch("litellm.completion", return_value=_fake_response()),
+            patch("litellm.get_model_info", return_value={"prompt_cache_min_tokens": 4096}) as info,
+        ):
+            provider = LiteLLMProvider(model=model)
+            for _ in range(3):
+                provider.complete(_split_messages(_SMALL_SYSTEM, _MID_PREFIX), model)
+        assert info.call_count == 1
 
 
 class TestOpenRouterBreakpoints:

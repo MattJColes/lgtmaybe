@@ -430,13 +430,16 @@ provable only from a line in the same function that the diff does not show:
 `amount` became integer cents 14 lines above a new check that compares it with
 a limit in dollars. Its trap is refuted by a helper about 200 lines further
 down. Run it with a small input budget, so the whole module cannot fit the
-auditor's grounding and the old head-and-tail cut would drop the function:
+auditor's grounding and the old head-and-tail cut would drop the function. Turn
+context expansion off too: with it on, the padded hunk already carries the
+conversion into the auditor's diff, and grounding makes no difference to
+measure.
 
 ```bash
 # Needs a live model. Compare against main with evals.ab --baseline-ref.
 uv run python -m evals.run --provider ollama --model qwen3.6:35b \
   --api-base http://localhost:11434 --fixture mid-file-grounding \
-  --max-input-tokens 8000
+  --max-input-tokens 8000 --context-lines 0
 ```
 
 ### Secret Findings Are Scored After Redaction

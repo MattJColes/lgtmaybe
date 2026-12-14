@@ -399,7 +399,9 @@ docstrings.
   when small (`_WHOLE_FILE_TOKENS`), else numbered excerpts around each
   finding plus an outline. Only whole files count as grounded, so a deferral
   can fetch a partly shown one; deferral-fetched text never overwrites head
-  text. `min_confidence`
+  text. A deferral the fetch budget cannot meet still gets what fits, and an
+  over-budget excerpt shrinks towards its finding lines, never cut at both
+  ends. `min_confidence`
   default 0 (off); unscored findings survive. It drops cross-file false
   positives but carves out gap findings (performance, complexity, intent,
   spec). The test/doc carve-out is conditional: a "no test/doc" finding is

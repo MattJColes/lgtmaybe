@@ -1631,3 +1631,127 @@ def test_the_auditor_is_told_that_grounded_text_may_be_partial() -> None:
     user = _user_text(provider.calls[0])
     assert "Full head text of the changed files" not in user
     assert "partial" in user
+
+
+# ---------------------------------------------------------------------------
+# review fixes: oversized excerpts keep the finding; deferrals on a partly
+# shown file always get something to recheck
+# ---------------------------------------------------------------------------
+
+
+def _long_function(lines: int = 500) -> str:
+    """One function *lines* long, each line distinct and worth several tokens."""
+    body = [f"    value_{i} = compute(value_{i - 1}, {i})  # step {i}" for i in range(2, lines + 1)]
+    return "\n".join(["def long_function(value_1):", *body]) + "\n"
+
+
+def test_an_oversized_excerpt_shrinks_towards_the_finding_and_keeps_its_line() -> None:
+    """The last resort used to cut an excerpt at both ends. The excerpt is centred
+    on the finding, so that cut removed the finding's own line (430 of a
+    500-line function). Shrinking the window towards the line keeps it."""
+    from lgtmaybe.engine.reflect import _grounding_block
+
+    text = _long_function()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": text}})
+
+    block, grounded = _grounding_block(
+        [_finding_at(430)],
+        ctx,
+        600,
+        fetched={},
+        window=20,
+        find_definitions=_finder([("long_function", 1, 500)]),
+    )
+
+    assert "\n430 |     value_430 = " in block
+    assert "\n429 |" in block and "\n431 |" in block
+    assert count_tokens(block) <= 700  # the budget plus the block's fixed lead
+    assert grounded == set()
+
+
+def test_a_shrunk_excerpt_keeps_every_finding_line() -> None:
+    from lgtmaybe.engine.reflect import _grounding_block
+
+    text = _long_function()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": text}})
+
+    block, _grounded = _grounding_block(
+        [_finding_at(120), _finding_at(430)],
+        ctx,
+        600,
+        fetched={},
+        window=20,
+        find_definitions=_finder([("long_function", 1, 500)]),
+    )
+
+    assert "\n120 |     value_120 = " in block
+    assert "\n430 |     value_430 = " in block
+
+
+def test_a_deferral_naming_a_definition_in_the_partly_shown_file_gets_it() -> None:
+    """The auditor saw an excerpt and asked for another function in the same file.
+    The whole file blows the fetch budget, so the fetch returns nothing; the
+    recheck must still show the named definition, and the finding survives."""
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    provider = _ScriptedProvider([_needs_envelope(0, ["func_350"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"a.py": module})
+
+    survivors = reflect_findings(
+        [_finding_at(line)],
+        ctx,
+        _SLICE_CFG,
+        provider,
+        fetch_file=fetcher,
+        resolve_symbol=lambda symbol: ["a.py"],
+        find_definitions=_finder(defs),
+    )
+
+    assert len(provider.calls) == 2
+    recheck = _user_text(provider.calls[1])
+    start = _line_of(module, "def func_350(")
+    assert f"{start + 1} |     y = x + 350" in recheck
+    assert f"{line} |     y = MIDDLE_MARKER" in recheck
+    assert len(survivors) == 1
+
+
+def test_a_deferral_naming_the_partly_shown_file_is_rechecked_with_what_fits() -> None:
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    provider = _ScriptedProvider([_needs_envelope(0, ["a.py"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"a.py": module})
+
+    survivors = reflect_findings(
+        [_finding_at(line)],
+        ctx,
+        _SLICE_CFG,
+        provider,
+        fetch_file=fetcher,
+        find_definitions=_finder(defs),
+    )
+
+    assert len(provider.calls) == 2
+    assert f"{line} |     y = MIDDLE_MARKER" in _user_text(provider.calls[1])
+    assert len(survivors) == 1
+
+
+def test_a_deferral_naming_another_file_too_big_to_fetch_gets_its_outline() -> None:
+    """A path need whose file exceeds the fetch budget used to come back empty.
+    It now returns what fits: the file's opening lines and outline."""
+    module, defs = _big_module()
+    provider = _ScriptedProvider([_needs_envelope(0, ["pkg/other.py"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"pkg/other.py": module})
+
+    survivors = reflect_findings(
+        [_HIGH], _CTX, _SLICE_CFG, provider, fetch_file=fetcher, find_definitions=_finder(defs)
+    )
+
+    assert len(provider.calls) == 2
+    recheck = _user_text(provider.calls[1])
+    assert "--- pkg/other.py (fetched) ---" in recheck
+    start = _line_of(module, "def func_100(")
+    assert f"{start} | def func_100(x):" in recheck
+    assert "more definitions" in recheck  # the capped tail is counted, not listed
+    assert len(survivors) == 1

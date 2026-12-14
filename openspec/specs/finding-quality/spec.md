@@ -69,6 +69,14 @@ as grounded, so a deferral can still fetch a partly shown one.
 - **WHEN** fetched text exists for a path that also has head text
 - **THEN** the head text keeps its excerpt and the fetched text follows verbatim
 
+#### Scenario: a deferral asks for more than the fetch budget holds
+- **WHEN** a deferral names a file, or a definition in a partly shown file, too big to fetch whole
+- **THEN** the recheck gets what fits (the named definitions, the opening lines and the outline), never nothing
+
+#### Scenario: an excerpt still does not fit
+- **WHEN** even the excerpt without its outline is over budget
+- **THEN** windows around the finding lines shrink until they fit, so every finding line stays shown
+
 ### Requirement: One lens cannot flood a review
 
 A single (batch, lens) call SHALL contribute at most `max_findings_per_lens`
