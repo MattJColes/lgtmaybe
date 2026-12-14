@@ -45,9 +45,18 @@ from .injection import neutralise, wrap_hints
 from .parse import coerce_needs, iter_json_values
 from .profiling import timed_complete
 from .redact import redact
-from .retrieve import MAX_FETCH_FILES, MAX_HOPS, FileFetcher, resolve_needs
+from .retrieve import (
+    MAX_FETCH_FILES,
+    MAX_HOPS,
+    OUTLINED,
+    FileFetcher,
+    Outliner,
+    resolve_needs,
+    split_symbol_need,
+)
 from .risk import is_doc_path, is_test_path
 from .static_analysis import ToolFinding, format_hints
+from .symbol_slice import outline_context
 
 _log = get_logger(__name__)
 
@@ -361,6 +370,11 @@ def reflect_findings(
         find = find_definitions or named_definitions
         budget = max(0, cfg.batching.max_input_tokens // 4)  # 1/4 of input per fetch hop
         newly_fetched: dict[str, str] = {}
+        own = {finding.path for finding in deferred}
+        # The deferred findings' own files are in hand as head text: a deferral
+        # naming one of them, or a definition in one, is answered from it.
+        in_view = _requested_in_view(deferred, deferred_needs, ctx, grounded_paths, find)
+        outlined_before = _outlined(sliced)
         if fetch_file is not None:
             sliced = {} if sliced is None else sliced
             # Only the files RENDERED WHOLE into this pass's grounding block count
@@ -369,15 +383,20 @@ def reflect_findings(
             # flagged files, some of them as excerpts — a deferral naming an unshown
             # or partly shown file must still fetch it, or the deferral can never
             # resolve and the finding is silently dropped as unverifiable.
+            #
+            # A definition the recheck's grounding adds to an own file's excerpt
+            # (``in_view``) is never also fetched as a slice of that file: the
+            # auditor would read it twice.
             newly_fetched = dict(
                 resolve_needs(
                     deferred_needs,
                     fetch_file,
-                    already=grounded_paths,
+                    already=grounded_paths | {path for path, names in in_view.items() if names},
                     budget_tokens=budget,
                     max_files=MAX_FETCH_FILES,
                     resolve_symbol=resolve_symbol,
                     sliced=sliced,
+                    outliner=_outliner(own) if hop + 1 < MAX_HOPS else None,
                 )
             )
             # A path the fetch budget could not take whole still returns what
@@ -394,13 +413,22 @@ def reflect_findings(
                     find_definitions=find,
                 )
             )
-        # The deferred findings' own files are in hand as head text: a deferral
-        # naming one of them, or a definition in one, is answered from it.
-        in_view = _requested_in_view(deferred, deferred_needs, ctx, grounded_paths, find)
         if newly_fetched or in_view:
             _log.info(
                 "reflection deferral — rechecking with more code",
-                extra={"hop": hop + 1, "files": sorted(newly_fetched), "in_view": sorted(in_view)},
+                extra={
+                    "hop": hop + 1,
+                    "files": sorted(newly_fetched),
+                    "in_view": sorted(in_view),
+                    # How often a path need was answered with an outline, and how
+                    # often the auditor then drilled into one, for tuning
+                    # ``symbol_slice.OUTLINE_MIN_TOKENS``.
+                    "outlines": len(_outlined(sliced) & newly_fetched.keys() - outlined_before),
+                    "drill_downs": sum(
+                        split_symbol_need(need) is not None
+                        for need in dict.fromkeys(deferred_needs)
+                    ),
+                },
             )
             # Unrelated patches can consume the entire grounding budget on a large PR.
             # Recheck only deferred findings, retaining their patches and requested files.
@@ -833,11 +861,35 @@ def _render_excerpt(path: str, shown: Excerpt) -> str:
     )
 
 
+def _outliner(own: set[str]) -> Outliner:
+    """The outliner for a fetch hop with a hop after it, never outlining *own*.
+
+    *own* are the deferred findings' own files. A deferral naming one is
+    answered from its head text, shown whole when it fits (``in_view``), so
+    an outline of it would only repeat that text: it is fetched whole, as
+    before, and the grounding block shows it once.
+    """
+
+    def outline(text: str, path: str, names: Sequence[str]) -> str:
+        return text if path in own else outline_context(text, path, names)
+
+    return outline
+
+
+def _outlined(sliced: Mapping[str, Sequence[str]] | None) -> set[str]:
+    """The paths the coverage map records as shown in outline."""
+    return {path for path, names in (sliced or {}).items() if OUTLINED in names}
+
+
 def _symbol_needs(needs: Sequence[str], ctx: PRContext) -> list[str]:
-    """The bare definition names among *needs* (a dotted one by its last segment)."""
+    """The bare definition names among *needs* (a dotted one by its last segment).
+
+    A ``path::name`` need is a name in one named file, not a bare symbol: it
+    is left to the callers that read that file.
+    """
     names = []
     for need in needs:
-        if _is_path_need(need, ctx):
+        if split_symbol_need(need) is not None or _is_path_need(need, ctx):
             continue
         name = need.strip().rsplit(".", 1)[-1]
         if is_identifier(name):
@@ -872,6 +924,7 @@ def _requested_in_view(
     Files shown whole already are skipped: there is nothing more to show.
     """
     symbols = _symbol_needs(needs, ctx)
+    drills = [drill for drill in map(split_symbol_need, needs) if drill is not None]
     out: dict[str, tuple[str, ...]] = {}
     for path in dict.fromkeys(f.path for f in deferred):
         raw = ctx.file_contents.get(path)
@@ -879,9 +932,12 @@ def _requested_in_view(
             continue
         if path in needs:
             out[path] = ()
-        if symbols:
+        # `path::name` on this very file names one of its definitions.
+        named_here = [name.rsplit(".", 1)[-1] for file, name in drills if file == path]
+        wanted = list(dict.fromkeys([*symbols, *named_here]))
+        if wanted:
             defined = {name for name, _start, _end in find_definitions(redact(raw), path)}
-            hits = tuple(name for name in symbols if name in defined)
+            hits = tuple(name for name in wanted if name in defined)
             if hits:
                 out[path] = (*out.get(path, ()), *hits)
     return out
@@ -904,20 +960,25 @@ def _excerpts_of_oversized(
     its redacted text is excerpted: the opening lines, any definitions the
     needs name in it, and the outline of the rest, as much as *budget* allows.
     Head text in hand is used before a fetch. Redacted whole before slicing.
+    A ``path::name`` need the fetch could not take is that path, with that name
+    among the definitions shown.
     """
     symbols = _symbol_needs(needs, ctx)
     out: dict[str, str] = {}
-    for need in dict.fromkeys(needs):
+    for request in dict.fromkeys(needs):
         if len(out) >= slots or budget < _MIN_GROUNDING_TOKENS:
             break
-        if need in skip or not _is_path_need(need, ctx):
+        drill = split_symbol_need(request)
+        need = request if drill is None else drill[0]
+        wanted = symbols if drill is None else [*symbols, drill[1].rsplit(".", 1)[-1]]
+        if need in skip or need in out or not _is_path_need(need, ctx):
             continue
         raw = ctx.file_contents.get(need) or fetch_file(need)
         if not raw:
             continue
         redacted = redact(raw)
         definitions = find_definitions(redacted, need)
-        named = [start for name, start, _end in definitions if name in symbols]
+        named = [start for name, start, _end in definitions if name in wanted]
         shown = excerpt(redacted, named, definitions, window=window)
         for text in (_render_excerpt(need, shown), shown.body):
             cost = count_tokens(text)

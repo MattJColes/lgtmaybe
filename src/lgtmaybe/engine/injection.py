@@ -416,16 +416,29 @@ CONTEXT_PREAMBLE = (
 )
 
 
-def wrap_context(files: dict[str, str]) -> str:
+# Added to the CONTEXT preamble only when a fetched file is an outline, so a
+# re-run with whole files keeps its old bytes.
+CONTEXT_OUTLINE_NOTE = (
+    "A file too large to send whole is an outline instead: its imports, module-level "
+    "lines, signatures and docstrings, with function bodies cut to markers except the "
+    "bodies of definitions the diff names. A cut body is unknown, not empty.\n\n"
+)
+
+
+def wrap_context(files: dict[str, str], *, outlined: bool = False) -> str:
     """Wrap fetched-for-a-deferral file text as untrusted supporting context.
 
     Neutralised like every other block, so a forged delimiter in a file a lens
     asked for can't close the block early or fake a diff/intent/hints block —
     which matters more here than anywhere: the *model* chose what to fetch, so
     an injected diff could name the file carrying its own payload.
+
+    *outlined* says a file is an outline (``symbol_slice.outline_views``): the
+    preamble then explains what an outline leaves out.
     """
     body = "\n\n".join(f"--- {path} ---\n{text}" for path, text in files.items())
-    return _block(CONTEXT_PREAMBLE, "CONTEXT", body)
+    preamble = CONTEXT_PREAMBLE + CONTEXT_OUTLINE_NOTE if outlined else CONTEXT_PREAMBLE
+    return _block(preamble, "CONTEXT", body)
 
 
 EARLIER_PREAMBLE = (

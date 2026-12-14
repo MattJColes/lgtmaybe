@@ -671,3 +671,109 @@ class TestReviewFixes:
         for record in caplog.records:
             assert secret not in repr(record.__dict__)
             assert "title " not in repr(record.__dict__)
+
+
+def _service_module(functions: int = 14) -> str:
+    """A module well over a small retrieval budget, its bulk in function bodies."""
+    return "import os\n\nLIMIT = 10\n" + "".join(
+        f"\n\ndef handler_{n}(request, limit=LIMIT):\n"
+        f'    """Handle request kind {n}."""\n'
+        + "".join(f"    value_{i} = request.get('field_{i}', {i}) * {n}\n" for i in range(12))
+        + "    return value_0\n"
+        for n in range(functions)
+    )
+
+
+def _ctx_calling(*names: str) -> PRContext:
+    calls = "".join(f"+    {name}(request)\n" for name in names)
+    return _CTX.model_copy(
+        update={
+            "diff": (
+                "diff --git a/pkg/backfill.py b/pkg/backfill.py\n"
+                "--- a/pkg/backfill.py\n"
+                "+++ b/pkg/backfill.py\n"
+                f"@@ -1,3 +1,{3 + len(names)} @@\n"
+                " from .service import handlers\n"
+                f"{calls}"
+                " return copied\n"
+            )
+        }
+    )
+
+
+class TestOversizedFiles:
+    """Mid-review retrieval has no second hop to drill down in, so a file that
+    fits its budget is sent whole, exactly as before. Only a file too big to
+    send at all, which used to be dropped, is sent as an outline: with the
+    bodies of the definitions the diff calls when those fit too."""
+
+    def test_a_file_that_fits_is_sent_whole_in_the_same_bytes_as_before(self) -> None:
+        from lgtmaybe.engine.injection import wrap_context
+
+        provider = _ScriptedProvider(_needs_json("pkg/ledger.py"), _findings_json(_finding()))
+        fetch = _reader({"pkg/ledger.py": _LEDGER})
+
+        LLMReviewEngine(provider, fetch_file=fetch).review(_CTX, _cfg())
+
+        block = str(provider.calls[1]["messages"][-1]["content"])
+        assert wrap_context({"pkg/ledger.py": _LEDGER}) in block
+        assert "outline" not in block.lower()
+
+    def test_an_oversized_file_is_sent_as_an_outline_with_the_bodies_the_diff_calls(
+        self,
+    ) -> None:
+        module = _service_module()
+        provider = _ScriptedProvider(_needs_json("pkg/service.py"), _findings_json(_finding()))
+        fetch = _reader({"pkg/service.py": module})
+        cfg = _cfg(max_input_tokens=8_000)  # a 2,000-token retrieval budget
+
+        LLMReviewEngine(provider, fetch_file=fetch).review(_ctx_calling("handler_3"), cfg)
+
+        assert len(provider.calls) == 2, "an outline is something to re-run with"
+        block = str(provider.calls[1]["messages"][-1]["content"])
+        assert "[Outline of pkg/service.py" in block
+        assert "def handler_4(request, limit=LIMIT):" in block
+        assert "    value_5 = request.get('field_5', 5) * 3" in block  # called: in full
+        assert "    value_5 = request.get('field_5', 5) * 4" not in block  # not called: cut
+        assert "pkg/service.py::" not in block, "no second hop to drill down in"
+        assert "outline" in block.split("[Outline of", 1)[0].lower(), "the preamble says so"
+
+    def test_when_the_called_bodies_do_not_fit_the_bare_outline_is_sent(self) -> None:
+        module = _service_module()
+        provider = _ScriptedProvider(_needs_json("pkg/service.py"), _findings_json(_finding()))
+        fetch = _reader({"pkg/service.py": module})
+        cfg = _cfg(max_input_tokens=8_000)
+
+        LLMReviewEngine(provider, fetch_file=fetch).review(
+            _ctx_calling(*(f"handler_{n}" for n in range(12))), cfg
+        )
+
+        block = str(provider.calls[1]["messages"][-1]["content"])
+        assert "[Outline of pkg/service.py" in block
+        assert "    value_5 = request.get('field_5', 5) * 3" not in block
+
+    def test_a_call_the_diff_removes_keeps_its_body_too(self) -> None:
+        """A dropped call is evidence to judge: the removed guard's body in the
+        fetched file shows what the change stopped running."""
+        module = _service_module()
+        provider = _ScriptedProvider(_needs_json("pkg/service.py"), _findings_json(_finding()))
+        fetch = _reader({"pkg/service.py": module})
+        ctx = _CTX.model_copy(
+            update={
+                "diff": (
+                    "diff --git a/pkg/backfill.py b/pkg/backfill.py\n"
+                    "--- a/pkg/backfill.py\n"
+                    "+++ b/pkg/backfill.py\n"
+                    "@@ -1,3 +1,2 @@\n"
+                    " from .service import handlers\n"
+                    "-    handler_3(request)\n"
+                    " return copied\n"
+                )
+            }
+        )
+
+        LLMReviewEngine(provider, fetch_file=fetch).review(ctx, _cfg(max_input_tokens=8_000))
+
+        block = str(provider.calls[1]["messages"][-1]["content"])
+        assert "[Outline of pkg/service.py" in block
+        assert "    value_5 = request.get('field_5', 5) * 3" in block

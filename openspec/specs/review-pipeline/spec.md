@@ -284,8 +284,14 @@ byte-identical.
 - **WHEN** the re-run also answers with `needs`
 - **THEN** it is ignored — one hop per (batch, lens), so at most one extra call
 
+#### Scenario: a requested file is too big for the budget
+- **WHEN** a file does not fit what is left of the budget
+- **THEN** its outline is sent instead, with the bodies of the definitions the
+  diff names when those fit too; a file that fits is sent whole, as before
+
 #### Scenario: nothing readable comes back
-- **WHEN** every requested path/symbol resolves to nothing or exceeds the budget
+- **WHEN** every requested path/symbol resolves to nothing or not even an
+  outline fits the budget
 - **THEN** the first call's findings stand, and the call is not a failure
 
 #### Scenario: the deferral arrives past a ceiling

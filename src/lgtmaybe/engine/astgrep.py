@@ -87,6 +87,22 @@ class _LangSpec(NamedTuple):
     def kinds(self) -> tuple[str, ...]:
         return self.block + self.other
 
+    @property
+    def functions(self) -> tuple[str, ...]:
+        """The block kinds whose body is code to run, not members to list.
+
+        A file outline cuts these bodies and keeps a container's (a class, an
+        ``impl``, a module), whose own lines are the fields and signatures an
+        outline exists to show.
+        """
+        return tuple(kind for kind in self.block if kind not in _CONTAINER_KINDS)
+
+
+# Block kinds that hold members rather than statements: never cut by a file
+# outline (see ``_LangSpec.functions``).
+_CONTAINER_KINDS = frozenset(
+    {"class_definition", "class_declaration", "impl_item", "trait_item", "class", "module"}
+)
 
 # ast-grep language name -> its file extensions and the tree-sitter definition
 # node kinds whose ``name`` field we match. Validated against ast-grep 0.44. C/C++
@@ -174,12 +190,14 @@ def block_kinds_for_path(path: str) -> tuple[str, tuple[str, ...]] | None:
 def outline_rule(path: str) -> str | None:
     """One multi-rule scan of *path*'s language for a definition outline, or None.
 
-    Three rules in one ``ast-grep`` run, told apart by ``ruleId``:
+    Up to four rules in one ``ast-grep`` run, told apart by ``ruleId``:
     ``lgtmaybe-outline-blocks`` (every body-opening definition),
     ``lgtmaybe-outline-names`` (every definition symbol resolution matches,
-    with its own name as ``$NAME``) and, where the language has them,
-    ``lgtmaybe-outline-decorators``. One subprocess rather than three, since a
-    symbol slice needs all of them. None for an unsupported extension.
+    with its own name as ``$NAME``), ``lgtmaybe-outline-bodies`` (each
+    function's ``body`` field as ``$BODY``, which a file outline cuts) and, where
+    the language has them, ``lgtmaybe-outline-decorators``. One subprocess
+    rather than four, since a slice or outline needs all of them. None for an
+    unsupported extension.
 
     A decorator is matched only when the AST says which definition owns it: its
     run of following siblings, past further decorators and comments, must end
@@ -199,6 +217,12 @@ def outline_rule(path: str) -> str | None:
             "id: lgtmaybe-def-names", "id: lgtmaybe-outline-names", 1
         ),
     ]
+    if spec.functions:
+        functions = ", ".join(f"{{kind: {k}}}" for k in spec.functions)
+        rules.append(
+            f"id: lgtmaybe-outline-bodies\nlanguage: {language}\n"
+            f"rule:\n  all: [{{any: [{functions}]}}, {{has: {{field: body, pattern: $BODY}}}}]\n"
+        )
     if spec.decorators:
         decorators = ", ".join(f"{{kind: {k}}}" for k in spec.decorators)
         skip = ", ".join(f"{{kind: {k}}}" for k in (*spec.decorators, *spec.comments))

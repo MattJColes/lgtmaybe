@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .astgrep import SymbolResolver
+from .astgrep import SymbolResolver, block_kinds_for_path, symbol_name
 from .compress import count_tokens
 from .redact import redact
 from .symbol_slice import symbol_context
@@ -32,6 +32,18 @@ FileFetcher = Callable[[str], "str | None"]
 # slice holding their definitions, or the whole text when slicing doesn't pay.
 # Injected so tests can pin the accounting without ast-grep.
 SymbolSlicer = Callable[[str, str, Sequence[str]], str]
+# (redacted file text, repo path, symbol needs) -> the text to send for a path
+# need: the file's outline with those symbols' bodies kept, or the whole text
+# when an outline doesn't pay (``symbol_slice.outline_context``).
+Outliner = Callable[[str, str, Sequence[str]], str]
+# (redacted file text, repo path) -> what to try, best first, for a file too big
+# to send whole (``symbol_slice.outline_views``).
+OversizeViews = Callable[[str, str], Sequence[str]]
+
+# The coverage-map entry (``resolve_needs``'s ``sliced``) saying a path was shown
+# as an outline. Neither a path nor an identifier, so it never collides with a
+# symbol need.
+OUTLINED = "<outline>"
 
 # Bounded escalation. At most MAX_HOPS recheck rounds (the auditor re-judges with
 # newly fetched files), and at most MAX_FETCH_FILES files pulled in total — the
@@ -67,6 +79,23 @@ def local_file_fetcher(root: Path) -> FileFetcher:
     return read
 
 
+def split_symbol_need(need: str) -> tuple[str, str] | None:
+    """``(path, name)`` for a ``path::name`` need, or None for any other need.
+
+    The path half must look like a file: a directory part, or a source
+    extension the slicer reads. A language's own ``::`` paths (Rust's
+    ``std::io::Read``, C++'s ``Foo::bar``, even ``Foo.Bar::baz``) stay symbol
+    needs and go to the symbol resolver.
+    """
+    path, sep, name = need.strip().rpartition("::")
+    path = path.strip()
+    if not sep or not path or symbol_name(name) is None:
+        return None
+    if "/" not in path and "\\" not in path and block_kinds_for_path(path) is None:
+        return None
+    return path, name.strip()
+
+
 def redacted_cost(raw: str) -> int:
     """What accepting *raw* would cost against a budget: its redacted token count.
 
@@ -87,6 +116,8 @@ def resolve_needs(
     resolve_symbol: SymbolResolver | None = None,
     slicer: SymbolSlicer = symbol_context,
     sliced: dict[str, list[str]] | None = None,
+    outliner: Outliner | None = None,
+    oversize: OversizeViews | None = None,
 ) -> dict[str, str]:
     """Fetch the requested *needs* read-only, redacted, within budget.
 
@@ -120,6 +151,24 @@ def resolve_needs(
     symbol from that file re-slices it for every symbol so far, and a path need
     upgrades it to the whole file. Without this, a second symbol from a sliced
     file resolved to nothing and the finding waiting on it was dropped.
+
+    A ``path::name`` need asks for one definition in a named file: it slices
+    that file for that name, with no symbol resolver.
+
+    ``outliner`` (reflection's first fetch hop, which has a hop after it) makes
+    a path need send the file's OUTLINE: its signatures and docstrings, bodies
+    cut (``symbol_slice.outline_context``), with the bodies of any symbols
+    already sliced from it kept. A ``path::name`` in the same call keeps that
+    body inside the outline. The coverage map records :data:`OUTLINED`, so a
+    later call's ``path::name`` slices it and a later bare path need upgrades
+    it to the whole file: asking again for a file shown as an outline insists
+    on all of it. An outline that would not pay is the whole file, recorded as
+    whole.
+
+    ``oversize`` (mid-review retrieval, which has no further hop) is tried only
+    when a path need's whole file does not fit the remaining budget: its first
+    view that fits is sent instead of nothing. A file that fits is sent whole
+    exactly as before.
     """
     out: dict[str, str] = {}
     costs: dict[str, int] = {}
@@ -132,6 +181,9 @@ def resolve_needs(
     slices: dict[str, list[str]] = {path: list(names) for path, names in (sliced or {}).items()}
     # Only what was shown WHOLE blocks a refetch.
     blocked = already - slices.keys()
+    # Paths this call answered with an outline: a body asked for beside one is
+    # kept inside it (see ``accept_symbol``).
+    outlined_here: set[str] = set()
 
     def prefetch(paths: Iterable[str]) -> None:
         """Fetch *paths* concurrently into the raw cache, once each.
@@ -181,10 +233,29 @@ def resolve_needs(
         if path not in out and len(out) >= max_files:
             return False  # a new entry needs a file slot
         raw = fetched.get(path)
-        if not raw or not charge(path, redact(raw)):
+        if not raw:
             return False
-        slices.pop(path, None)
-        return True
+        redacted = redact(raw)
+        names = slices.get(path, [])
+        if outliner is not None and OUTLINED not in names:
+            # A first request for the file: its outline, keeping the bodies of
+            # any symbols already sliced from it.
+            symbols = [name for name in names if name != OUTLINED]
+            outlined = outliner(redacted, path, symbols)
+            if outlined != redacted:
+                if not charge(path, outlined):
+                    return False
+                slices[path] = [OUTLINED, *symbols]
+                outlined_here.add(path)
+                return True
+        if charge(path, redacted):
+            slices.pop(path, None)
+            return True
+        for view in oversize(redacted, path) if oversize is not None else ():
+            if charge(path, view):
+                slices[path] = [OUTLINED]
+                return True
+        return False
 
     def accept_symbol(path: str, need: str) -> bool:
         """Take *path* into *out* sliced for *need* and every earlier symbol in it."""
@@ -199,10 +270,22 @@ def resolve_needs(
         if not raw:
             return False
         names = [*names, need]
+        symbols = [name for name in names if name != OUTLINED]
         # Redact the WHOLE file, then slice: never the other way round.
-        if not charge(path, slicer(redact(raw), path, names)):
+        redacted = redact(raw)
+        # An outline this same call sent keeps the body inside it: the path
+        # and the body were asked for together. An outline from an earlier
+        # call was already read, so the body comes as a slice.
+        if path in outlined_here and outliner is not None:
+            text = outliner(redacted, path, symbols)
+        else:
+            text = slicer(redacted, path, symbols)
+        if not charge(path, text):
             return False
-        slices[path] = names
+        if text == redacted:
+            slices.pop(path, None)  # it did not pay: the whole file went
+        else:
+            slices[path] = names
         return True
 
     def take_symbol(need: str) -> None:
@@ -237,7 +320,9 @@ def resolve_needs(
     # `pending.pop(0)` could silently break, corrupting the caller's list. The
     # lists here are bounded by the auditor's `needs`, so the copy is not worth
     # reasoning about.
-    pending = list(needs)
+    # De-duplicated too: a path named twice in one list is one request, never
+    # an insistence that upgrades its outline.
+    pending = list(dict.fromkeys(needs))
     while pending:
         width = max_files - len(out)
         at_cap = width <= 0
@@ -248,8 +333,13 @@ def resolve_needs(
         # which takes a slot. Nothing new is fetched for that walk.
         wave, pending = (pending, []) if at_cap else (pending[:width], pending[width:])
         if not at_cap:
-            prefetch(wave)
+            prefetch(_fetch_path(need) for need in wave)
         for need in wave:
+            drill = split_symbol_need(need)
+            if drill is not None:
+                if drill[0] not in blocked:
+                    accept_symbol(*drill)
+                continue
             if accept(need) or resolve_symbol is None:
                 continue
             # Not a fetchable path — try resolving it as a symbol to its
@@ -264,3 +354,9 @@ def resolve_needs(
             else:
                 sliced.pop(path, None)
     return out
+
+
+def _fetch_path(need: str) -> str:
+    """The file a need fetches: a ``path::name`` need's path, else the need."""
+    drill = split_symbol_need(need)
+    return need if drill is None else drill[0]

@@ -1012,6 +1012,36 @@ def test_the_retrieval_rerun_reads_a_partial_file_as_partial() -> None:
     assert "not evidence" in text
 
 
+def test_the_retrieval_rerun_reads_an_outline_as_partial() -> None:
+    """A file too big to send whole reaches the re-run as an outline. The note
+    saying so must call the cut bodies unknown, and the lens is never offered
+    a drill-down it has no round left to use."""
+    from lgtmaybe.engine.injection import CONTEXT_OUTLINE_NOTE
+
+    text = CONTEXT_OUTLINE_NOTE.lower()
+    assert "outline" in text
+    assert "unknown, not empty" in text
+    assert "::" not in text
+
+
+def test_the_auditor_learns_how_to_read_a_body_an_outline_cut() -> None:
+    """An outline explains itself: its lead says the bodies are cut, that
+    ``path::name`` reads one, and that naming the path again sends the whole
+    file. The reflection system prompt, sent on every audit, carries none of
+    it, so an audit that fetches no outline keeps its old bytes."""
+    from lgtmaybe.engine.boundaries import DefinitionOutline
+    from lgtmaybe.engine.reflect import _REFLECT_SYSTEM
+    from lgtmaybe.engine.symbol_slice import render_outline
+
+    lead = render_outline("x = 1\n", "pkg/a.py", DefinitionOutline([], [])).splitlines()[0]
+
+    assert "::" not in _REFLECT_SYSTEM
+    assert "outline" not in _REFLECT_SYSTEM.split("excerpts")[0].lower()
+    assert "do not assume what they contain" in lead
+    assert '"pkg/a.py::<name>"' in lead
+    assert 'Naming "pkg/a.py" again sends the whole file.' in lead
+
+
 def test_all_lenses_receive_the_shared_retrieval_gate() -> None:
     assert '"needs"' in _built_in_prompt(ReviewCategory.security, retrieval=True)
     assert '"needs"' in _custom_lens_prompt(CustomLens(id="x", instructions="y"), retrieval=True)

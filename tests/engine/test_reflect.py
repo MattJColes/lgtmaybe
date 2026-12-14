@@ -1827,3 +1827,271 @@ def test_reflect_spots_excerpts_by_the_marker_grounding_emits() -> None:
 
     assert grounding.ELIDED_MARK in grounding.render_excerpts(["a", "b", "c"], [(2, 2)])
     assert reflect._ELIDED is grounding.ELIDED_MARK
+
+
+# ---------------------------------------------------------------------------
+# outlines: a whole-file request on the first fetch hop sends an outline
+# ---------------------------------------------------------------------------
+
+
+def _service_module(functions: int = 14) -> str:
+    """A module well over the outline threshold whose bulk is function bodies."""
+    return "import os\n\nLIMIT = 10\n" + "".join(
+        f"\n\ndef handler_{n}(request, limit=LIMIT):\n"
+        f'    """Handle request kind {n}."""\n'
+        + "".join(f"    value_{i} = request.get('field_{i}', {i}) * {n}\n" for i in range(12))
+        + "    return value_0\n"
+        for n in range(functions)
+    )
+
+
+_BODY_3 = "    value_5 = request.get('field_5', 5) * 3"
+
+
+def test_a_path_deferral_gets_an_outline_and_can_drill_into_one_body() -> None:
+    """Hop 0 asks for a file by path: the recheck sees its outline, signatures
+    and docstrings but no bodies, and is told how to read one. Hop 1 asks for
+    ``path::name``: the last recheck sees that body as a slice."""
+    module = _service_module()
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["pkg/service.py"]),
+            _needs_envelope(0, ["pkg/service.py::handler_3"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetcher = _RecordingFetcher({"pkg/service.py": module})
+
+    survivors = reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    assert survivors == [_HIGH]
+    assert len(provider.calls) == 3
+    outline = _user_text(provider.calls[1])
+    assert "[Outline of pkg/service.py" in outline
+    assert "pkg/service.py::<name>" in outline
+    assert "def handler_3(request, limit=LIMIT):" in outline
+    assert '    """Handle request kind 3."""' in outline
+    assert _BODY_3 not in outline
+    drilled = _user_text(provider.calls[2])
+    assert "[Symbol slice: the definition of handler_3" in drilled
+    assert _BODY_3 in drilled
+    assert "def handler_4(request, limit=LIMIT):" not in drilled  # a slice, not the file
+
+
+def test_asking_again_for_an_outlined_file_sends_it_whole() -> None:
+    """The auditor can insist: a second bare path request after an outline is
+    the whole file."""
+    module = _service_module()
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["pkg/service.py"]),
+            _needs_envelope(0, ["pkg/service.py"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetcher = _RecordingFetcher({"pkg/service.py": module})
+
+    survivors = reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    assert survivors == [_HIGH]
+    last = _user_text(provider.calls[2])
+    assert "[Outline of" not in last
+    assert _BODY_3 in last
+    assert module.rstrip("\n") in last
+
+
+def test_the_last_fetch_hop_never_sends_an_outline() -> None:
+    """An outline is only worth it with a round left to drill down in. A file
+    first asked for on the last fetch hop is sent whole."""
+    module = _service_module()
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["other.py"]),
+            _needs_envelope(0, ["pkg/service.py"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetcher = _RecordingFetcher({"other.py": "x = 1\n", "pkg/service.py": module})
+
+    reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    last = _user_text(provider.calls[2])
+    assert "[Outline of" not in last
+    assert module.rstrip("\n") in last
+
+
+def test_a_small_file_asked_for_by_path_is_sent_whole() -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["other.py"]), _envelope([(0, True)])])
+    small = "def referenced():\n    a = 1\n    b = 2\n    c = 3\n    return a + b + c\n"
+    fetcher = _RecordingFetcher({"other.py": small})
+
+    reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    recheck = _user_text(provider.calls[1])
+    assert "[Outline of" not in recheck
+    assert small.rstrip("\n") in recheck
+
+
+def test_a_deferred_findings_own_file_is_never_outlined() -> None:
+    """Its head text is in hand, and the recheck shows it whole when it fits:
+    an outline beside it would repeat the same definitions."""
+    module = _service_module()
+    line = _line_of(module, _BODY_3.strip())
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    provider = _ScriptedProvider([_needs_envelope(0, ["a.py"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"a.py": module})
+
+    reflect_findings([_finding_at(line)], ctx, _SLICE_CFG, provider, fetch_file=fetcher)
+
+    recheck = _user_text(provider.calls[1])
+    assert "[Outline of" not in recheck
+    assert recheck.count("def handler_9(request, limit=LIMIT):") == 1
+
+
+def test_a_definition_in_the_deferred_findings_own_file_is_shown_once() -> None:
+    """The recheck's grounding adds a requested definition to the excerpt of a
+    deferred finding's own file. Fetching a slice of that file for the same
+    name showed the auditor the definition twice."""
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    provider = _ScriptedProvider([_needs_envelope(0, ["func_350"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"a.py": module})
+
+    survivors = reflect_findings(
+        [_finding_at(line)],
+        ctx,
+        _SLICE_CFG,
+        provider,
+        fetch_file=fetcher,
+        resolve_symbol=lambda symbol: ["a.py"],
+        find_definitions=_finder(defs),
+    )
+
+    recheck = _user_text(provider.calls[1])
+    assert recheck.count("def func_350(x):") == 1
+    assert "--- a.py (fetched) ---" not in recheck
+    assert "a.py" not in fetcher.calls
+    assert len(survivors) == 1
+
+
+def test_a_path_symbol_need_in_the_deferred_findings_own_file_is_answered_from_it() -> None:
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    provider = _ScriptedProvider([_needs_envelope(0, ["a.py::func_350"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"a.py": module})
+
+    reflect_findings(
+        [_finding_at(line)],
+        ctx,
+        _SLICE_CFG,
+        provider,
+        fetch_file=fetcher,
+        find_definitions=_finder(defs),
+    )
+
+    recheck = _user_text(provider.calls[1])
+    start = _line_of(module, "def func_350(")
+    assert f"{start} | def func_350(x):" in recheck
+    assert recheck.count("def func_350(x):") == 1
+    assert fetcher.calls == []
+
+
+def test_the_outline_itself_tells_the_auditor_how_to_drill_down() -> None:
+    """The how-to rides the outline, not the system prompt every audit pays
+    for: an audit that fetched no outline sends the old bytes."""
+    from lgtmaybe.engine.reflect import _REFLECT_SYSTEM
+
+    module = _service_module()
+    provider = _ScriptedProvider([_needs_envelope(0, ["pkg/service.py"]), _envelope([(0, True)])])
+
+    reflect_findings(
+        [_HIGH], _CTX, _CFG, provider, fetch_file=_RecordingFetcher({"pkg/service.py": module})
+    )
+
+    assert "::" not in _REFLECT_SYSTEM
+    recheck = _user_text(provider.calls[1])
+    assert '"pkg/service.py::<name>" in "needs"' in recheck
+    assert 'Naming "pkg/service.py" again sends the whole file.' in recheck
+
+
+def test_the_recheck_log_counts_outlines_and_drill_downs(caplog) -> None:  # type: ignore[no-untyped-def]
+    module = _service_module()
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["pkg/service.py"]),
+            _needs_envelope(0, ["pkg/service.py::handler_3"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetcher = _RecordingFetcher({"pkg/service.py": module})
+
+    with caplog.at_level(logging.INFO, logger="lgtmaybe.engine.reflect"):
+        reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    records = [r for r in caplog.records if r.getMessage().startswith("reflection deferral —")]
+    assert [(r.outlines, r.drill_downs) for r in records] == [(1, 0), (0, 1)]
+
+
+def test_a_path_symbol_need_is_never_fetched_as_a_literal_path() -> None:
+    module = _service_module()
+    provider = _ScriptedProvider(
+        [_needs_envelope(0, ["pkg/service.py::handler_3"]), _envelope([(0, True)])]
+    )
+    fetcher = _RecordingFetcher({"pkg/service.py": module})
+
+    reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    assert fetcher.calls == ["pkg/service.py"]
+    assert _BODY_3 in _user_text(provider.calls[1])
+
+
+def test_a_body_too_big_for_the_fetch_budget_still_gets_an_excerpt() -> None:
+    """A ``path::name`` the fetch budget cannot take is answered like a path
+    that is too big: what fits of the named definition, never nothing."""
+    text = _long_function()
+    assert count_tokens(text) > _SLICE_CFG.batching.max_input_tokens // 4
+    provider = _ScriptedProvider(
+        [_needs_envelope(0, ["pkg/other.py::long_function"]), _envelope([(0, True)])]
+    )
+    fetcher = _RecordingFetcher({"pkg/other.py": text})
+
+    reflect_findings(
+        [_HIGH],
+        _CTX,
+        _SLICE_CFG,
+        provider,
+        fetch_file=fetcher,
+        find_definitions=_finder([("long_function", 1, 500)]),
+    )
+
+    recheck = _user_text(provider.calls[1])
+    assert "--- pkg/other.py (fetched) ---" in recheck
+    assert "1 | def long_function(value_1):" in recheck
+
+
+def test_a_drill_down_after_an_outline_is_a_slice_whatever_the_hop_count(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """With more fetch hops than today's two, the hop answering ``path::name``
+    still has an outliner. The body must still come as a slice, not as the
+    outline again with one body kept."""
+    from lgtmaybe.engine import reflect
+
+    monkeypatch.setattr(reflect, "MAX_HOPS", 3)
+    module = _service_module()
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["pkg/service.py"]),
+            _needs_envelope(0, ["pkg/service.py::handler_3"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetcher = _RecordingFetcher({"pkg/service.py": module})
+
+    survivors = reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    assert survivors == [_HIGH]
+    drilled = _user_text(provider.calls[2])
+    assert "[Symbol slice: the definition of handler_3" in drilled
+    assert "[Outline of" not in drilled
+    assert _BODY_3 in drilled

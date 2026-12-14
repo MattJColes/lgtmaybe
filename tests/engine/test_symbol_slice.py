@@ -449,3 +449,252 @@ def test_a_decorated_blocks_own_opening_line_is_never_shared() -> None:
     assert "  /* why */ other(): number {" not in lines
     assert "export class Box {" in lines
     assert "  target(): number { return 1; }" in lines
+
+
+# ---------------------------------------------------------------------------
+# File outlines: a whole-file request answered with signatures, not bodies
+# ---------------------------------------------------------------------------
+
+_OUTLINE_PATH = "pkg/service.py"
+
+
+def _service_source(functions: int = 14, body_lines: int = 12) -> str:
+    """A Python module well over the outline threshold, its bulk in bodies."""
+    head = (
+        '"""Service module."""\n'
+        "\n"
+        "import os\n"
+        "from typing import Final\n"
+        "\n"
+        "LIMIT: Final = 10\n"
+        "\n"
+        "\n"
+        "class Store:\n"
+        '    """Holds rows."""\n'
+        "\n"
+        "    capacity = 4\n"
+        "\n"
+        "    def put(self,\n"
+        "            row):\n"
+        '        """Store one row.\n'
+        "\n"
+        "        Rows past capacity are refused.\n"
+        '        """\n'
+        + "".join(f"        step_{i} = row + {i}\n" for i in range(body_lines))
+        + "        return row\n"
+    )
+    body = "".join(
+        f"\n\ndef handler_{n}(request, limit=LIMIT):\n"
+        f'    """Handle request kind {n}."""\n'
+        + "".join(
+            f"    value_{i} = request.get('field_{i}', {i}) * {n}\n" for i in range(body_lines)
+        )
+        + "    return value_0\n"
+        for n in range(functions)
+    )
+    return head + body
+
+
+class TestFileOutline:
+    """``outline_context``: the outline of a file asked for by path, or the
+    whole file when an outline would not pay."""
+
+    def test_an_outline_keeps_signatures_docstrings_imports_and_constants(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        src = _service_source()
+        sent = outline_context(src, _OUTLINE_PATH)
+
+        lines = sent.splitlines()
+        for kept in (
+            "import os",
+            "from typing import Final",
+            "LIMIT: Final = 10",
+            "class Store:",
+            '    """Holds rows."""',
+            "    capacity = 4",
+            "    def put(self,",
+            "            row):",
+            '        """Store one row.',
+            "        Rows past capacity are refused.",
+            "def handler_3(request, limit=LIMIT):",
+            '    """Handle request kind 3."""',
+        ):
+            assert kept in lines, kept
+        for cut in ("        step_0 = row + 0", "    value_5 = request.get('field_5', 5) * 3"):
+            assert cut not in lines, cut
+
+    def test_every_kept_line_carries_its_real_number_and_cuts_are_marked(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        src = _service_source()
+        sent = outline_context(src, _OUTLINE_PATH)
+        source_lines = src.splitlines()
+
+        pieces = _pieces(sent)
+        assert pieces
+        for start, end, text in pieces:
+            assert text == source_lines[start - 1 : end], (start, end)
+        # The bodies are cut to markers stating the lines they hide.
+        signature = source_lines.index("def handler_3(request, limit=LIMIT):") + 1
+        body_first = signature + 2  # past the one-line docstring
+        body_last = body_first + 12  # twelve assignments and the return
+        markers = [
+            match.groups()
+            for match in map(_ELIDED.match, sent.splitlines())
+            if match and int(match.group(1)) == body_first
+        ]
+        # The cut runs to the body's end, plus the blank lines before the next
+        # definition, which are never worth a piece of their own.
+        assert len(markers) == 1
+        assert body_last <= int(markers[0][1]) <= body_last + 2
+
+    def test_the_outline_says_it_is_partial_and_how_to_read_a_body(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        lead = outline_context(_service_source(), _OUTLINE_PATH).splitlines()[0]
+
+        assert lead.startswith("[Outline of pkg/service.py")
+        assert "not shown" in lead
+        assert "do not assume" in lead
+        assert "pkg/service.py::" in lead
+
+    def test_an_outline_without_a_further_round_names_no_drill_down(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        lead = outline_context(_service_source(), _OUTLINE_PATH, drill_down=False).splitlines()[0]
+
+        assert "::" not in lead
+
+    def test_a_requested_body_is_shown_in_full(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        sent = outline_context(_service_source(), _OUTLINE_PATH, ["handler_3"])
+
+        lines = sent.splitlines()
+        assert "    value_5 = request.get('field_5', 5) * 3" in lines
+        assert "    value_5 = request.get('field_5', 5) * 4" not in lines
+        assert "handler_3" in lines[0]
+
+    def test_a_small_file_is_sent_whole(self) -> None:
+        from lgtmaybe.engine.symbol_slice import OUTLINE_MIN_TOKENS, outline_context
+
+        assert count_tokens(_SRC) <= OUTLINE_MIN_TOKENS
+        assert outline_context(_SRC, _PATH) == _SRC
+
+    def test_an_outline_that_saves_too_little_sends_the_whole_file(self) -> None:
+        """Short bodies leave little to cut: the outline would be most of the
+        file, so the whole file is sent and no hop is spent drilling down."""
+        from lgtmaybe.engine.symbol_slice import OUTLINE_MIN_TOKENS, outline_context
+
+        src = _service_source(functions=60, body_lines=1)
+        assert count_tokens(src) > OUTLINE_MIN_TOKENS
+
+        assert outline_context(src, _OUTLINE_PATH) == src
+
+    def test_anything_that_cannot_be_outlined_is_sent_whole(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        src = _service_source()
+        assert outline_context(src, "pkg/service.txt") == src
+        assert outline_context(src, _OUTLINE_PATH, find_binary=lambda: None) == src
+        assert (
+            outline_context(
+                src,
+                _OUTLINE_PATH,
+                runner=lambda *_args: "not json",
+                find_binary=lambda: "ast-grep",
+            )
+            == src
+        )
+        # A requested body with no definition here: never a silent loss.
+        assert outline_context(src, _OUTLINE_PATH, ["missing"]) == src
+
+    def test_a_typescript_outline_cuts_bodies_and_keeps_braces(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        src = 'import { db } from "./db";\n\nexport const LIMIT = 10;\n' + "".join(
+            f"\n/** Handle kind {n}. */\nexport function handle{n}(req: Request): number {{\n"
+            + "".join(f"  const v{i} = req.field{i} * {n};\n" for i in range(12))
+            + "  return v0;\n}\n"
+            for n in range(24)
+        )
+
+        sent = outline_context(src, "src/handlers.ts")
+
+        lines = sent.splitlines()
+        for kept in (
+            'import { db } from "./db";',
+            "export const LIMIT = 10;",
+            "/** Handle kind 3. */",
+            "export function handle3(req: Request): number {",
+            "}",
+        ):
+            assert kept in lines, kept
+        assert "  const v4 = req.field4 * 3;" not in lines
+        for start, end, text in _pieces(sent):
+            assert text == src.splitlines()[start - 1 : end]
+
+    def test_a_go_outline_keeps_doc_comments_and_signatures(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_context
+
+        src = 'package svc\n\nimport "fmt"\n' + "".join(
+            f"\n// Handle{n} handles kind {n}.\nfunc Handle{n}(r Request) int {{\n"
+            + "".join(f"\tv{i} := r.Field{i} * {n}\n" for i in range(12))
+            + '\tfmt.Println("done")\n\treturn v0\n}\n'
+            for n in range(24)
+        )
+
+        sent = outline_context(src, "svc/handlers.go")
+
+        lines = sent.splitlines()
+        for kept in ('import "fmt"', "// Handle3 handles kind 3.", "func Handle3(r Request) int {"):
+            assert kept in lines, kept
+        assert "\tv4 := r.Field4 * 3" not in lines
+
+
+class TestOutlineViews:
+    """What a file too big for the retrieval budget can still send: its
+    outline with the bodies the diff names, else the bare outline."""
+
+    def test_the_bodies_the_diff_references_come_first(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_views
+
+        views = outline_views(_service_source(), _OUTLINE_PATH, {"handler_3", "unknown"})
+
+        assert len(views) == 2
+        rich, bare = views
+        assert "    value_5 = request.get('field_5', 5) * 3" in rich.splitlines()
+        assert "    value_5 = request.get('field_5', 5) * 3" not in bare.splitlines()
+        assert count_tokens(bare) < count_tokens(rich)
+
+    def test_no_referenced_definition_gives_the_bare_outline_alone(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_views
+
+        views = outline_views(_service_source(), _OUTLINE_PATH, {"unknown"})
+
+        assert len(views) == 1
+        assert "::" not in views[0].splitlines()[0]
+
+    def test_nothing_when_the_file_cannot_be_outlined(self) -> None:
+        from lgtmaybe.engine.symbol_slice import outline_views
+
+        assert outline_views(_service_source(), "pkg/service.txt", {"handler_3"}) == []
+
+
+def test_a_scan_that_times_out_sends_the_whole_file(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """The outline scan runs under the ast-grep timeout. A scan that times out
+    or errors must degrade to the whole file, never raise into the hop."""
+    import subprocess
+
+    from lgtmaybe.engine import astgrep
+    from lgtmaybe.engine.symbol_slice import outline_context
+
+    def timeout(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise subprocess.TimeoutExpired(cmd="ast-grep", timeout=60)
+
+    monkeypatch.setattr(astgrep.subprocess, "run", timeout)
+    src = _service_source()
+
+    assert outline_context(src, _OUTLINE_PATH) == src
+    assert outline_context(src, _OUTLINE_PATH, runner=lambda *_args: "") == src
