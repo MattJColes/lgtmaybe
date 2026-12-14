@@ -62,3 +62,4 @@ code that passes it.
 ## Workflow follow-up
 
 - Sync the delta specs into `openspec/specs/` and archive the change once merged.
+- After the release that ships the lens, run the `breadth-completeness` benchmark suite (MattJColes/lgtmaybe-benchmarks, change `add-completeness-breadth-suite`) on the leaderboard models. Its cases assume this design's thresholds (three siblings, three-quarters co-occurrence, spellings), so a change to those needs a matching benchmark case review.
