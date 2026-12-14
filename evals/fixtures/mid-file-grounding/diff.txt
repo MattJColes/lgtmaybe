@@ -1,0 +1,17 @@
+diff --git a/billing/ledger.py b/billing/ledger.py
+index 4c1a836..b032247 100644
+--- a/billing/ledger.py
++++ b/billing/ledger.py
+@@ -305,9 +305,11 @@ def apply_refund(account: Account, amount: Decimal, reason: str) -> RefundResult
+     refunded = -sum(e.amount_minor for e in account.history if e.amount_minor < 0)
+     if refunded + amount > charged:
+         raise ValueError("refund exceeds what the account was charged")
++    if reason == "goodwill" and amount > GOODWILL_LIMIT:
++        raise RefundTooLarge(f"goodwill refunds are capped at {GOODWILL_LIMIT} {CURRENCY}")
+ 
+     account.balance_minor -= amount
+-    _record(account, -amount, "refund")
++    _record(account, -amount, f"refund: {reason}")
+     return RefundResult(account.account_id, amount, account.balance_minor)
+ 
+ 

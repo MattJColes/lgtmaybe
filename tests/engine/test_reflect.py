@@ -1268,3 +1268,303 @@ def test_room_exhausted_by_findings_sends_an_empty_diff() -> None:
     assert _HIGH in survivors
     assert _CTX.diff not in _user_text(provider.calls[0])
     assert notices
+
+
+# ---------------------------------------------------------------------------
+# grounding on the code around each finding (excerpts + outline)
+# ---------------------------------------------------------------------------
+
+# Room for the excerpts and the outline, but nowhere near the whole module: the
+# fast preset caps grounding at a quarter of this (5,000 tokens).
+_SLICE_CFG = ReviewConfig(provider=Provider.ollama, model="llama3", max_input_tokens=20_000)
+
+
+def _big_module(funcs: int = 400) -> tuple[str, list[tuple[str, int, int]]]:
+    """A long module of small functions, and the definitions ast-grep would report.
+
+    ``func_200`` sits in the middle and carries a marker, so a test can tell
+    whether the function a finding is about reached the auditor.
+    """
+    lines = ["import os", "import sys", ""]
+    defs: list[tuple[str, int, int]] = []
+    for i in range(funcs):
+        start = len(lines) + 1
+        body = "MIDDLE_MARKER" if i == 200 else f"x + {i}"
+        lines += [f"def func_{i}(x):", f"    y = {body}", f"    return y * {i}", ""]
+        defs.append((f"func_{i}", start, start + 2))
+    return "\n".join(lines) + "\n", defs
+
+
+def _finder(defs: list[tuple[str, int, int]], calls: list[str] | None = None):  # type: ignore[no-untyped-def]
+    """``named_definitions`` over an injected runner that reports *defs*.
+
+    The real parser runs on fake ast-grep output, so these tests never shell
+    out to the installed binary. *calls* records each scanned path.
+    """
+    from lgtmaybe.engine.boundaries import named_definitions
+
+    payload = json.dumps(
+        [
+            {
+                "range": {"start": {"line": s - 1}, "end": {"line": e - 1}},
+                "metaVariables": {"single": {"NAME": {"text": name}}},
+            }
+            for name, s, e in defs
+        ]
+    )
+
+    def find(text: str, path: str) -> list[tuple[str, int, int]]:
+        if calls is not None:
+            calls.append(path)
+        return named_definitions(
+            text, path, runner=lambda *_args: payload, find_binary=lambda: "ast-grep"
+        )
+
+    return find
+
+
+def _line_of(text: str, needle: str) -> int:
+    return next(i for i, line in enumerate(text.split("\n"), 1) if needle in line)
+
+
+def _finding_at(line: int, **update: object) -> ReviewFinding:
+    return _HIGH.model_copy(update={"line": line, **update})
+
+
+def test_a_mid_file_finding_reaches_the_auditor_when_the_file_is_far_over_budget() -> None:
+    """The blind spot: a head+tail cut of a large file dropped the very function
+    a mid-file finding is about. The excerpt keeps it, under its real line number."""
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    # Well past the fast preset's grounding cap (a quarter of the input budget).
+    assert count_tokens(module) > _SLICE_CFG.batching.max_input_tokens // 4
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_finding_at(line)], ctx, _SLICE_CFG, provider, find_definitions=_finder(defs))
+
+    user = _user_text(provider.calls[0])
+    assert f"{line} |     y = MIDDLE_MARKER" in user
+    assert f"{line - 1} | def func_200(x):" in user
+    assert "import sys" in user  # the opening lines ride along for import checks
+    assert "not shown]" in user
+
+
+def test_the_excerpt_outlines_the_other_definitions_with_line_numbers() -> None:
+    """Pruning a "never validated" claim needs to know what else the file holds:
+    the outline gives every other definition's first line, but not its body."""
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_finding_at(line)], ctx, _SLICE_CFG, provider, find_definitions=_finder(defs))
+
+    user = _user_text(provider.calls[0])
+    start_7 = _line_of(module, "def func_7(")
+    assert f"{start_7:>4} | def func_7(x):" in user
+    assert "y = x + 7\n" not in user  # the body stays elided
+    assert "outline" in user.lower()
+
+
+def test_a_small_file_is_sent_whole_without_a_scan() -> None:
+    calls: list[str] = []
+    module, defs = _big_module(funcs=5)
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings(
+        [_finding_at(5)], ctx, _SLICE_CFG, provider, find_definitions=_finder(defs, calls)
+    )
+
+    user = _user_text(provider.calls[0])
+    assert module.rstrip("\n") in user
+    assert "not shown]" not in user
+    assert calls == []
+
+
+def test_several_findings_in_one_file_show_their_spans_in_line_order() -> None:
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    l100 = _line_of(module, "y = x + 100")
+    l101 = _line_of(module, "y = x + 101")
+    l300 = _line_of(module, "y = x + 300")
+    findings = [_finding_at(l300), _finding_at(l100), _finding_at(l101), _finding_at(l101 + 1)]
+    provider = _fake_with_verdict({0: True, 1: True, 2: True, 3: True})
+
+    reflect_findings(findings, ctx, _SLICE_CFG, provider, find_definitions=_finder(defs))
+
+    user = _user_text(provider.calls[0])
+    first, second, third = (user.index(f"{n} |") for n in (l100, l101, l300))
+    assert first < second < third
+    # func_100 and func_101 sit a blank line apart: one piece, no marker between.
+    assert "not shown]" not in user[first:second]
+    assert "not shown]" in user[second:third]
+    assert "MIDDLE_MARKER" not in user
+
+
+def test_a_module_level_line_is_shown_in_a_fixed_window() -> None:
+    module, defs = _big_module()
+    lines = module.split("\n")
+    blank = _line_of(module, "return y * 250") + 1  # the blank line after func_250
+    lines[blank - 1] = "LIMIT = 10"
+    module = "\n".join(lines)
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    cfg = _SLICE_CFG.model_copy(
+        update={"batching": _SLICE_CFG.batching.model_copy(update={"context_lines": 6})}
+    )
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_finding_at(blank)], ctx, cfg, provider, find_definitions=_finder(defs))
+
+    user = _user_text(provider.calls[0])
+    assert f"{blank} | LIMIT = 10" in user
+    assert f"{blank - 6} |" in user and f"{blank + 6} |" in user
+    assert f"{blank + 7} |" not in user
+
+
+def test_no_definitions_found_falls_back_to_a_window() -> None:
+    """An unsupported language, or no ast-grep binary: a fixed window still shows
+    the finding's line rather than a head+tail cut that loses it."""
+    module, _defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_finding_at(line)], ctx, _SLICE_CFG, provider, find_definitions=_finder([]))
+
+    user = _user_text(provider.calls[0])
+    assert f"{line} |     y = MIDDLE_MARKER" in user
+
+
+def test_an_unanchored_finding_keeps_the_old_whole_file_grounding() -> None:
+    """Its line is a guess, so slicing on it would show the wrong code."""
+    calls: list[str] = []
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings(
+        [_finding_at(line, anchored=False)],
+        ctx,
+        _SLICE_CFG,
+        provider,
+        find_definitions=_finder(defs, calls),
+    )
+
+    user = _user_text(provider.calls[0])
+    assert "[truncated]" in user  # today's head+tail cut, as before
+    assert "not shown]" not in user
+    assert calls == []
+
+
+def test_a_line_past_the_end_or_on_the_base_side_keeps_the_old_grounding() -> None:
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    for finding in (_finding_at(99_999), _finding_at(10, side="LEFT")):
+        provider = _fake_with_verdict({0: True})
+        reflect_findings([finding], ctx, _SLICE_CFG, provider, find_definitions=_finder(defs))
+        user = _user_text(provider.calls[0])
+        assert "[truncated]" in user
+        assert "not shown]" not in user
+
+
+def test_a_test_file_that_fits_is_shown_whole_even_when_large() -> None:
+    """A test file is the evidence the missing-test carve-out turns on, so it is
+    shown whole whenever it fits, never cut down to the one test flagged."""
+    module, defs = _big_module(funcs=120)
+    assert count_tokens(module) > 1_500
+    ctx = _CTX.model_copy(update={"file_contents": {"tests/test_a.py": module}})
+    finding = _finding_at(10, path="tests/test_a.py")
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([finding], ctx, _SLICE_CFG, provider, find_definitions=_finder(defs))
+
+    user = _user_text(provider.calls[0])
+    assert module.rstrip("\n") in user
+
+
+def test_a_partly_shown_file_is_not_grounded_so_a_deferral_can_fetch_it() -> None:
+    """The deferral resolver skips grounded paths. A file shown only in excerpts
+    must stay fetchable, or a deferral naming it dead-ends and drops the finding."""
+    module, defs = _big_module(funcs=120)
+    assert count_tokens(module) > 1_500  # big enough to be shown as excerpts
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "y = x + 30")
+    # Room for the whole file on the recheck (and in the fetch budget).
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3", max_input_tokens=16_000)
+    provider = _ScriptedProvider([_needs_envelope(0, ["a.py"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"a.py": module})
+
+    survivors = reflect_findings(
+        [_finding_at(line)], ctx, cfg, provider, fetch_file=fetcher, find_definitions=_finder(defs)
+    )
+
+    assert fetcher.calls == ["a.py"]
+    assert "not shown]" in _user_text(provider.calls[0])
+    # The recheck shows the file the auditor asked for whole, once.
+    recheck = _user_text(provider.calls[1])
+    assert "not shown]" not in recheck
+    assert recheck.count("def func_119(x):") == 1
+    assert len(survivors) == 1
+
+
+def test_a_fetched_slice_never_replaces_head_text_and_is_shown_verbatim() -> None:
+    """Symbol deferrals may fetch a short slice of a file. It must not stand in
+    for that file's head text (the excerpt's line numbers come from the head),
+    and it is rendered as fetched, never re-sliced."""
+    module, defs = _big_module()
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    line = _line_of(module, "MIDDLE_MARKER")
+    fetched_slice = "def func_300(x):\n    return 'FETCHED'\n"
+    provider = _ScriptedProvider([_needs_envelope(0, ["a.py"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"a.py": fetched_slice})
+
+    reflect_findings(
+        [_finding_at(line)],
+        ctx,
+        _SLICE_CFG,
+        provider,
+        fetch_file=fetcher,
+        find_definitions=_finder(defs),
+    )
+
+    recheck = _user_text(provider.calls[1])
+    assert f"{line} |     y = MIDDLE_MARKER" in recheck  # head text, real numbering
+    assert f"--- a.py (fetched) ---\n{fetched_slice}" in recheck
+
+
+def test_a_secret_straddling_an_excerpt_boundary_is_still_redacted() -> None:
+    """Redact the whole file, then slice. Slicing first would cut the PEM block's
+    END marker away, so the pattern would no longer match the lines shown."""
+    module, defs = _big_module()
+    lines = module.split("\n")
+    line = _line_of(module, "MIDDLE_MARKER")
+    body = "MIIEowIBAAKCAQEAstraddlingSecretBase64BodyLine0123456789"
+    # The key opens inside func_200's span, which the fake ast-grep reports as
+    # ending on the key's first body line, and closes past it: the excerpt shows
+    # BEGIN and one body line, but not END.
+    lines[line] = '    KEY = """-----BEGIN RSA PRIVATE KEY-----'
+    lines[line + 1 : line + 4] = [body, body, '-----END RSA PRIVATE KEY-----"""']
+    module = "\n".join(lines)
+    defs = [(n, s, line + 2 if n == "func_200" else e) for n, s, e in defs]
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": module}})
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_finding_at(line)], ctx, _SLICE_CFG, provider, find_definitions=_finder(defs))
+
+    user = _user_text(provider.calls[0])
+    assert f"{line} |     y = MIDDLE_MARKER" in user
+    assert f"{line + 2} | [REDACTED]" in user
+    assert "straddlingSecret" not in user
+
+
+def test_the_auditor_is_told_elided_code_is_not_absent() -> None:
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_HIGH], _CTX, _CFG, provider)
+
+    system = provider.calls[0]["messages"][0]["content"].lower()
+    assert "not evidence" in system and "absent" in system
+    assert "outline" in system

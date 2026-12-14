@@ -47,6 +47,28 @@ about unshown code like any other. An unparseable audit keeps everything.
 - **WHEN** reflection defers a finding and the full PR diff leaves no room for fetched code
 - **THEN** the recheck retains patches for deferred findings and requested files, excluding unrelated patches so retrieved evidence reaches the auditor
 
+### Requirement: The auditor sees the code around each finding
+
+The audit SHALL show a flagged file whole when it is small, when a finding's
+line cannot be trusted (unanchored, base side, past the end), or when it is a
+test or doc file that fits; otherwise it SHALL show numbered excerpts (the
+opening lines and each finding's enclosing definition, or a window at module
+level) and an outline of the file's other definitions. Only whole files count
+as grounded, so a deferral can still fetch a partly shown one.
+<!-- anchor: quality.reflect-grounding -->
+
+#### Scenario: a finding in the middle of a file far over budget
+- **WHEN** a mid-file finding's file does not fit the grounding budget
+- **THEN** its enclosing function is shown under its real line numbers, not lost to a head-and-tail cut
+
+#### Scenario: a secret straddles an excerpt boundary
+- **WHEN** a PEM block starts inside the shown span and ends outside it
+- **THEN** it is still redacted, because the whole file is redacted before slicing
+
+#### Scenario: a deferral fetches a slice of a flagged file
+- **WHEN** fetched text exists for a path that also has head text
+- **THEN** the head text keeps its excerpt and the fetched text follows verbatim
+
 ### Requirement: One lens cannot flood a review
 
 A single (batch, lens) call SHALL contribute at most `max_findings_per_lens`

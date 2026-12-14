@@ -388,7 +388,12 @@ docstrings.
   attempt plus the required shape); either alone is ordinary prose, so do not
   widen it. Drops are counted in the summary, never silent.
 - **Reflection** (`engine/reflect.py`, `--no-reflect`): an unparseable verdict
-  keeps everything (**never silently drop a real finding**). `min_confidence`
+  keeps everything (**never silently drop a real finding**). Grounding
+  (`engine/grounding.py`) redacts each flagged file whole, then sends it whole
+  when small (`_WHOLE_FILE_TOKENS`), else numbered excerpts around each
+  finding plus an outline. Only whole files count as grounded, so a deferral
+  can fetch a partly shown one; deferral-fetched text never overwrites head
+  text. `min_confidence`
   default 0 (off); unscored findings survive. It drops cross-file false
   positives but carves out gap findings (performance, complexity, intent,
   spec). The test/doc carve-out is conditional: a "no test/doc" finding is
@@ -574,6 +579,7 @@ Where a check lives depends on whether it can be deterministic.
   `tests/evals/`; per-lens coverage in `tests/evals/test_fixtures.py`.
   Lens-specific fixtures: `counter-advice` (ponytail), `clean-change`
   (staying silent), `spec-delivery`, `cross-file-fp` and `unshown-code-fp` (codebase humility),
+  `mid-file-grounding` (reflection excerpts at a tight budget),
   `cross-file-recall` (`--mid-review-retrieval`), `happy-path-tests` (tests
   lens weak patterns), `related-tests` (`--related-tests`). A/B sweeps: `python -m
   evals.ab --sweep key=a,b`. Real-spend hosted e2e is label-gated in

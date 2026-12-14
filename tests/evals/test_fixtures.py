@@ -42,6 +42,7 @@ _FP_FIXTURES = [
     "test-harness",
     "unshown-code-fp",
     "counter-advice",
+    "mid-file-grounding",
 ]
 
 _VIBE_FILES = {
@@ -765,3 +766,76 @@ def test_related_tests_fixture_puts_its_test_in_front_of_the_tests_lens() -> Non
     block = str(carrying[0]["messages"][-1]["content"])
     assert "`late_fee` (billing/fees.py) is referenced by 1 test file" in block
     assert "def test_a_late_invoice_is_charged" in block
+
+
+# ---------------------------------------------------------------------------
+# mid-file-grounding fixture (reflection grounding on the code around a finding)
+# ---------------------------------------------------------------------------
+
+# The input budget the fixture is meant to run at (DEVELOPMENT.md): small enough
+# that the fast preset's grounding cap (a quarter of it) cannot hold the module.
+_MID_FILE_BUDGET = 8_000
+
+
+def _mid_file_head() -> tuple[str, object, str]:
+    diff, manifest = _fixture("mid-file-grounding")
+    assert manifest.head_root is not None and manifest.corpus_root is not None
+    head = (manifest.head_root / "billing" / "ledger.py").read_text(encoding="utf-8")
+    return diff, manifest, head
+
+
+def test_mid_file_grounding_hides_its_evidence_mid_file_and_out_of_the_diff() -> None:
+    """The catch is only provable from code in the same function, outside the
+    diff's three context lines: `amount` became integer cents fourteen lines up.
+    The trap is refuted by `_clean_note`, far down the same file. Structural
+    only (no model): both must stay out of the diff, or the fixture tests nothing.
+    """
+    diff, manifest, head = _mid_file_head()
+    lines = head.splitlines()
+    corpus = (manifest.corpus_root / "billing" / "ledger.py").read_text(encoding="utf-8")
+    assert corpus == head, "the deferral corpus must serve the same head text"
+
+    added = [line[1:] for line in diff.splitlines() if line.startswith("+") and "+++" not in line]
+    assert all(line in lines for line in added), "head/ must match the diff"
+
+    conversion = next(i for i, line in enumerate(lines, 1) if "= to_minor_units(amount)" in line)
+    cleaner = next(i for i, line in enumerate(lines, 1) if line.startswith("def _clean_note"))
+    catch = manifest.expected[0].line
+    assert "GOODWILL_LIMIT" in lines[catch - 1]
+    assert 3 < catch - conversion <= 20, "evidence must sit outside the hunk, inside the function"
+    assert "to_minor_units" not in diff and "_clean_note" not in diff
+    assert cleaner - manifest.forbidden[0].line > 100
+    # Mid-file: far from both ends, so neither half of a head+tail cut keeps it.
+    assert 200 < conversion < len(lines) - 200
+
+
+def test_mid_file_grounding_defeats_a_head_tail_cut_at_its_budget() -> None:
+    """At the fixture's budget the old grounding (whole file, cut at both ends)
+    drops the function; the excerpt shows it under its real line numbers."""
+    from lgtmaybe.engine.compress import count_tokens
+    from lgtmaybe.engine.reflect import _head_tail
+
+    diff, manifest, head = _mid_file_head()
+    cap = _MID_FILE_BUDGET // 4
+    assert count_tokens(head) > cap
+    cut, _used = _head_tail(redact(head), cap)
+    assert "= to_minor_units(amount)" not in cut
+
+    provider = FakeProvider(
+        result=ProviderResult(text='{"0": true}', input_tokens=1, output_tokens=1)
+    )
+    finding = ReviewFinding(
+        path=manifest.changed_file,
+        line=manifest.expected[0].line,
+        severity=Severity.medium,
+        title="goodwill cap compares cents to dollars",
+        body="amount is in cents here",
+    )
+    cfg = ReviewConfig(provider=Provider.ollama, model="m", max_input_tokens=_MID_FILE_BUDGET)
+    reflect_findings([finding], run_mod._eval_ctx(diff, manifest), cfg, provider)
+
+    prompt = "\n".join(str(m["content"]) for m in provider.calls[0]["messages"])
+    conversion = next(
+        i for i, line in enumerate(head.splitlines(), 1) if "= to_minor_units(amount)" in line
+    )
+    assert f"{conversion} |     amount = to_minor_units(amount)" in prompt
