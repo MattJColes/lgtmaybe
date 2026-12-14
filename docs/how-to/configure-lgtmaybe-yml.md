@@ -42,6 +42,7 @@ your CI secrets.
   - [risk](#risk)
   - [pr_labels](#pr_labels)
   - [finding_rules](#finding_rules)
+  - [co_change](#co_change)
   - [summary_template](#summary_template)
   - [resolve_fixed](#resolve_fixed)
   - [extra_lenses](#extra_lenses)
@@ -787,6 +788,47 @@ finding_rules:
   - match: {category: documentation}
     action: {set_severity: info}
 ```
+
+Default: no rules.
+
+### co_change
+
+[Co-change rules](../reference/glossary.md#co-change-rule) name files that
+should change together. Each rule has a `when` glob and a list of `expect`
+globs. The globs work like `include_paths`: a `**/` prefix also matches at the
+repo root.
+
+A rule is broken when the pull request changes a file that matches `when`, but
+no file that matches any `expect` glob. The review then reports one finding per
+broken rule. It names the rule, the files that matched it and the globs that
+nothing matched.
+
+```yaml
+co_change:
+  - when: "src/billing/**"
+    expect: ["tests/billing/**", "docs/billing.md"]
+    severity: low   # optional; info, low, medium, high or critical
+```
+
+How the check behaves:
+
+- It is a plain path match. No model sees it, so
+  [reflection](../reference/glossary.md#reflection) cannot drop it.
+- It has no line, so it shows in the review body under "Additional findings",
+  never as an inline comment.
+- It looks at every file the pull request changes. An
+  [incremental review](../reference/glossary.md#incremental-review) still counts
+  a test added in an earlier commit.
+- A file the pull request deletes never triggers a rule. Deleting old billing
+  code alone is fine. A deleted `expect` file still counts as a change.
+- `min_severity`, `ignore_fingerprints`, `finding_rules` and `fail_on` treat it
+  like any other finding. Its category is `scan:co-change`, so a finding rule
+  can re-grade or drop it. An inline `# lgtmaybe: ignore` comment cannot hide
+  it.
+
+A rule with no `when`, an empty `expect` list or an unknown key fails when the
+config loads. Rules come from your trusted config only, never from the pull
+request.
 
 Default: no rules.
 

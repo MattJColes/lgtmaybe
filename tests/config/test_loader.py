@@ -491,3 +491,34 @@ def test_an_unknown_category_is_still_rejected(tmp_path) -> None:
     )
     with pytest.raises(ValueError, match="architecure"):
         load_config(config_path=cfg_file)
+
+
+def test_co_change_rules_load_from_repo_config(tmp_path):
+    """`co_change` is YAML-only (a list of objects, like finding_rules)."""
+    cfg_file = tmp_path / ".lgtmaybe.yml"
+    cfg_file.write_text(
+        "provider: ollama\n"
+        "model: qwen3.6:27b\n"
+        "co_change:\n"
+        "  - when: 'src/billing/**'\n"
+        "    expect: ['tests/billing/**', 'docs/billing.md']\n"
+        "    severity: medium\n",
+        encoding="utf-8",
+    )
+
+    cfg = load_config(config_path=cfg_file)
+
+    (rule,) = cfg.co_change
+    assert rule.when == "src/billing/**"
+    assert rule.expect == ["tests/billing/**", "docs/billing.md"]
+    assert rule.severity == "medium"
+
+
+def test_a_co_change_rule_without_expect_fails_loudly(tmp_path):
+    cfg_file = tmp_path / ".lgtmaybe.yml"
+    cfg_file.write_text(
+        "provider: ollama\nmodel: m\nco_change:\n  - when: 'src/**'\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="expect"):
+        load_config(config_path=cfg_file)

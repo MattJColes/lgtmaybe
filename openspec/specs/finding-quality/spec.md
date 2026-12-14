@@ -139,6 +139,33 @@ applied just before posting. Deliberately not a hook: no user code ever runs.
 - **WHEN** a rule matches `category: complexity` under `legacy/**`
 - **THEN** the action applies with no user code executed
 
+### Requirement: Declared co-change rules are checked without a model
+
+A `co_change` rule SHALL be reported as one deterministic finding when a
+changed, not deleted, file matches its `when` glob and no changed file matches
+any of its `expect` globs (the path filters' globs), judged on the whole pull
+request. The finding (`scan:co-change`) has no line, so it lands in the review
+body, and it skips reflection, the scan cap and the unanchored floor. No rules
+means no change.
+<!-- anchor: quality.co-change -->
+
+#### Scenario: billing code changes without its tests
+- **WHEN** a rule says `src/billing/**` expects `tests/billing/**` and only `src/billing/a.py` changes
+- **THEN** the review body names the rule, `src/billing/a.py` and the unmet glob
+
+#### Scenario: an earlier commit added the test
+- **WHEN** an incremental run's increment touches only `src/billing/a.py`
+- **THEN** the CLI judged the full PR before scoping (`PRContext.co_change`),
+  so the test changed earlier satisfies the rule
+
+#### Scenario: the PR writes a pragma on the matched file
+- **WHEN** `# lgtmaybe: ignore` sits on the finding's placeholder line
+- **THEN** the finding still posts: the rule is maintainer config
+
+#### Scenario: the pull request only deletes billing code
+- **WHEN** every `src/billing/**` file in the change is deleted
+- **THEN** no rule is broken
+
 ### Requirement: Deferred verdicts resolve real definitions
 
 A deferred cross-file symbol SHALL be located structurally with ast-grep in a

@@ -30,6 +30,12 @@ quality.rules:
     has: { field: name, regex: '^apply_finding_rules$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+quality.co-change:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^broken_rules$' }
+  files: [src/lgtmaybe/engine/cochange.py]
+
 quality.symbol-resolution:
   - rule:
       kind: function_definition
