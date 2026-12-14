@@ -306,8 +306,10 @@ EARLIER block on its own uncached block, told they are kept, and asked (schema
 first call's findings minus valid withdrawals, plus the new ones. A withdrawal
 naming an index outside the list is ignored; one naming a `security` or
 `critical` finding is refused and the finding kept. Every honoured or refused
-withdrawal is logged and counted in the summary. Withdrawals are honoured only
-from a re-run that parsed whole on its first attempt.
+withdrawal is logged (indices and counts only) and counted in the summary.
+Withdrawals are read only from the envelope the findings came from (none when
+the reply holds two envelopes), and honoured only when the primary model
+answered the first request.
 <!-- anchor: engine.retrieval-withdraw -->
 
 #### Scenario: the fetched code disproves an earlier finding
@@ -319,9 +321,15 @@ from a re-run that parsed whole on its first attempt.
 - **WHEN** the re-run withdraws a `security` (or `critical`) finding
 - **THEN** the finding is kept and the summary names the refused withdrawal
 
-#### Scenario: the re-run does not parse
-- **WHEN** the re-run is unparseable, cut off, or answered by a recovery rung
+#### Scenario: the re-run does not parse, or not on the first try
+- **WHEN** the re-run is unparseable, cut off, answered by a recovery rung, or
+  answered after an adapter retry or by a fallback model
 - **THEN** every first-call finding is kept
+
+#### Scenario: an example object precedes the answer
+- **WHEN** a `{"withdraw": [...]}` example comes before the real envelope,
+  which says `"withdraw": []`
+- **THEN** nothing is withdrawn
 
 ### Requirement: Related tests ride the tests lens and reflection, opt-in
 

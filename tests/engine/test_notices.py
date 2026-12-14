@@ -97,3 +97,12 @@ class TestWithdrawnNotice:
 
         assert "refused" in notice
         assert "security" in notice
+
+
+def test_a_refused_withdrawal_promises_only_what_the_withdrawal_step_does() -> None:
+    """Reflection, suppression and the severity floors can still remove the
+    finding later; the notice must not claim it stays posted."""
+    [notice] = _build_notices(_notice_state(withdraw_refused=2))
+
+    assert "stays posted" not in notice
+    assert "kept" in notice

@@ -28,6 +28,7 @@ from lgtmaybe.core.models import (
     CO_CHANGE_CATEGORY,
     SCAN_CATEGORY_PREFIX,
     PRContext,
+    ProviderResult,
     RerunResult,
     ReviewCategory,
     ReviewConfig,
@@ -53,7 +54,7 @@ from .notices import (
     _NoticeState,
     _summary_line,
 )
-from .parse import ParseError, parse_findings, parse_needs, parse_withdrawals
+from .parse import ParseError, parse_findings, parse_needs, parse_rerun
 from .profiling import profiler
 from .prompt import (
     CODE_HEALTH_GROUP,
@@ -1081,6 +1082,24 @@ class LLMReviewEngine:
         )
         return kept + retry, None
 
+    def _first_answer_from_primary(self, result: ProviderResult) -> bool:
+        """Whether *result* is the primary model's answer to the first request.
+
+        A withdrawal deletes a finding, so it is honoured only from the answer
+        the re-run prompt was written for. ``attempts`` above 1 means the adapter
+        re-sent something (a transient error, an empty reply, a schema-less
+        re-ask, or the primary failing over to the fallback, whose attempts are
+        added to the primary's), and the answer may not be the one asked for. A
+        result naming a model other than the resolved primary is a fallback's,
+        whatever its count says. An adapter that names no model claims nothing
+        about one, so only the count decides there.
+        """
+        if result.attempts != 1:
+            return False
+        recovery = self._recovery()
+        primary = recovery.model if recovery is not None else None
+        return not (result.model and primary and result.model != primary)
+
     def _complete_lens(
         self,
         messages: list[Message],
@@ -1121,10 +1140,12 @@ class LLMReviewEngine:
         ``recovery._Reissue``.
 
         ``withdrawals`` is a retrieval re-run's sink (see
-        :meth:`_review_with_context`): the ``withdraw`` entries of a reply that
-        parsed whole are appended to it. Only this success path fills it, and the
-        ladder never passes it on, so a re-run answered by a recovery rung (a
-        repair, a step-down) keeps every first-call finding.
+        :meth:`_review_with_context`): the ``withdraw`` entries of the envelope
+        the findings came from are appended to it, and only when the primary
+        model answered on the adapter's first request. Only this success path
+        fills it, and the ladder never passes it on, so a re-run answered by a
+        recovery rung (a repair, a step-down, an escalation) or by an adapter
+        retry or fallback keeps every first-call finding.
         """
         ladder = self._ladder()
         opts: dict[str, Any] = {"response_format": response_format} if response_format else {}
@@ -1158,8 +1179,12 @@ class LLMReviewEngine:
             )
         elapsed = time.perf_counter() - started
         ladder._note_answering_model(result, lens, run)
+        withdrawn: list[Withdrawal] = []
         try:
-            findings = parse_findings(result.text)
+            if withdrawals is None:
+                findings = parse_findings(result.text)
+            else:
+                findings, withdrawn = parse_rerun(result.text)
         except ParseError as exc:
             if not exc.truncated:
                 return ladder._unparseable(
@@ -1194,8 +1219,8 @@ class LLMReviewEngine:
             result,
             findings=len(findings),
         )
-        if withdrawals is not None:
-            withdrawals.extend(parse_withdrawals(result.text))
+        if withdrawals is not None and self._first_answer_from_primary(result):
+            withdrawals.extend(withdrawn)
         if on_needs is not None:
             needs = parse_needs(result.text)
             if needs:

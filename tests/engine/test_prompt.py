@@ -1162,6 +1162,16 @@ class TestRerunDeltaAsk:
 
         assert len(listed) < 400
 
+    def test_a_secret_straddling_the_title_cut_is_redacted_first(self) -> None:
+        """Cutting first can drop a quoted credential's closing quote, and the
+        quoted-password pattern then no longer matches what is left."""
+        from lgtmaybe.engine.prompt import earlier_findings_list
+
+        title = "x" * 135 + ' password = "hunter2-correct-horse-battery"'
+        listed = earlier_findings_list([self._finding(title=title)])
+
+        assert "hunter2" not in listed
+
     def test_the_ask_names_the_withdraw_shape_and_the_expected_empty_answer(self) -> None:
         from lgtmaybe.engine.prompt import RERUN_INSTRUCTION
 

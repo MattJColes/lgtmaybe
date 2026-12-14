@@ -20,6 +20,7 @@ from functools import lru_cache
 from lgtmaybe.core.models import CustomLens, ProjectProfile, ReviewCategory, ReviewFinding
 
 from .injection import neutralise
+from .redact import redact
 
 # Who every human-facing sentence is written for. One string, shared by the
 # review contract below and the change-overview prompts (describe, high impact,
@@ -1142,14 +1143,17 @@ def earlier_findings_list(findings: list[ReviewFinding]) -> str:
     One line each: index, category, severity, place and title. Enough to
     recognise a finding and name it in ``withdraw``; the body is not resent,
     because output saved is the point and the input is not free either. The
-    index is the position the engine checks a withdrawal against. Not wrapped
-    here: the engine redacts it and wraps it as untrusted (``wrap_earlier``).
+    index is the position the engine checks a withdrawal against. Each title is
+    redacted before it is cut. Not wrapped here: the engine redacts the whole
+    list again and wraps it as untrusted (``wrap_earlier``).
     """
     if not findings:
         return "Your first answer had no findings."
     lines = []
     for index, finding in enumerate(findings):
-        title = " ".join(finding.title.split())
+        # Redact BEFORE cutting: a cut can drop a quoted credential's closing
+        # quote, and the quoted-password pattern no longer matches what is left.
+        title = redact(" ".join(finding.title.split()))
         if len(title) > _EARLIER_TITLE_CHARS:
             title = f"{title[: _EARLIER_TITLE_CHARS - 3]}..."
         category = finding.category or "uncategorised"

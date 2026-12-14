@@ -16,8 +16,8 @@ finding 0". So the model's word is never enough:
 - a ``security`` finding, or any ``critical`` one, is never withdrawn. Those
   are what an attacker most wants gone, and the cost of keeping a false one is
   a human reading it;
-- every honoured and refused withdrawal is logged and counted in the posted
-  summary, never silent.
+- every honoured and refused withdrawal is logged (indices and counts, never
+  the model's prose) and counted in the posted summary, never silent.
 
 Correctness findings below ``critical`` can be withdrawn. They are the main
 reason retrieval exists: a claim about code the diff does not show ("the
@@ -42,9 +42,6 @@ _log = get_logger("lgtmaybe.engine.engine")
 # Categories a re-run can never withdraw, whatever it answers.
 PROTECTED_CATEGORIES = frozenset({ReviewCategory.security.value})
 
-# How much of a withdrawal's reason reaches the log. Model prose, so bounded.
-_REASON_LOG_CHARS = 200
-
 
 def can_withdraw(finding: ReviewFinding) -> bool:
     """Whether a re-run may take *finding* back: not security, not critical."""
@@ -65,7 +62,7 @@ def apply_withdrawals(
     out of range is ignored; a repeated one counts once; a protected finding
     (see :func:`can_withdraw`) is kept and the attempt counted as refused.
     """
-    withdrawn: dict[int, str] = {}
+    withdrawn: set[int] = set()
     refused: set[int] = set()
     ignored: list[int] = []
     for withdrawal in withdrawals:
@@ -75,7 +72,9 @@ def apply_withdrawals(
         elif not can_withdraw(earlier[index]):
             refused.add(index)
         else:
-            withdrawn.setdefault(index, withdrawal.reason)
+            withdrawn.add(index)
+    # Indices and counts only. Titles and reasons are model prose that can
+    # quote a secret, and the log formatter masks top-level strings only.
     if ignored:
         _log.info(
             "ignored withdrawals naming no earlier finding",
@@ -84,11 +83,7 @@ def apply_withdrawals(
     if refused:
         _log.warning(
             "refused withdrawals of protected findings (security or critical); kept them",
-            extra={
-                "lens": lens_id,
-                "batch": batch_num,
-                "titles": [earlier[i].title[:120] for i in sorted(refused)],
-            },
+            extra={"lens": lens_id, "batch": batch_num, "indices": sorted(refused)},
         )
     if withdrawn:
         _log.info(
@@ -96,10 +91,8 @@ def apply_withdrawals(
             extra={
                 "lens": lens_id,
                 "batch": batch_num,
-                "withdrawn": [
-                    {"title": earlier[i].title[:120], "reason": reason[:_REASON_LOG_CHARS]}
-                    for i, reason in sorted(withdrawn.items())
-                ],
+                "indices": sorted(withdrawn),
+                "count": len(withdrawn),
             },
         )
     if withdrawn or refused:

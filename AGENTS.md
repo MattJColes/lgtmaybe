@@ -349,8 +349,9 @@ docstrings.
   (EARLIER block, redacted) and answers only the delta: new findings plus
   `withdraw` (`RerunResult`). Withdrawals (`engine/withdraw.py`) need a valid
   index and a reason, are counted in the summary, and **never touch a
-  `security` or `critical` finding**; an unclean re-run keeps every first-call
-  finding. Off by default
+  `security` or `critical` finding**; they come only from the findings'
+  own envelope, on the primary's first request, else every first-call
+  finding is kept. Off by default
   because the worst case is one extra call per (batch, lens) and the recall win
   is unmeasured.
 - **Tests lens weak patterns** (`prompt._WEAK_TESTS`, shared by the tests lens

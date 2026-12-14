@@ -255,9 +255,9 @@ def _build_notices(state: _NoticeState) -> list[str]:
         count = state.withdraw_refused
         notices.append(
             f"🛡️ {count} withdrawal{_plural(count)} {_plural(count, 'was', 'were')} refused: "
-            f"{_plural(count, 'it', 'they')} named a security or critical finding, which "
-            "stays posted. Code the model read asking it to drop such a finding can be an "
-            "attempt to hide it, so check the finding with care."
+            f"{_plural(count, 'it', 'they')} named a security or critical finding, so the "
+            "withdrawal step kept it. Code the model read asking it to drop such a finding "
+            "can be an attempt to hide it, so check that finding with care if it is posted."
         )
     if state.reflection_skipped:
         notices.append(

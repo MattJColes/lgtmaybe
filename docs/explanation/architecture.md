@@ -307,7 +307,10 @@ the PR) and any custom lenses join the same fan-out.
       ignored;
     - a `security` finding, or any `critical` one, is never withdrawn;
     - every withdrawal, and every refused one, is counted in the summary;
-    - a re-run that does not parse cleanly keeps every earlier finding.
+    - withdrawals are read only from the same JSON object as the new
+      findings;
+    - a re-run that does not parse cleanly, or that needed a retry or a
+      fallback model, keeps every earlier finding.
 
     The cost is up to one extra model call per (batch, lens), which is why it
     ships off.

@@ -15,8 +15,11 @@ guards still apply, and the first call's findings are never lost.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any
+
+import pytest
 
 from lgtmaybe.core.models import (
     PRContext,
@@ -538,3 +541,133 @@ class TestRerunSchema:
         withdrawal = rerun["$defs"]["Withdrawal"]
         assert withdrawal.get("additionalProperties") is False
         assert set(withdrawal["required"]) == {"index", "reason"}
+
+
+class TestReviewFixes:
+    """Review of #921: withdrawals must come from the answer itself, on the first
+    request to the primary model, and never leak model prose into logs."""
+
+    def test_an_example_object_before_the_real_answer_withdraws_nothing(self) -> None:
+        """An example `{"withdraw": [...]}` ahead of the real envelope must not
+        take back a finding the real envelope keeps (`withdraw: []`)."""
+        answer = (
+            'For example: {"withdraw": [{"index": 0, "reason": "example only"}]}\n'
+            + json.dumps({"findings": [], "withdraw": []})
+        )
+        provider = _ScriptedProvider(_needs_json("pkg/ledger.py", findings=[_finding()]), answer)
+        fetch = _reader({"pkg/ledger.py": _LEDGER})
+
+        findings, summary = LLMReviewEngine(provider, fetch_file=fetch).review(
+            _CTX, _correctness_cfg()
+        )
+
+        assert [f.title for f in findings] == ["re-run corrupts the ledger"]
+        assert "withdrawn" not in summary
+
+    def test_a_rerun_answered_after_a_provider_retry_withdraws_nothing(self) -> None:
+        """The adapter re-sent the request (an empty reply, a schema-less re-ask,
+        a transient error): the answer is not the first attempt, so it may not
+        take a finding back."""
+
+        class _Retried(_ScriptedProvider):
+            def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+                result = super().complete(messages, model, **opts)
+                if len(self.calls) == 2:
+                    return result.model_copy(update={"attempts": 2})
+                return result
+
+        provider = _Retried(
+            _needs_json("pkg/ledger.py", findings=[_finding()]),
+            _delta_json(withdraw=[{"index": 0, "reason": "guarded in the helper"}]),
+        )
+        fetch = _reader({"pkg/ledger.py": _LEDGER})
+
+        findings, summary = LLMReviewEngine(provider, fetch_file=fetch).review(
+            _CTX, _correctness_cfg()
+        )
+
+        assert [f.title for f in findings] == ["re-run corrupts the ledger"]
+        assert "withdrawn" not in summary
+
+    def test_a_rerun_answered_by_another_model_withdraws_nothing(self) -> None:
+        """A fallback model answered (the adapter switched on its own): its say
+        about the primary's findings is not the first attempt either."""
+
+        class _Recovering(_ScriptedProvider):
+            model = "openai/primary"
+
+            def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+                result = super().complete(messages, model, **opts)
+                answered = "openai/fallback" if len(self.calls) == 2 else self.model
+                return result.model_copy(update={"model": answered})
+
+            def lower_reasoning_effort(self) -> None:
+                return None
+
+            def disable_reasoning(self) -> None:
+                return None
+
+            def escalate_model(self) -> None:
+                return None
+
+            def input_budget(self) -> None:
+                return None
+
+            def sends_response_format(self, model: str) -> bool:
+                return True
+
+            def drop_response_format(self, model: str, reason: str) -> None:
+                return None
+
+        provider = _Recovering(
+            _needs_json("pkg/ledger.py", findings=[_finding()]),
+            _delta_json(withdraw=[{"index": 0, "reason": "guarded in the helper"}]),
+        )
+        fetch = _reader({"pkg/ledger.py": _LEDGER})
+
+        findings, summary = LLMReviewEngine(provider, fetch_file=fetch).review(
+            _CTX, _correctness_cfg()
+        )
+
+        assert [f.title for f in findings] == ["re-run corrupts the ledger"]
+        assert "withdrawn" not in summary
+
+    def test_withdrawal_logs_carry_indices_and_counts_not_prose(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The log formatter masks top-level strings only; a title or reason
+        nested in a list would reach the log unmasked. So log no prose at all."""
+        from lgtmaybe.core.models import ReviewFinding, Severity, Withdrawal
+        from lgtmaybe.engine.run import _RunState
+        from lgtmaybe.engine.withdraw import apply_withdrawals
+
+        secret = "AKIA" + "B" * 16
+        earlier = [
+            ReviewFinding(
+                path="a.py",
+                line=1,
+                severity=Severity.high,
+                title=f"title {secret}",
+                body="b",
+                category=category,
+            )
+            for category in ("correctness", "security")
+        ]
+        caplog.set_level(logging.DEBUG)
+
+        apply_withdrawals(
+            earlier,
+            [
+                Withdrawal(index=0, reason=f"reason {secret}"),
+                Withdrawal(index=1, reason=f"reason {secret}"),
+                Withdrawal(index=9, reason="out of range"),
+            ],
+            lens_id="correctness",
+            batch_num=1,
+            state=_RunState(),
+        )
+
+        assert caplog.records, "withdrawals are still logged"
+        for record in caplog.records:
+            assert secret not in repr(record.__dict__)
+            assert "title " not in repr(record.__dict__)
