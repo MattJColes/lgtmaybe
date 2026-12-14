@@ -110,11 +110,13 @@ jobs:
           # model ID","code": 400}` on every lens, so the review posted a
           # failure instead of a review.
           model: "deepseek/deepseek-v4.1-flash-1017"
-          # The pinned pro snapshot is the last rung only: a healthy call never
-          # reaches it, and a truncated one gets a split, a lower effort and
-          # reasoning off on flash first. At several times flash's per-call
-          # price it is insurance against a lost lens, not a second reviewer.
-          fallback_model: "deepseek/deepseek-v4-pro-0813"
+          # GLM 5.3 Flash, the previous dogfood model, is the last rung only: a
+          # healthy call never reaches it, and a truncated one gets a split, a
+          # lower effort and reasoning off on DeepSeek first. A different model
+          # family fails differently, so a lens DeepSeek keeps losing gets a
+          # real second try, and at under half DeepSeek Flash's per-token price
+          # the rescue costs less than the call it replaces.
+          fallback_model: "z-ai/glm-5.3-flash"
           # No `temperature` override: the 1.0 that sat here was Gemini 3's
           # documented requirement (its guide warns lower values loop), not
           # ours. lgtmaybe's 0.0 default is back for reproducible reviews.

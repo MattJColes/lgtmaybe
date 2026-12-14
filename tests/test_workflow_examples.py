@@ -139,6 +139,10 @@ def test_dogfood_workflow_reviews_with_the_image_it_builds() -> None:
 def test_dogfood_reviews_with_a_benchmarked_deepseek_model_on_openrouter() -> None:
     """The dogfood review runs DeepSeek through OpenRouter, on a measured model.
 
+    The fallback is GLM 5.3 Flash: a different model family, so a lens that
+    DeepSeek keeps failing on gets a second opinion rather than a bigger copy of
+    the same model.
+
     The primary model must be one the model guide scores, by its exact
     OpenRouter id, so the reviews on this repo come from a model whose recall and
     precision we have numbers for. A pinned snapshot id also keeps the model from
@@ -153,15 +157,15 @@ def test_dogfood_reviews_with_a_benchmarked_deepseek_model_on_openrouter() -> No
     assert inputs["provider"] == "openrouter"
     assert inputs["api_key"] == "${{ secrets.OPENROUTER_API_KEY }}"
     assert inputs["model"].startswith("deepseek/")
-    assert inputs["fallback_model"].startswith("deepseek/")
-    assert inputs["fallback_model"] != inputs["model"]
+    assert inputs["fallback_model"] == "z-ai/glm-5.3-flash"
 
     guide = (_REPO_ROOT / "docs" / "how-to" / "choose-a-review-model.md").read_text(
         encoding="utf-8"
     )
-    assert f"| `{inputs['model']}` |" in guide, (
-        f"{inputs['model']} has no score in docs/how-to/choose-a-review-model.md"
-    )
+    for slot in ("model", "fallback_model"):
+        assert f"| `{inputs[slot]}` |" in guide, (
+            f"{inputs[slot]} has no score in docs/how-to/choose-a-review-model.md"
+        )
 
 
 def test_starter_workflows_use_the_published_image() -> None:
