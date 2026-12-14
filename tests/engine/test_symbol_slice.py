@@ -316,3 +316,136 @@ def test_a_name_defined_twice_in_one_piece_is_labelled_once() -> None:
 
     assert rendered is not None
     assert "[lines 1-7: twin]" in rendered.splitlines()
+
+
+def test_a_field_decorator_is_never_attached_to_the_next_method() -> None:
+    """``@Input() limit = 1;`` belongs to the field, not the method under it.
+    Attached by line adjacency, it was elided with that method, and the field
+    the target reads went with it."""
+    src = (
+        'import { Input } from "@angular/core";\n'  # 1
+        "\n"  # 2
+        "export class Box {\n"  # 3
+        "  @Input() limit = 1;\n"  # 4
+        "  other(): number {\n"  # 5
+        "    const a = 1;\n"  # 6
+        "    const b = 2;\n"  # 7
+        "    const c = 3;\n"  # 8
+        "    const d = 4;\n"  # 9
+        "    const e = 5;\n"  # 10
+        "    return a + b + c + d + e;\n"  # 11
+        "  }\n"  # 12
+        "\n"  # 13
+        "  target(): number {\n"  # 14
+        "    return this.limit;\n"  # 15
+        "  }\n"  # 16
+        "}\n"  # 17
+    )
+
+    rendered = slice_symbols(src, "src/box.ts", ["target"])
+
+    assert rendered is not None
+    lines = rendered.splitlines()
+    assert "  @Input() limit = 1;" in lines
+    assert "  target(): number {" in lines
+    assert "    const a = 1;" not in lines
+
+
+def test_a_rust_attribute_belongs_to_the_item_on_its_own_line() -> None:
+    src = (
+        "struct S;\n"  # 1
+        "impl S {\n"  # 2
+        "    #[allow(dead_code)] const A: u32 = 1;\n"  # 3
+        "    fn go(&self) -> u32 {\n"  # 4
+        "        let a = 1;\n"  # 5
+        "        let b = 2;\n"  # 6
+        "        let c = 3;\n"  # 7
+        "        let d = 4;\n"  # 8
+        "        a + b + c + d\n"  # 9
+        "    }\n"  # 10
+        "    #[inline]\n"  # 11
+        "    fn two(&self) -> u32 { Self::A }\n"  # 12
+        "}\n"  # 13
+    )
+
+    rendered = slice_symbols(src, "src/lib.rs", ["two"])
+
+    assert rendered is not None
+    lines = rendered.splitlines()
+    assert "    #[allow(dead_code)] const A: u32 = 1;" in lines
+    assert "    #[inline]" in lines
+    assert "        let a = 1;" not in lines
+
+
+def test_a_class_header_sharing_a_line_with_an_elided_method_is_kept() -> None:
+    """The class header and a field share line 2 with ``other``'s opening. Eliding
+    ``other`` by whole lines erased the class and its field with it."""
+    src = (
+        'import { x } from "y";\n'  # 1
+        "export class Box { limit = 1; other(): number {\n"  # 2
+        "    const a = 1;\n"  # 3
+        "    const b = 2;\n"  # 4
+        "    const c = 3;\n"  # 5
+        "    const d = 4;\n"  # 6
+        "    const e = 5;\n"  # 7
+        "    const f = 6;\n"  # 8
+        "    return a + b + c + d + e + f;\n"  # 9
+        "  }\n"  # 10
+        "  target(): number { return this.limit; }\n"  # 11
+        "}\n"  # 12
+    )
+
+    rendered = slice_symbols(src, "src/box.ts", ["target"])
+
+    assert rendered is not None
+    lines = rendered.splitlines()
+    assert "export class Box { limit = 1; other(): number {" in lines
+    assert "  target(): number { return this.limit; }" in lines
+    assert "    const a = 1;" not in lines
+
+
+def test_module_code_sharing_a_line_with_an_elided_function_is_kept() -> None:
+    src = (
+        "function other() {\n"  # 1
+        + "".join(f"  const v{i} = {i};\n" for i in range(8))  # 2-9
+        + "  return 0;\n"  # 10
+        "} const LIMIT = 2;\n"  # 11
+        "\n"  # 12
+        "function target() {\n"  # 13
+        "  return LIMIT;\n"  # 14
+        "}\n"  # 15
+    )
+
+    rendered = slice_symbols(src, "src/a.js", ["target"])
+
+    assert rendered is not None
+    lines = rendered.splitlines()
+    assert "} const LIMIT = 2;" in lines
+    assert "  const v3 = 3;" not in lines
+
+
+def test_a_decorated_blocks_own_opening_line_is_never_shared() -> None:
+    """The decorator rule only matches when everything between a decorator and
+    its owner is more decorators or comments, so text before the owner on its
+    own line always belongs to the block. Checking that line for leading code
+    would keep ``/* why */ other() {`` and leak a slice of an elided body."""
+    src = (
+        'import { A } from "a";\n'  # 1
+        "export class Box {\n"  # 2
+        "  @A()\n"  # 3
+        "  /* why */ other(): number {\n"  # 4
+        + "".join(f"    const v{i} = {i};\n" for i in range(8))  # 5-12
+        + "    return 0;\n"  # 13
+        "  }\n"  # 14
+        "  target(): number { return 1; }\n"  # 15
+        "}\n"  # 16
+    )
+
+    rendered = slice_symbols(src, "src/box.ts", ["target"])
+
+    assert rendered is not None
+    lines = rendered.splitlines()
+    assert "  @A()" not in lines
+    assert "  /* why */ other(): number {" not in lines
+    assert "export class Box {" in lines
+    assert "  target(): number { return 1; }" in lines

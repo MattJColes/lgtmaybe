@@ -80,6 +80,8 @@ class _LangSpec(NamedTuple):
     #: them. Empty where they already sit inside the definition's own range
     #: (Java annotations) or the language has none.
     decorators: tuple[str, ...] = ()
+    #: Comment kinds that may sit between a decorator and its definition.
+    comments: tuple[str, ...] = ("comment",)
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -153,6 +155,7 @@ _LANGS: dict[str, _LangSpec] = {
         ),
         ("identifier", "field_identifier"),
         ("attribute_item",),
+        ("line_comment", "block_comment"),
     ),
     "ruby": _LangSpec((".rb",), ("method", "singleton_method", "class", "module")),
 }
@@ -177,6 +180,12 @@ def outline_rule(path: str) -> str | None:
     with its own name as ``$NAME``) and, where the language has them,
     ``lgtmaybe-outline-decorators``. One subprocess rather than three, since a
     symbol slice needs all of them. None for an unsupported extension.
+
+    A decorator is matched only when the AST says which definition owns it: its
+    run of following siblings, past further decorators and comments, must end
+    at a definition, captured as ``$OWNER``. A decorator owned by something else
+    (a TypeScript field's ``@Input()``) never matches, so it can never be
+    attached to the definition that happens to start on the next line.
     """
     by_ext = _BY_EXT.get(Path(path).suffix.lower())
     if by_ext is None:
@@ -192,9 +201,15 @@ def outline_rule(path: str) -> str | None:
     ]
     if spec.decorators:
         decorators = ", ".join(f"{{kind: {k}}}" for k in spec.decorators)
+        skip = ", ".join(f"{{kind: {k}}}" for k in (*spec.decorators, *spec.comments))
+        kinds = ", ".join(f"{{kind: {k}}}" for k in spec.kinds)
         rules.append(
             f"id: lgtmaybe-outline-decorators\nlanguage: {language}\n"
-            f"rule: {{any: [{decorators}]}}\n"
+            "rule:\n"
+            f"  any: [{decorators}]\n"
+            "  precedes:\n"
+            f"    stopBy: {{not: {{any: [{skip}]}}}}\n"
+            f"    all: [{{any: [{kinds}]}}, {{pattern: $OWNER}}]\n"
         )
     return "---\n".join(rules)
 

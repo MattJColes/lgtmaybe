@@ -86,6 +86,7 @@ def resolve_needs(
     max_files: int,
     resolve_symbol: SymbolResolver | None = None,
     slicer: SymbolSlicer = symbol_context,
+    sliced: dict[str, list[str]] | None = None,
 ) -> dict[str, str]:
     """Fetch the requested *needs* read-only, redacted, within budget.
 
@@ -110,15 +111,27 @@ def resolve_needs(
     file slot, re-sliced for all of them), and a later path need for that file
     upgrades it to the whole file. The budget is charged what is actually sent.
     Returns ``{path: redacted_text}``, keyed by the real repo path either way.
+
+    ``sliced`` carries that partial coverage across calls (reflection's hops): on
+    the way in, the paths already shown only as slices, each with the symbol
+    needs its slice holds; on the way out, updated with what this call returns
+    (a slice records its needs, a whole file drops its entry). A path in it is
+    NOT blocked by ``already``, because only part of it was shown: a later
+    symbol from that file re-slices it for every symbol so far, and a path need
+    upgrades it to the whole file. Without this, a second symbol from a sliced
+    file resolved to nothing and the finding waiting on it was dropped.
     """
     out: dict[str, str] = {}
     costs: dict[str, int] = {}
     used = 0
     seen: set[str] = set()
     fetched: dict[str, str | None] = {}
-    # Entries accepted for symbols, with the needs each was sliced for. A path
-    # need accepts the whole file and drops its entry here.
-    sliced: dict[str, list[str]] = {}
+    # Paths shown only as slices, with the needs each was sliced for: the
+    # caller's earlier coverage, then every slice accepted here. A path need
+    # accepts the whole file and drops its entry.
+    slices: dict[str, list[str]] = {path: list(names) for path, names in (sliced or {}).items()}
+    # Only what was shown WHOLE blocks a refetch.
+    blocked = already - slices.keys()
 
     def prefetch(paths: Iterable[str]) -> None:
         """Fetch *paths* concurrently into the raw cache, once each.
@@ -132,7 +145,7 @@ def resolve_needs(
         remaining ``max_files`` headroom — so a long `needs` list can never open
         a connection per entry.
         """
-        todo = [p for p in dict.fromkeys(paths) if p not in seen and p not in already]
+        todo = [p for p in dict.fromkeys(paths) if p not in seen and p not in blocked]
         if not todo:
             return
         seen.update(todo)
@@ -163,25 +176,25 @@ def resolve_needs(
         budget. An entry that is only a symbol slice is upgraded: the path need
         asked for the whole file.
         """
-        if path in out and path not in sliced:
+        if path in out and path not in slices:
             return False
         if path not in out and len(out) >= max_files:
             return False  # a new entry needs a file slot
         raw = fetched.get(path)
         if not raw or not charge(path, redact(raw)):
             return False
-        sliced.pop(path, None)
+        slices.pop(path, None)
         return True
 
     def accept_symbol(path: str, need: str) -> bool:
         """Take *path* into *out* sliced for *need* and every earlier symbol in it."""
-        if path in out and path not in sliced:
+        if path in out and path not in slices:
             return False  # already in whole: nothing to add
         if path not in out and len(out) >= max_files:
             return False  # a new entry needs a file slot
-        names = sliced.get(path, [])
+        names = slices.get(path, [])
         if need in names:
-            return True
+            return True  # its slice already holds this symbol
         raw = fetched.get(path)
         if not raw:
             return False
@@ -189,7 +202,7 @@ def resolve_needs(
         # Redact the WHOLE file, then slice: never the other way round.
         if not charge(path, slicer(redact(raw), path, names)):
             return False
-        sliced[path] = names
+        slices[path] = names
         return True
 
     def take_symbol(need: str) -> None:
@@ -202,9 +215,14 @@ def resolve_needs(
         doesn't end the search early.
         """
         assert resolve_symbol is not None
-        candidates = [p for p in dict.fromkeys(resolve_symbol(need)) if p not in already]
+        # A file whose slice already holds this symbol has nothing new to give.
+        candidates = [
+            p
+            for p in dict.fromkeys(resolve_symbol(need))
+            if p not in blocked and need not in slices.get(p, ())
+        ]
         for path in candidates:
-            if path in sliced:
+            if path in slices and path in out:
                 accept_symbol(path, need)
         pending = [p for p in candidates if p not in out]
         while pending and len(out) < max_files:
@@ -223,7 +241,7 @@ def resolve_needs(
     while pending:
         width = max_files - len(out)
         at_cap = width <= 0
-        if at_cap and not sliced:
+        if at_cap and not slices.keys() & out.keys():
             break
         # At the cap no new file can come in, but a later need can still add a
         # symbol to a sliced entry or upgrade it to the whole file, neither of
@@ -239,4 +257,10 @@ def resolve_needs(
             # boundary. ast-grep is a local scan, so it stays on the ordered
             # walk; only its resulting fetches are batched.
             take_symbol(need)
+    if sliced is not None:
+        for path in out:
+            if path in slices:
+                sliced[path] = slices[path]
+            else:
+                sliced.pop(path, None)
     return out

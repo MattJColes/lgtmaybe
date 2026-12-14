@@ -11345,7 +11345,10 @@ the PR) and any custom lenses join the same fan-out.
     method, the class header and fields. Each piece is headed with the file's
     real line numbers and each gap is marked. The whole file is redacted
     before it is cut, so a cut can never split a secret. Two symbols in one
-    file share one slice. lgtmaybe sends the whole file instead when the
+    file share one slice. A file shown only as a slice still counts as unseen
+    for the rest of it, so a later hop can ask for another symbol from it.
+    The prompts say a region marked not shown is not evidence that anything is
+    missing. lgtmaybe sends the whole file instead when the
     language is unsupported, ast-grep fails, a name has no definition there,
     or the slice would cost 70% of the file or more. A path need is always
     the whole file. Mid-review retrieval fetches symbols the same way.

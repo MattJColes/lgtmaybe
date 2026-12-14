@@ -689,3 +689,102 @@ def test_a_symbol_deferral_end_to_end_with_the_real_ast_grep(tmp_path) -> None: 
     assert "def helper_3(order):" not in lines
     sent, whole = count_tokens(out["billing/pricing.py"]), count_tokens(source)
     assert sent < whole * 0.4, (sent, whole)
+
+
+class TestPartialCoverageAcrossCalls:
+    """``sliced`` carries "shown only as a slice" from one call to the next, so
+    ``already`` blocks only what was shown whole."""
+
+    @staticmethod
+    def _slicer(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+        return "slice:" + "+".join(names)
+
+    def test_a_new_symbol_from_a_sliced_file_is_not_blocked(self) -> None:
+        coverage = {"f.py": ["a"]}
+
+        out = resolve_needs(
+            ["b"],
+            lambda path: "text\n" if path == "f.py" else None,
+            already={"f.py"},
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=lambda symbol: ["f.py"],
+            slicer=self._slicer,
+            sliced=coverage,
+        )
+
+        assert out == {"f.py": "slice:a+b"}  # re-sliced for both, never just b
+        assert coverage == {"f.py": ["a", "b"]}
+
+    def test_a_symbol_the_slice_already_holds_fetches_nothing(self) -> None:
+        calls: list[str] = []
+
+        def fetch(path: str) -> str | None:
+            calls.append(path)
+            return "text\n" if path.endswith(".py") else None
+
+        out = resolve_needs(
+            ["a"],
+            fetch,
+            already={"f.py"},
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=lambda symbol: ["f.py"],
+            slicer=self._slicer,
+            sliced={"f.py": ["a"]},
+        )
+
+        assert out == {}
+        assert "f.py" not in calls
+
+    def test_a_path_need_upgrades_a_sliced_file_and_clears_its_coverage(self) -> None:
+        coverage = {"f.py": ["a"]}
+
+        out = resolve_needs(
+            ["f.py"],
+            lambda path: "whole text\n" if path == "f.py" else None,
+            already={"f.py"},
+            budget_tokens=10_000,
+            max_files=5,
+            slicer=self._slicer,
+            sliced=coverage,
+        )
+
+        assert out == {"f.py": "whole text\n"}
+        assert coverage == {}
+
+    def test_a_file_shown_whole_stays_blocked(self) -> None:
+        out = resolve_needs(
+            ["b", "g.py"],
+            lambda path: "text\n" if path.endswith(".py") else None,
+            already={"g.py"},
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=lambda symbol: ["g.py"],
+            slicer=self._slicer,
+            sliced={},
+        )
+
+        assert out == {}
+
+
+def test_at_the_cap_an_earlier_hops_slice_needs_a_slot_like_any_new_file() -> None:
+    """A path sliced on an earlier hop is not in this call's output, so
+    re-slicing it would add an entry. At the file cap there is no slot for it,
+    whether the walk stops early or not: the cap bounds what one call sends.
+    Its coverage is left as it was, so a later call can still re-slice it."""
+    coverage = {"f.py": ["a"]}
+
+    out = resolve_needs(
+        ["other.py", "b"],
+        lambda path: "text\n" if path.endswith(".py") else None,
+        already={"f.py"},
+        budget_tokens=10_000,
+        max_files=1,
+        resolve_symbol=lambda symbol: ["f.py"] if symbol == "b" else [],
+        slicer=lambda text, path, names: "slice:" + "+".join(names),
+        sliced=coverage,
+    )
+
+    assert out == {"other.py": "text\n"}
+    assert coverage == {"f.py": ["a"]}

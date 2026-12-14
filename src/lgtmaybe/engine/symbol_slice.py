@@ -108,11 +108,15 @@ def render_slice(text: str, outline: DefinitionOutline, names: Sequence[str]) ->
     def span(start: int, end: int) -> set[int]:
         return set(range(max(1, start), min(total, end) + 1))
 
+    def elidable(block: tuple[int, int]) -> set[int]:
+        """*block*'s lines, less any it shares with code outside it."""
+        return span(*block) - outline.shared
+
     keep: set[int] = set()
     # Module level: every line no body-opening definition covers.
     covered: set[int] = set()
-    for start, end in outline.blocks:
-        covered |= span(start, end)
+    for block in outline.blocks:
+        covered |= elidable(block)
     keep |= span(1, total) - covered
     labels: dict[int, list[str]] = {}
     for name, start, end in targets:
@@ -126,7 +130,7 @@ def render_slice(text: str, outline: DefinitionOutline, names: Sequence[str]) ->
             own = span(*outer)
             for inner in outline.blocks:
                 if inner != outer and _contains(outer, inner):
-                    own -= span(*inner)
+                    own -= elidable(inner)
             keep |= own
     return _render(lines, keep, labels, names)
 

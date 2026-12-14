@@ -1570,6 +1570,69 @@ def test_the_auditor_is_told_elided_code_is_not_absent() -> None:
     assert "outline" in system
 
 
+def test_a_second_symbol_from_a_sliced_file_still_resolves_on_the_next_hop() -> None:
+    """Hop 1 sends a SLICE of pkg/big.py holding `alpha`. The recheck then asks
+    for `beta`, defined in the same file. The slice was rendered into the
+    grounding, so treating the path as fully seen dead-ended `beta` and dropped
+    a valid finding. Only content actually shown counts as seen: `beta` must
+    arrive (merged with `alpha`) and the finding survive."""
+    filler = "".join(
+        f"\n\ndef filler_{i}(x):\n    y = x * {i}\n    z = y + {i}\n    return z\n"
+        for i in range(25)
+    )
+    big = (
+        "import os\n\nLIMIT = 3\n"
+        + filler
+        + "\n\ndef alpha(x):\n    return x + LIMIT\n"
+        + "\n\ndef beta(x):\n    return os.sep + x\n"
+    )
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["alpha"]),  # hop 0: defer on alpha
+            _needs_envelope(0, ["beta"]),  # hop 1: alpha seen, now needs beta
+            _envelope([(0, True)]),  # hop 2: confirmed
+        ]
+    )
+    fetcher = _RecordingFetcher({"pkg/big.py": big})
+
+    survivors = reflect_findings(
+        [_HIGH],
+        _CTX,
+        _CFG,
+        provider,
+        fetch_file=fetcher,
+        resolve_symbol=lambda symbol: ["pkg/big.py"] if symbol in ("alpha", "beta") else [],
+    )
+
+    assert survivors == [_HIGH]
+    assert len(provider.calls) == 3
+    hop1 = _user_text(provider.calls[1])
+    assert "def alpha(x):" in hop1
+    assert "def filler_3(x):" not in hop1  # really a slice
+    hop2 = _user_text(provider.calls[2])
+    assert "def beta(x):" in hop2
+    assert "def alpha(x):" in hop2  # merged, not replaced
+
+
+def test_the_auditor_is_told_that_grounded_text_may_be_partial() -> None:
+    """Grounding can now hold a symbol slice (and could already hold a
+    head-and-tail truncation). Rule (b) drops a "missing symbol" claim when the
+    text shows the symbol; the auditor must not read the converse, an elided
+    region, as proof the symbol is missing."""
+    from lgtmaybe.engine.reflect import _REFLECT_SYSTEM
+
+    assert "The full head text of each flagged file is provided" not in _REFLECT_SYSTEM
+    assert "not evidence" in _REFLECT_SYSTEM
+
+    ctx = _CTX.model_copy(update={"file_contents": {"a.py": "x = 1\n"}})
+    provider = _fake_with_verdict({0: True})
+    reflect_findings([_HIGH], ctx, _CFG, provider)
+
+    user = _user_text(provider.calls[0])
+    assert "Full head text of the changed files" not in user
+    assert "partial" in user
+
+
 # ---------------------------------------------------------------------------
 # review fixes: oversized excerpts keep the finding; deferrals on a partly
 # shown file always get something to recheck

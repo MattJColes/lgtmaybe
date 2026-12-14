@@ -113,10 +113,16 @@ class DefinitionOutline(NamedTuple):
     resolution can match, constants and types included, with its own name: the
     spans a slice can be asked for. A definition's start is moved up to its first
     decorator or attribute, so cutting the span out keeps them.
+
+    ``shared`` are the lines where a block boundary meets code outside the block:
+    a class header and its fields on a method's opening line, or module code
+    after a function's closing brace. Eliding such a line would erase that code
+    with the block, so a slice keeps it.
     """
 
     blocks: list[tuple[int, int]]
     named: list[tuple[str, int, int]]
+    shared: frozenset[int] = frozenset()
 
 
 def definition_outline(
@@ -141,40 +147,77 @@ def definition_outline(
             return None
     except json.JSONDecodeError:
         return None
-    blocks: set[tuple[int, int]] = set()
-    named: set[tuple[str, int, int]] = set()
-    # Decorator end line -> the earliest start of a decorator ending there.
-    decorators: dict[int, int] = {}
+    # Keyed by start (line, column), so a decorator attaches to the exact node
+    # the AST named as its owner, never to whatever starts on the next line.
+    blocks: set[tuple[int, int, int, int]] = set()
+    named: set[tuple[str, int, int, int]] = set()
+    # Owner start (line, column) -> where the first decorator it owns starts.
+    leads: dict[tuple[int, int], tuple[int, int]] = {}
     for match in iter_matches(stdout):
-        span = match.get("range", {})
-        start = span.get("start", {}).get("line")
-        end = span.get("end", {}).get("line")
-        if not (isinstance(start, int) and isinstance(end, int) and 0 <= start <= end):
+        span = match.get("range")
+        bounds = _line_range(span)
+        if bounds is None:
             continue
-        start, end = start + 1, end + 1  # ast-grep lines are 0-based
+        start, end, column = bounds
         rule_id = match.get("ruleId")
         if rule_id == "lgtmaybe-outline-blocks":
-            blocks.add((start, end))
+            end_column = span.get("end", {}).get("column") if isinstance(span, dict) else None
+            blocks.add((start, column, end, end_column if isinstance(end_column, int) else 0))
         elif rule_id == "lgtmaybe-outline-names":
             name = match.get("metaVariables", {}).get("single", {}).get("NAME", {}).get("text")
             if isinstance(name, str):
-                named.add((name, start, end))
+                named.add((name, start, column, end))
         elif rule_id == "lgtmaybe-outline-decorators":
-            decorators[end] = min(start, decorators.get(end, start))
+            owner = match.get("metaVariables", {}).get("single", {}).get("OWNER", {})
+            owner_bounds = _line_range(owner.get("range"))
+            if owner_bounds is not None:
+                key = (owner_bounds[0], owner_bounds[2])
+                leads[key] = min((start, column), leads.get(key, (start, column)))
 
-    def lead(start: int) -> int:
-        """*start* moved up over the decorators stacked directly above it."""
-        while start - 1 in decorators and decorators[start - 1] < start:
-            start = decorators[start - 1]
-        return start
+    def lead(start: int, column: int) -> tuple[int, int]:
+        """Where *start* really begins: at the first decorator it owns, if any."""
+        return min((start, column), leads.get((start, column), (start, column)))
+
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
+
+    def line_text(number: int) -> str:
+        return lines[number - 1] if 0 < number <= len(lines) else ""
+
+    shared: set[int] = set()
+    for start, column, end, end_column in blocks:
+        first, first_column = lead(start, column)
+        if line_text(first)[:first_column].strip():
+            shared.add(first)
+        # A closing `;` or `,` is the block's own punctuation, not other code.
+        if line_text(end)[end_column:].strip().strip(";,").strip():
+            shared.add(end)
 
     return DefinitionOutline(
-        blocks=sorted({(lead(start), end) for start, end in blocks}),
+        blocks=sorted({(lead(start, column)[0], end) for start, column, end, _ in blocks}),
         named=sorted(
-            {(name, lead(start), end) for name, start, end in named},
+            {(name, lead(start, column)[0], end) for name, start, column, end in named},
             key=lambda item: (item[1], item[2], item[0]),
         ),
+        shared=frozenset(shared),
     )
+
+
+def _line_range(span: object) -> tuple[int, int, int] | None:
+    """1-based ``(start line, end line, start column)`` of an ast-grep range.
+
+    None for a missing, malformed or inverted range, which is dropped rather
+    than guessed at.
+    """
+    if not isinstance(span, dict):
+        return None
+    start = span.get("start", {}).get("line")
+    end = span.get("end", {}).get("line")
+    column = span.get("start", {}).get("column", 0)
+    if not (isinstance(start, int) and isinstance(end, int) and isinstance(column, int)):
+        return None
+    if not 0 <= start <= end:
+        return None
+    return start + 1, end + 1, column  # ast-grep lines are 0-based
 
 
 def _scan_text(

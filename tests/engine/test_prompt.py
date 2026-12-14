@@ -999,6 +999,19 @@ def test_preamble_asks_for_needs_when_retrieval_is_on() -> None:
     assert "only" in preamble.lower()
 
 
+def test_the_retrieval_rerun_reads_a_partial_file_as_partial() -> None:
+    """The re-run's fetched-code block (``injection.CONTEXT_PREAMBLE``) is the
+    other half of the retrieval prompt. A named symbol arrives as a slice of its
+    file, so the block must not call it the whole file, and an elided region
+    must never read as proof that code is missing."""
+    from lgtmaybe.engine.injection import CONTEXT_PREAMBLE
+
+    text = CONTEXT_PREAMBLE.lower()
+    assert "whole file, not a diff" not in text
+    assert "line numbers" in text
+    assert "not evidence" in text
+
+
 def test_all_lenses_receive_the_shared_retrieval_gate() -> None:
     assert '"needs"' in _built_in_prompt(ReviewCategory.security, retrieval=True)
     assert '"needs"' in _custom_lens_prompt(CustomLens(id="x", instructions="y"), retrieval=True)
