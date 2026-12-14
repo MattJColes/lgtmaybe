@@ -304,6 +304,10 @@ def test_every_arm_admits_only_repository_collaborators() -> None:
     CONTRIBUTOR looks like it belongs but does not: GitHub gives it to anyone
     who has ever had a commit merged, write access or not, so admitting it lets
     a drive-by PR or `/review` spend the provider key.
+
+    Neither arm may negate anything: `!contains(...)` still matches the gate's
+    shape, but admits everyone EXCEPT collaborators. `!=` is a comparison, not a
+    negation, and stays allowed (the retarget clause uses it).
     """
     for path in _workflows():
         condition = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["review"]["if"]
@@ -315,6 +319,10 @@ def test_every_arm_admits_only_repository_collaborators() -> None:
         assert len(arms) == len(gated_on), f"{path.name}: unexpected arms {arms!r}"
         for marker, field in gated_on.items():
             [arm] = [arm for arm in arms if marker in arm]
+            assert not re.search(r"!(?!=)", arm), (
+                f"{path.name}: the {marker} arm negates a clause, which can invert "
+                f"the collaborator gate: {arm!r}"
+            )
             match = re.search(
                 rf"contains\(fromJson\('(\[[^\]]*\])'\),\s*github\.event\.{re.escape(field)}\)",
                 arm,
