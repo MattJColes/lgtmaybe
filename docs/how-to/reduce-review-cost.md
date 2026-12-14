@@ -110,6 +110,10 @@ input tokens  ≈  batches × calls per batch × (diff + context padding + hints
   `auto_diagram: false` drops all three.
 - **Mid-review retrieval.** Off by default. When on, it adds up to one more
   call per (batch, lens). See [What Costs More, on Purpose](#what-costs-more-on-purpose).
+- **[Related-test discovery](../reference/glossary.md#related-test-discovery).**
+  Off by default. When on, it adds no calls. It adds up to three existing
+  test files to each batch's call that judges tests, within an eighth of
+  `max_input_tokens`.
 
 Two settings look expensive but are not. `max_concurrency` only changes how
 many calls run at once, never how many there are. `temperature` costs nothing.
