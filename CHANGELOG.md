@@ -1,5 +1,39 @@
 # Changelog
 
+## [3.2.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.9...lgtmaybe-v3.2.0) (2026-12-14)
+
+
+### Features
+
+* **engine:** declared co-change rules ([#917](https://github.com/MattJColes/lgtmaybe/issues/917)) ([d6f8870](https://github.com/MattJColes/lgtmaybe/commit/d6f88702afea89a83643b0413110c839d2d17c44))
+* **engine:** discover related tests for the tests lens ([#919](https://github.com/MattJColes/lgtmaybe/issues/919)) ([3bc61a6](https://github.com/MattJColes/lgtmaybe/commit/3bc61a6d24e0e0334658eb9cb300b834bf447daa))
+* **engine:** retrieval re-run reports only what the fetched code changes ([#921](https://github.com/MattJColes/lgtmaybe/issues/921)) ([4a75366](https://github.com/MattJColes/lgtmaybe/commit/4a75366311a183f2f174c29bf68c905a72a1017e))
+* **engine:** send a symbol's definition, not its whole file ([#920](https://github.com/MattJColes/lgtmaybe/issues/920)) ([8e2ac89](https://github.com/MattJColes/lgtmaybe/commit/8e2ac89594c4f09b0594e39162bfc72c15588eb2))
+* **engine:** send outlines for whole-file fetches in reflection ([#935](https://github.com/MattJColes/lgtmaybe/issues/935)) ([1905eac](https://github.com/MattJColes/lgtmaybe/commit/1905eac95b65979b549ec4c36ac984a49d6a9246))
+* **prompt:** flag happy-path-only, smoke-only and bypass tests ([#916](https://github.com/MattJColes/lgtmaybe/issues/916)) ([15f528d](https://github.com/MattJColes/lgtmaybe/commit/15f528d660eaa7c778cd2064a578036a0ea66473))
+* **providers:** use litellm's per-model prompt-cache minimum ([#929](https://github.com/MattJColes/lgtmaybe/issues/929)) ([0760b68](https://github.com/MattJColes/lgtmaybe/commit/0760b68527ea478b47b3ed6fe8ed7fc4aa7f67d7))
+* **reflect:** ground the auditor on the code around each finding ([#923](https://github.com/MattJColes/lgtmaybe/issues/923)) ([08cdf1d](https://github.com/MattJColes/lgtmaybe/commit/08cdf1d04889bd9206a2eef1b080bd62fcb97c15))
+
+
+### Bug Fixes
+
+* **deps:** raise the litellm floor to 1.113.0 for Gemini 4 caching ([#927](https://github.com/MattJColes/lgtmaybe/issues/927)) ([fc53af5](https://github.com/MattJColes/lgtmaybe/commit/fc53af53d1fd42a9fc619c56c08e2946babc87b3))
+* **engine:** keep partial-file coverage and decorator ownership in symbol slices ([#932](https://github.com/MattJColes/lgtmaybe/issues/932)) ([e5463ef](https://github.com/MattJColes/lgtmaybe/commit/e5463efff584f63095688ef9aa3ecb13aec58082))
+* **providers:** keep schema enforcement when a route downgrades json_schema ([#928](https://github.com/MattJColes/lgtmaybe/issues/928)) ([8fc3cd5](https://github.com/MattJColes/lgtmaybe/commit/8fc3cd5232add7022031d1bca625b0b4d2eb1e8c))
+* **reflect:** keep requested definitions when an excerpt shrinks ([#933](https://github.com/MattJColes/lgtmaybe/issues/933)) ([8f4ee09](https://github.com/MattJColes/lgtmaybe/commit/8f4ee090cd32de8002056372e1929daa096f1321))
+* **reflect:** keep the finding line and answer deferrals the budget cannot meet ([#930](https://github.com/MattJColes/lgtmaybe/issues/930)) ([ebcfd49](https://github.com/MattJColes/lgtmaybe/commit/ebcfd4992379f8d3c327bc2a82bd1a601dc6e62c))
+
+
+### Dependencies
+
+* bump the python-dependencies group with 4 updates ([#915](https://github.com/MattJColes/lgtmaybe/issues/915)) ([ab0c0e2](https://github.com/MattJColes/lgtmaybe/commit/ab0c0e296819f42353a4f4939fe7b8f02f800c4c))
+
+
+### Documentation
+
+* explain allowing pull_request_target in public repos ([#925](https://github.com/MattJColes/lgtmaybe/issues/925)) ([925888f](https://github.com/MattJColes/lgtmaybe/commit/925888f6dfffd5017b2fad642561d48f6e978d71))
+* record mid-review retrieval A/B results, keep it off by default ([#936](https://github.com/MattJColes/lgtmaybe/issues/936)) ([d41dda8](https://github.com/MattJColes/lgtmaybe/commit/d41dda86b28e40b305cae3d8f1dd794de9c1fdf0))
+
 ## [3.1.9](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.8...lgtmaybe-v3.1.9) (2026-12-13)
 
 
