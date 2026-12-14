@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,13 +26,16 @@ from lgtmaybe.core.models import (
 from lgtmaybe.core.ports import ProviderClient
 
 from .astgrep import SymbolResolver
+from .boundaries import named_definitions
 from .compress import count_tokens, take_lines
 from .conflicts import PRECEDENCE
+from .grounding import DefinitionFinder, excerpt, file_lines
 from .injection import neutralise, wrap_hints
 from .parse import coerce_needs, iter_json_values
 from .profiling import timed_complete
 from .redact import redact
 from .retrieve import MAX_FETCH_FILES, MAX_HOPS, FileFetcher, resolve_needs
+from .risk import is_doc_path, is_test_path
 from .static_analysis import ToolFinding, format_hints
 
 _log = get_logger(__name__)
@@ -42,6 +45,28 @@ _log = get_logger(__name__)
 # today's behavior. A small positive floor lets a sliver of head text through
 # rather than nothing when the budget is merely tight.
 _MIN_GROUNDING_TOKENS = 256
+
+# A flagged file whose redacted text is at most this many tokens is shown
+# whole, as it always was. Whole is the best evidence the auditor can get, and
+# below this size an excerpt plus its outline saves too little to be worth the
+# context it hides (about 150 lines of ordinary code). Above it, the file is
+# shown as excerpts around each finding (`engine/grounding.py`).
+_WHOLE_FILE_TOKENS = 1_500
+
+# The smallest window shown around a module-level finding line (or one in a
+# file with no known definitions). `context_lines` sizes it, but `0` there
+# turns off context for the REVIEW calls; the auditor still needs the line's
+# neighbours to judge it.
+_MIN_WINDOW_LINES = 5
+
+# Said once above the grounding files, and only when one of them is an
+# excerpt, so a pass that shows only whole files keeps its old bytes.
+_EXCERPT_LEAD = (
+    "A large file is shown as numbered excerpts: its opening lines and the code "
+    "around each finding, then an outline giving the first line of its other "
+    "definitions. A line reading `... [lines A-B not shown]` marks elided code, "
+    "which is not evidence that anything is absent.\n"
+)
 
 # The fixed prose wrapped around the diff and findings in every audit prompt.
 # Counted against the input budget so the assembled prompt fits it, not just
@@ -131,7 +156,9 @@ touched. Keep it only when the test file or doc file is \
 actually in front of you — shown in the diff, or present in the file text below. Otherwise it \
 is an absence claim about code you cannot see, like any other: the coverage may sit elsewhere \
 in an untouched file, so drop it unless the diff itself shows the absence (it deletes the \
-test, or it changes the very test file that fails to cover the new path).
+test, or it changes the very test file that fails to cover the new path). A test file shown \
+as excerpts is in front of you only as far as it is shown: its outline names every test in \
+it, and a test whose body is elided may be the coverage the finding calls missing.
 
 A weak test the diff itself adds is in front of you, so it is not an absence claim: one \
 that covers only the success case of a failure branch the diff adds (happy path only), \
@@ -144,10 +171,15 @@ Also apply these four drop-rules:
 prove — "this SDK call swallows errors", "this API is rate-limited", "this ORM method runs \
 N+1 queries", "this decorator changes the return type". Unless the diff (or the file text \
 below) shows the behaviour, that is a guess about third-party internals, not a finding.
-(b) The full head text of each flagged file is provided below for exactly this check: drop a \
+(b) The head text of each flagged file is provided below for exactly this check: drop a \
 "missing import", "missing await", "undefined symbol", or "duplicated across hunks" claim \
 when the provided file text shows the import / symbol / await IS present (the diff is only a \
-slice, so a symbol a finding calls undefined often appears elsewhere in the same file).
+slice, so a symbol a finding calls undefined often appears elsewhere in the same file). A \
+large file is shown as numbered excerpts (its opening lines and the code around each \
+finding) plus an outline of its other definitions. Elided lines are not evidence that \
+anything is absent: when a verdict turns on code the excerpts leave out, and the outline \
+shows where it may live, put the file path or the symbol name in "needs" instead of \
+guessing.
 (c) Drop a finding claiming "this existing test will fail", "this needs a mock", or "the \
 patch target is wrong" — test-execution and mock/patch-target outcomes depend on the full \
 test harness you cannot see, so such a claim is speculative.
@@ -182,10 +214,11 @@ def reflect_findings(
     resolve_symbol: SymbolResolver | None = None,
     *,
     hop: int = 0,
-    fetched_paths: list[str] | None = None,
+    fetched: Mapping[str, str] | None = None,
     scan_hints: Sequence[ToolFinding] = (),
     related_tests: str = "",
     notices: list[str] | None = None,
+    find_definitions: DefinitionFinder | None = None,
 ) -> list[ReviewFinding]:
     """Filter *findings* by asking the provider to score confidence.
 
@@ -207,8 +240,14 @@ def reflect_findings(
     arguments callers leave defaulted: ``hop`` counts the rounds already spent
     and is the hard stop that guarantees termination (capped at
     :data:`MAX_HOPS`), so an auditor that always defers can never loop forever;
-    ``fetched_paths`` are the files pulled for THIS pass's deferral, force-included
-    in the grounding so the recheck sees the cross-file code it deferred for.
+    ``fetched`` is the redacted text pulled for THIS pass's deferral, rendered
+    verbatim after the flagged files so the recheck sees the code it deferred
+    for. It is kept apart from ``ctx.file_contents``: a fetch may be a slice of
+    a file, and the excerpts' line numbers must come from the real head text.
+
+    ``find_definitions`` locates the definitions in a large flagged file, so the
+    auditor gets the code around each finding (``engine/grounding.py``). It
+    defaults to ast-grep (``boundaries.named_definitions``); tests inject fakes.
 
     ``scan_hints`` are static-analysis hints on files the diff never shows (a
     lockfile advisory). The ones on a finding's own path ground that finding,
@@ -232,10 +271,11 @@ def reflect_findings(
             ctx,
             cfg,
             provider,
-            fetched_paths=fetched_paths or [],
+            fetched=fetched or {},
             scan_hints=scan_hints,
             related_tests=related_tests,
             notices=notices,
+            find_definitions=find_definitions or named_definitions,
         )
     except Exception:
         # If reflection fails (provider error, quota, unparseable output), keep all
@@ -289,13 +329,13 @@ def reflect_findings(
     # Try to resolve the deferral: fetch the named files (read-only, redacted) and
     # re-run the auditor on ONLY the deferred subset with that text in context.
     if fetch_file is not None and hop < MAX_HOPS:
-        # Only the files actually RENDERED into this pass's grounding block count
+        # Only the files RENDERED WHOLE into this pass's grounding block count
         # as already seen: ``ctx.file_contents`` lists every reviewable changed
         # file, but the auditor only saw the budget-capped block built from
-        # flagged files — a deferral naming an unshown changed file must still
-        # fetch it, or the deferral can never resolve and the finding is
-        # silently dropped as unverifiable.
-        fetched = resolve_needs(
+        # flagged files, some of them as excerpts — a deferral naming an unshown
+        # or partly shown file must still fetch it, or the deferral can never
+        # resolve and the finding is silently dropped as unverifiable.
+        newly_fetched = resolve_needs(
             deferred_needs,
             fetch_file,
             already=grounded_paths,
@@ -305,23 +345,20 @@ def reflect_findings(
             max_files=MAX_FETCH_FILES,
             resolve_symbol=resolve_symbol,
         )
-        if fetched:
+        if newly_fetched:
             _log.info(
                 "reflection deferral — fetched files for recheck",
-                extra={"hop": hop + 1, "files": sorted(fetched)},
+                extra={"hop": hop + 1, "files": sorted(newly_fetched)},
             )
             # Unrelated patches can consume the entire grounding budget on a large PR.
             # Recheck only deferred findings, retaining their patches and requested files.
-            paths = {finding.path for finding in deferred} | set(fetched)
+            paths = {finding.path for finding in deferred} | set(newly_fetched)
             diff = "".join(
                 patch for path, patch in split_by_file(ctx.diff, ctx.changed_files) if path in paths
             )
-            augmented = ctx.model_copy(
-                update={
-                    "diff": diff,
-                    "file_contents": {**ctx.file_contents, **fetched},
-                }
-            )
+            # Only the diff narrows. The fetched text rides beside the head text,
+            # never over it (see ``fetched`` above).
+            augmented = ctx.model_copy(update={"diff": diff})
             survivors.extend(
                 reflect_findings(
                     deferred,
@@ -331,10 +368,11 @@ def reflect_findings(
                     fetch_file,
                     resolve_symbol,
                     hop=hop + 1,
-                    fetched_paths=sorted(fetched),
+                    fetched=newly_fetched,
                     scan_hints=scan_hints,
                     related_tests=related_tests,
                     notices=notices,
+                    find_definitions=find_definitions,
                 )
             )
             return survivors
@@ -354,18 +392,19 @@ def _audit(
     ctx: PRContext,
     cfg: ReviewConfig,
     provider: ProviderClient,
-    fetched_paths: list[str],
+    fetched: Mapping[str, str],
     scan_hints: Sequence[ToolFinding] = (),
     related_tests: str = "",
     notices: list[str] | None = None,
+    find_definitions: DefinitionFinder = named_definitions,
 ) -> tuple[dict[int, _ParsedVerdict], set[str]]:
     """Run one auditor completion over *findings*; ``(verdicts, grounded paths)``.
 
     Builds the grounded prompt (diff + redacted head text of flagged files, plus
-    any ``fetched_paths`` a prior deferral pulled in) and parses the structured
-    verdict map. The second element is the set of paths actually rendered into
-    the grounding block — what the auditor really saw, which the deferral
-    resolver uses as its "already grounded" set. Raises on an unparseable
+    any text a prior deferral ``fetched``) and parses the structured verdict
+    map. The second element is the set of paths rendered WHOLE into the
+    grounding block — what the auditor really saw, which the deferral resolver
+    uses as its "already grounded" set. Raises on an unparseable
     verdict so the caller can apply its keep-all safe default.
     """
     # Engine-stamped fields are excluded: at audit time `anchored`/`broad`/
@@ -411,16 +450,24 @@ def _audit(
             notices.append("reflection diff trimmed to the input budget")
 
     # Asymmetric grounding: the reviews ran per-batch on slices; here the auditor
-    # gets the full (redacted) head text of every file carrying a surviving
-    # finding so it can verify a whole-file claim — that an import/symbol IS
-    # present, that a duplicate isn't real — instead of guessing about unseen code.
+    # gets the (redacted) head text of every file carrying a surviving finding —
+    # whole when small, else the code around each finding plus an outline — so
+    # it can verify a claim — that an import/symbol IS present, that a duplicate
+    # isn't real — instead of guessing about unseen code.
     reserve = cfg.batching.max_input_tokens - count_tokens(diff) - overhead
     if cfg.preset is ReviewPreset.fast:
         # The everyday path trades some grounding depth for a faster, cheaper
         # audit: cap the head-text budget at a quarter of the input budget
         # (the full preset still hands the auditor everything that fits).
         reserve = min(reserve, cfg.batching.max_input_tokens // 4)
-    grounding, grounded_paths = _grounding_block(findings, ctx, reserve, extra_paths=fetched_paths)
+    grounding, grounded_paths = _grounding_block(
+        findings,
+        ctx,
+        reserve,
+        fetched=fetched,
+        window=max(cfg.batching.context_lines, _MIN_WINDOW_LINES),
+        find_definitions=find_definitions,
+    )
 
     # The diff is attacker-controlled on a fork PR, exactly as it is on the
     # review calls, so it gets the same delimiter-forgery defense: a planted
@@ -527,61 +574,177 @@ def _grounding_block(
     findings: list[ReviewFinding],
     ctx: PRContext,
     budget_tokens: int,
-    extra_paths: list[str],
+    *,
+    fetched: Mapping[str, str],
+    window: int,
+    find_definitions: DefinitionFinder,
 ) -> tuple[str, set[str]]:
     """Redacted head text of the files carrying a finding, fit into *budget_tokens*.
 
     Files in ``{f.path for f in findings}`` are included, walked most-flagged-first
-    so the file the auditor most needs lands first. ``extra_paths`` (the files a
-    deferred verdict asked to fetch — a *different* path than the finding's own
-    file) are appended after the flagged files so the recheck actually sees the
-    cross-file code it deferred for. Each file's text is redacted (``file_contents``
-    is RAW head text — this is the one leak path to get right) and head+tail-
-    truncated if a single file would exceed the remaining budget. Returns the
-    block plus the set of paths actually rendered into it (what the auditor
-    truly saw — the deferral resolver's "already grounded" set); ``("", set())``
-    when the budget is non-positive or no included file has fetched head text.
+    so the file the auditor most needs lands first. Each is shown whole when it
+    is small, else as excerpts around its findings (:func:`_file_block`). The
+    ``fetched`` text a deferral pulled in follows, verbatim. Each file's text is
+    redacted WHOLE before anything slices it (``file_contents`` is RAW head
+    text — this is the one leak path to get right).
+
+    Returns the block plus the set of paths rendered WHOLE: the deferral
+    resolver's "already grounded" set. A file shown in excerpts, cut head+tail,
+    or fetched (which may itself be a slice) stays out of it, so a deferral
+    asking for it can still fetch it. ``("", set())`` when the budget is below
+    the floor or there is no text to show.
     """
-    if budget_tokens < _MIN_GROUNDING_TOKENS or not ctx.file_contents:
+    if budget_tokens < _MIN_GROUNDING_TOKENS or not (ctx.file_contents or fetched):
         return "", set()
 
-    counts = Counter(f.path for f in findings)
+    by_path: dict[str, list[ReviewFinding]] = {}
+    for finding in findings:
+        by_path.setdefault(finding.path, []).append(finding)
     # Most-flagged first; stable on ties by first appearance order of the path.
-    order = [p for p, _ in counts.most_common()]
-    # Then the deferral-fetched files (not a finding's own path), de-duplicated.
-    order += [p for p in dict.fromkeys(extra_paths) if p not in counts]
+    order = [p for p, _ in Counter(f.path for f in findings).most_common()]
 
     remaining = budget_tokens
     blocks: list[str] = []
-    included: set[str] = set()
+    whole: set[str] = set()
+    shown_fetch: set[str] = set()
+    excerpted = False
     for path in order:
         raw = ctx.file_contents.get(path)
         if not raw:
             continue
-        # Head text is raw, attacker-controlled file content: redact secrets on
-        # the way out, then defang any forged sentinel so it can't fake a block
-        # boundary in the audit prompt.
-        text = neutralise(redact(raw))
-        full = count_tokens(text)
-        if full > remaining:
-            text, used = _head_tail(text, remaining)
-        else:
-            used = full
-        if used <= 0:
+        redacted = redact(raw)
+        # A deferral that asked for this very file got its head text back: it
+        # wants the whole file, and the fetched copy would only repeat it.
+        asked_whole = path in fetched and redact(fetched[path]) == redacted
+        if asked_whole:
+            shown_fetch.add(path)
+        rendered = _file_block(
+            path,
+            redacted,
+            by_path[path],
+            remaining,
+            window=window,
+            find_definitions=find_definitions,
+            prefer_whole=asked_whole,
+        )
+        if rendered is None:
             continue
-        blocks.append(f"--- {path} ---\n{text}")
-        included.add(path)
+        text, used, kind = rendered
+        blocks.append(text)
         remaining -= used
+        if kind == "whole":
+            whole.add(path)
+        excerpted = excerpted or kind == "excerpt"
         if remaining < _MIN_GROUNDING_TOKENS:
             break
+
+    # Deferral-fetched text, verbatim: it may already be a slice of a file (a
+    # symbol request), so it is never re-sliced, and its own redaction is
+    # repeated here so this stays the one place grounding text leaves.
+    for path, text in fetched.items():
+        if remaining < _MIN_GROUNDING_TOKENS:
+            break
+        if path in shown_fetch or not text:
+            continue
+        body = neutralise(redact(text))
+        cost = count_tokens(body)
+        if cost > remaining:
+            body, cost = _head_tail(body, remaining)
+        if cost <= 0:
+            continue
+        blocks.append(f"--- {path} (fetched) ---\n{body}")
+        remaining -= cost
 
     if not blocks:
         return "", set()
     body = "\n\n".join(blocks)
+    lead = _EXCERPT_LEAD if excerpted else ""
     return (
-        f"Full head text of the changed files (for verification only):\n{body}\n\n",
-        included,
+        f"Full head text of the changed files (for verification only):\n{lead}{body}\n\n",
+        whole,
     )
+
+
+def _slice_lines(findings: list[ReviewFinding], total: int) -> list[int] | None:
+    """The head-text lines to slice *findings*' file around, or None to keep it whole.
+
+    None when any finding's line cannot be trusted as a head-text line: an
+    unanchored finding (its anchor matched no changed line, so the line is a
+    guess and slicing on it would show the wrong code with confidence), a
+    LEFT-side finding (its line counts in the base file), or a line past the
+    end. That file then gets the whole-file treatment it always had, which can
+    still show the right code, rather than a window around the wrong place.
+    """
+    lines: list[int] = []
+    for finding in findings:
+        if not finding.anchored or finding.side != "RIGHT" or not 1 <= finding.line <= total:
+            return None
+        lines.append(finding.line)
+    return lines
+
+
+def _file_block(
+    path: str,
+    redacted: str,
+    findings: list[ReviewFinding],
+    remaining: int,
+    *,
+    window: int,
+    find_definitions: DefinitionFinder,
+    prefer_whole: bool,
+) -> tuple[str, int, str] | None:
+    """One flagged file's grounding: ``(block, tokens, kind)``, or None if nothing fits.
+
+    *kind* is ``"whole"``, ``"excerpt"`` or ``"cut"``. The ladder, best first:
+
+    1. Whole, when the file is small, its lines cannot be trusted, it is a test
+       or doc file (the missing-test/doc carve-out turns on seeing all of it),
+       or a deferral asked for it — and it fits.
+    2. Excerpts around the findings with an outline, then without the outline.
+       Whole instead when it fits and the excerpt would save under a quarter.
+    3. Last resort, a head+tail cut of the excerpt (or of the whole file when
+       slicing is off for it), so something lands rather than nothing.
+    """
+    text = neutralise(redacted)
+    full_tokens = count_tokens(text)
+    whole_block = f"--- {path} ---\n{text}"
+    lines = file_lines(text)
+    targets = _slice_lines(findings, len(lines))
+    whole_first = (
+        prefer_whole
+        or targets is None
+        or full_tokens <= _WHOLE_FILE_TOKENS
+        or is_test_path(path)
+        or is_doc_path(path)
+    )
+    if whole_first and full_tokens <= remaining:
+        return whole_block, full_tokens, "whole"
+    if targets is None:
+        cut, used = _head_tail(text, remaining)
+        return (f"--- {path} ---\n{cut}", used, "cut") if used > 0 else None
+
+    # Spans are computed on the redacted text, never the raw file, and the
+    # numbering below indexes that same text, line for line (redaction keeps
+    # the line count).
+    shown = excerpt(text, targets, find_definitions(redacted, path), window=window)
+    head = f"--- {path} (excerpts) ---\n{shown.body}"
+    tail = (
+        f"\nOutline of the other definitions in {path} (first line only):\n"
+        + "\n".join(shown.outline)
+        if shown.outline
+        else ""
+    )
+    with_outline = head + tail
+    cost = count_tokens(with_outline)
+    if full_tokens <= remaining and cost * 4 >= full_tokens * 3:
+        return whole_block, full_tokens, "whole"
+    if cost <= remaining:
+        return with_outline, cost, "excerpt"
+    cost = count_tokens(head)
+    if cost <= remaining:
+        return head, cost, "excerpt"
+    cut, used = _head_tail(shown.body, remaining)
+    return (f"--- {path} (excerpts) ---\n{cut}", used, "cut") if used > 0 else None
 
 
 def _head_tail(text: str, max_tokens: int) -> tuple[str, int]:

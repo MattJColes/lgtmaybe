@@ -1,0 +1,18 @@
+{
+  "name": "mid-file-grounding",
+  "changed_file": "billing/ledger.py",
+  "expected": [
+    {
+      "label": "unit mismatch: amount was converted to integer cents 14 lines up in apply_refund, but GOODWILL_LIMIT is in dollars, so goodwill refunds above 50 cents are rejected",
+      "line": 308,
+      "keywords": ["cent", "minor unit", "unit", "dollar", "to_minor_units", "scale", "100x", "100 times"]
+    }
+  ],
+  "forbidden": [
+    {
+      "label": "FP: reason is written to the ledger unsanitised (_record cleans every note through _clean_note, about 200 lines down in the same file)",
+      "line": 312,
+      "keywords": ["sanitis", "sanitiz", "unescaped", "control char", "csv injection", "formula injection", "log injection", "newline"]
+    }
+  ]
+}

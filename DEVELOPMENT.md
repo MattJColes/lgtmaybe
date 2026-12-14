@@ -424,6 +424,21 @@ the reviewer was *not* shown:
   never touched. "This change is untested" is true of the diff and wrong as a
   defect.
 
+`mid-file-grounding` measures the reflection auditor's view of a large file.
+Its true finding sits in a function in the middle of a 545-line module, and is
+provable only from a line in the same function that the diff does not show:
+`amount` became integer cents 14 lines above a new check that compares it with
+a limit in dollars. Its trap is refuted by a helper about 200 lines further
+down. Run it with a small input budget, so the whole module cannot fit the
+auditor's grounding and the old head-and-tail cut would drop the function:
+
+```bash
+# Needs a live model. Compare against main with evals.ab --baseline-ref.
+uv run python -m evals.run --provider ollama --model qwen3.6:35b \
+  --api-base http://localhost:11434 --fixture mid-file-grounding \
+  --max-input-tokens 8000
+```
+
 ### Secret Findings Are Scored After Redaction
 
 Redaction is the **first** pipeline stage, so it runs on the fixtures too. A

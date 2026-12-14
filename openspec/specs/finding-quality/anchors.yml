@@ -6,6 +6,12 @@ quality.reflect:
     has: { field: name, regex: '^reflect_findings$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+quality.reflect-grounding:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^_grounding_block$' }
+  files: [src/lgtmaybe/engine/reflect.py]
+
 quality.verdicts:
   rule:
     kind: function_definition

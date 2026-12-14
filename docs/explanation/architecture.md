@@ -337,6 +337,18 @@ the PR) and any custom lenses join the same fan-out.
     also tries to disprove each claimed failure scenario against the diff and
     the grounded file text.
 
+    The grounded file text is the head text of each file with a finding,
+    redacted as a whole before anything is cut. A small file (up to about
+    1,500 tokens) is sent whole. A larger one is sent as numbered excerpts:
+    its opening lines, and the function or class around each finding (found
+    by ast-grep), or a window of lines at module level. An outline follows,
+    with the first line of every other definition in the file. So a finding
+    in the middle of a big file keeps the code it is about, and the auditor
+    can still see that a check exists elsewhere in the file. It is told that
+    elided lines prove nothing is missing, and to ask for the file or symbol
+    when its verdict turns on them. A finding whose line cannot be trusted,
+    or a test or doc file that fits, still gets the whole file.
+
     Sometimes the auditor would drop a finding *only* because it can't see code
     outside the diff. Then it **defers** by naming what it needs: a file path or
     a **symbol**. A path is fetched read-only (`get_file_contents`). A symbol is
