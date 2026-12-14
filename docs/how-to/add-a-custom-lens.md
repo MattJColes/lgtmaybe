@@ -150,7 +150,7 @@ lens_paths:
 
 | Pack | Lenses | Use it when |
 |---|---|---|
-| `pack:design` | `wrong-abstraction`, `shallow-module`, `information-leakage`, `errors-out-of-existence`, `hidden-state`, `naming` | You want review of structure and taste at a finer grain than the built-in `architecture` lens: the right abstraction, deep modules, explicit state. |
+| `pack:design` | `wrong-abstraction`, `shallow-module`, `information-leakage`, `errors-out-of-existence`, `hidden-state`, `naming` | You want review of structure and taste, which no built-in lens covers: the right abstraction, deep modules, explicit state. |
 | `pack:robustness` | `assertions`, `bounded`, `idempotency`, `migrations`, `portability`, `observability` | Operational safety: defensive invariants, bounded work, retry-safe side effects, safe migrations. |
 | `pack:interface` | `api-design`, `type-safety`, `magic-values`, `comment-why` | Contracts and clarity: backward compatibility, tight types, named constants, comments that explain why. |
 | `pack:frontend` | `accessibility`, `i18n` | The diff touches UI or user-facing copy. |
