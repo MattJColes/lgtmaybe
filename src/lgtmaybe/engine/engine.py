@@ -256,6 +256,13 @@ def _diff_identifiers(batch: Sequence[tuple[str, str]]) -> frozenset[str]:
     send whole keeps their bodies (``symbol_slice.outline_views``). A plain
     scan, no parse: a name that is only a keyword or a string just matches no
     definition.
+
+    Removed lines count on purpose. The fetched file is never one the batch
+    changes (those are already in view), so a name on a ``-`` line there is a
+    call the diff dropped or replaced, such as a guard the change stopped
+    running, and its body in the other file is the evidence for judging that
+    removal. A definition the diff deletes lives in the changed file, so it
+    never matches anything in the outline.
     """
     names: set[str] = set()
     for _path, patch in batch:

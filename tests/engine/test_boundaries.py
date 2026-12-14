@@ -218,6 +218,9 @@ def test_outline_rule_is_valid_for_every_supported_language() -> None:
         outline = definition_outline(src, path)
         assert outline is not None, path
         assert "target" in {name for name, _, _ in outline.named}, path
+        # The body rule rides the same scan, so each language must report the
+        # one-line body too, or outlines would silently never cut there.
+        assert len(outline.bodies) == 1, path
 
 
 def test_outline_attaches_a_decorator_only_to_the_definition_that_owns_it() -> None:

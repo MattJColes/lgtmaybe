@@ -1063,3 +1063,55 @@ class TestOversizeViews:
         )
 
         assert out == {}
+
+
+def test_an_outline_from_an_earlier_hop_is_drilled_into_with_a_slice() -> None:
+    """An outline shown on an earlier hop, then ``path::name``: the slicer
+    answers, even when this hop has an outliner (a deferral chain with more
+    hops than today's two). Only an outline asked for in this same call keeps
+    the named body inside a fresh outline."""
+    from lgtmaybe.engine.retrieve import OUTLINED
+
+    coverage = {"f.py": [OUTLINED]}
+    out = resolve_needs(
+        ["f.py::target"],
+        lambda path: "whole text\n" if path == "f.py" else None,
+        already=set(),
+        budget_tokens=10_000,
+        max_files=5,
+        outliner=lambda text, path, names: "outline+" + "+".join(names),
+        slicer=lambda text, path, names: "slice:" + "+".join(names),
+        sliced=coverage,
+    )
+
+    assert out == {"f.py": "slice:target"}
+    assert coverage == {"f.py": [OUTLINED, "target"]}
+
+
+def test_only_a_file_shaped_left_side_makes_a_drill_down() -> None:
+    from lgtmaybe.engine.retrieve import split_symbol_need
+
+    for symbol in ("std::io::Read", "Foo::bar", "crate::db::query", "Foo.Bar::baz"):
+        assert split_symbol_need(symbol) is None, symbol
+    assert split_symbol_need("pkg/f.py::Box.size") == ("pkg/f.py", "Box.size")
+    assert split_symbol_need("f.py::target") == ("f.py", "target")
+    assert split_symbol_need("src/lib.rs::query") == ("src/lib.rs", "query")
+    assert split_symbol_need("f.py::") is None
+    assert split_symbol_need("f.py::not a name") is None
+
+
+def test_two_bodies_from_an_earlier_hops_outline_are_one_slice() -> None:
+    from lgtmaybe.engine.retrieve import OUTLINED
+
+    out = resolve_needs(
+        ["f.py::a", "f.py::b"],
+        lambda path: "whole text\n" if path == "f.py" else None,
+        already=set(),
+        budget_tokens=10_000,
+        max_files=5,
+        outliner=lambda text, path, names: "outline+" + "+".join(names),
+        slicer=lambda text, path, names: "slice:" + "+".join(names),
+        sliced={"f.py": [OUTLINED]},
+    )
+
+    assert out == {"f.py": "slice:a+b"}

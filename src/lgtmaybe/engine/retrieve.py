@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .astgrep import SymbolResolver, symbol_name
+from .astgrep import SymbolResolver, block_kinds_for_path, symbol_name
 from .compress import count_tokens
 from .redact import redact
 from .symbol_slice import symbol_context
@@ -82,14 +82,16 @@ def local_file_fetcher(root: Path) -> FileFetcher:
 def split_symbol_need(need: str) -> tuple[str, str] | None:
     """``(path, name)`` for a ``path::name`` need, or None for any other need.
 
-    The path half must look like a file (a directory part or an extension), so
-    a language's own ``::`` paths (Rust's ``std::io::Read``) stay symbol needs.
+    The path half must look like a file: a directory part, or a source
+    extension the slicer reads. A language's own ``::`` paths (Rust's
+    ``std::io::Read``, C++'s ``Foo::bar``, even ``Foo.Bar::baz``) stay symbol
+    needs and go to the symbol resolver.
     """
     path, sep, name = need.strip().rpartition("::")
     path = path.strip()
     if not sep or not path or symbol_name(name) is None:
         return None
-    if "/" not in path and "\\" not in path and not Path(path).suffix:
+    if "/" not in path and "\\" not in path and block_kinds_for_path(path) is None:
         return None
     return path, name.strip()
 
@@ -156,10 +158,12 @@ def resolve_needs(
     ``outliner`` (reflection's first fetch hop, which has a hop after it) makes
     a path need send the file's OUTLINE: its signatures and docstrings, bodies
     cut (``symbol_slice.outline_context``), with the bodies of any symbols
-    already sliced from it kept. The coverage map records :data:`OUTLINED`, so
-    a later ``path::name`` slices it and a later bare path need upgrades it to
-    the whole file: asking again for a file shown as an outline insists on all
-    of it. An outline that would not pay is the whole file, recorded as whole.
+    already sliced from it kept. A ``path::name`` in the same call keeps that
+    body inside the outline. The coverage map records :data:`OUTLINED`, so a
+    later call's ``path::name`` slices it and a later bare path need upgrades
+    it to the whole file: asking again for a file shown as an outline insists
+    on all of it. An outline that would not pay is the whole file, recorded as
+    whole.
 
     ``oversize`` (mid-review retrieval, which has no further hop) is tried only
     when a path need's whole file does not fit the remaining budget: its first
@@ -177,6 +181,9 @@ def resolve_needs(
     slices: dict[str, list[str]] = {path: list(names) for path, names in (sliced or {}).items()}
     # Only what was shown WHOLE blocks a refetch.
     blocked = already - slices.keys()
+    # Paths this call answered with an outline: a body asked for beside one is
+    # kept inside it (see ``accept_symbol``).
+    outlined_here: set[str] = set()
 
     def prefetch(paths: Iterable[str]) -> None:
         """Fetch *paths* concurrently into the raw cache, once each.
@@ -239,6 +246,7 @@ def resolve_needs(
                 if not charge(path, outlined):
                     return False
                 slices[path] = [OUTLINED, *symbols]
+                outlined_here.add(path)
                 return True
         if charge(path, redacted):
             slices.pop(path, None)
@@ -265,7 +273,10 @@ def resolve_needs(
         symbols = [name for name in names if name != OUTLINED]
         # Redact the WHOLE file, then slice: never the other way round.
         redacted = redact(raw)
-        if OUTLINED in names and outliner is not None:
+        # An outline this same call sent keeps the body inside it: the path
+        # and the body were asked for together. An outline from an earlier
+        # call was already read, so the body comes as a slice.
+        if path in outlined_here and outliner is not None:
             text = outliner(redacted, path, symbols)
         else:
             text = slicer(redacted, path, symbols)

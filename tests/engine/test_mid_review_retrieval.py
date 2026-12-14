@@ -751,3 +751,29 @@ class TestOversizedFiles:
         block = str(provider.calls[1]["messages"][-1]["content"])
         assert "[Outline of pkg/service.py" in block
         assert "    value_5 = request.get('field_5', 5) * 3" not in block
+
+    def test_a_call_the_diff_removes_keeps_its_body_too(self) -> None:
+        """A dropped call is evidence to judge: the removed guard's body in the
+        fetched file shows what the change stopped running."""
+        module = _service_module()
+        provider = _ScriptedProvider(_needs_json("pkg/service.py"), _findings_json(_finding()))
+        fetch = _reader({"pkg/service.py": module})
+        ctx = _CTX.model_copy(
+            update={
+                "diff": (
+                    "diff --git a/pkg/backfill.py b/pkg/backfill.py\n"
+                    "--- a/pkg/backfill.py\n"
+                    "+++ b/pkg/backfill.py\n"
+                    "@@ -1,3 +1,2 @@\n"
+                    " from .service import handlers\n"
+                    "-    handler_3(request)\n"
+                    " return copied\n"
+                )
+            }
+        )
+
+        LLMReviewEngine(provider, fetch_file=fetch).review(ctx, _cfg(max_input_tokens=8_000))
+
+        block = str(provider.calls[1]["messages"][-1]["content"])
+        assert "[Outline of pkg/service.py" in block
+        assert "    value_5 = request.get('field_5', 5) * 3" in block

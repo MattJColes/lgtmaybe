@@ -2058,3 +2058,29 @@ def test_a_body_too_big_for_the_fetch_budget_still_gets_an_excerpt() -> None:
     recheck = _user_text(provider.calls[1])
     assert "--- pkg/other.py (fetched) ---" in recheck
     assert "1 | def long_function(value_1):" in recheck
+
+
+def test_a_drill_down_after_an_outline_is_a_slice_whatever_the_hop_count(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """With more fetch hops than today's two, the hop answering ``path::name``
+    still has an outliner. The body must still come as a slice, not as the
+    outline again with one body kept."""
+    from lgtmaybe.engine import reflect
+
+    monkeypatch.setattr(reflect, "MAX_HOPS", 3)
+    module = _service_module()
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["pkg/service.py"]),
+            _needs_envelope(0, ["pkg/service.py::handler_3"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetcher = _RecordingFetcher({"pkg/service.py": module})
+
+    survivors = reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetcher)
+
+    assert survivors == [_HIGH]
+    drilled = _user_text(provider.calls[2])
+    assert "[Symbol slice: the definition of handler_3" in drilled
+    assert "[Outline of" not in drilled
+    assert _BODY_3 in drilled

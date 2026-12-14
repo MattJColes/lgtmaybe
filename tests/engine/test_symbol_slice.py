@@ -680,3 +680,21 @@ class TestOutlineViews:
         from lgtmaybe.engine.symbol_slice import outline_views
 
         assert outline_views(_service_source(), "pkg/service.txt", {"handler_3"}) == []
+
+
+def test_a_scan_that_times_out_sends_the_whole_file(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """The outline scan runs under the ast-grep timeout. A scan that times out
+    or errors must degrade to the whole file, never raise into the hop."""
+    import subprocess
+
+    from lgtmaybe.engine import astgrep
+    from lgtmaybe.engine.symbol_slice import outline_context
+
+    def timeout(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise subprocess.TimeoutExpired(cmd="ast-grep", timeout=60)
+
+    monkeypatch.setattr(astgrep.subprocess, "run", timeout)
+    src = _service_source()
+
+    assert outline_context(src, _OUTLINE_PATH) == src
+    assert outline_context(src, _OUTLINE_PATH, runner=lambda *_args: "") == src
