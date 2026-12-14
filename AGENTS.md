@@ -415,7 +415,8 @@ docstrings.
 - **Co-change rules** (`engine/cochange.py`, `co_change`, YAML-only trusted
   config, no model call): judged on the **whole PR** before incremental
   scoping (`PRContext.co_change`); one unanchored `scan:co-change` body finding
-  per broken rule, keyed on the rule's `when` glob, **never reflected**.
+  per broken rule, its hidden ids keyed on the whole rule (`when` plus
+  sorted `expect`), never the matched files, **never reflected**.
 - **Labels** (`features/labels.py`, `pr_labels`, default off): touch only
   lgtmaybe's own label families.
 
