@@ -15,18 +15,23 @@ loop and its hop cap live in ``reflect.py``; the hard stops it relies on
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .astgrep import SymbolResolver
 from .compress import count_tokens
 from .redact import redact
+from .symbol_slice import symbol_context
 
 # A read-only file reader: path → file text, or None when it can't be fetched
 # (missing, deleted, an API/disk error). The ONLY I/O the resolver performs — it
 # is injected, so there is no checkout/exec path for an attacker diff to reach.
 FileFetcher = Callable[[str], "str | None"]
+# (redacted file text, repo path, symbol needs) -> the text to send for them: a
+# slice holding their definitions, or the whole text when slicing doesn't pay.
+# Injected so tests can pin the accounting without ast-grep.
+SymbolSlicer = Callable[[str, str, Sequence[str]], str]
 
 # Bounded escalation. At most MAX_HOPS recheck rounds (the auditor re-judges with
 # newly fetched files), and at most MAX_FETCH_FILES files pulled in total — the
@@ -80,6 +85,7 @@ def resolve_needs(
     budget_tokens: int,
     max_files: int,
     resolve_symbol: SymbolResolver | None = None,
+    slicer: SymbolSlicer = symbol_context,
 ) -> dict[str, str]:
     """Fetch the requested *needs* read-only, redacted, within budget.
 
@@ -95,12 +101,24 @@ def resolve_needs(
     symbol and those are fetched through the same ``fetch_file`` — so the symbol
     path reuses the one audited, read-only I/O boundary (and its redaction), never a
     second one. De-duplicates so a repeated path or symbol→file costs one fetch.
-    Returns ``{path: redacted_text}``.
+
+    A symbol's file is not sent whole: ``slicer`` (``symbol_slice.symbol_context``)
+    cuts it to the definition plus its imports, module-level lines and enclosing
+    class lines, or keeps it whole when slicing can't be done or doesn't pay. The
+    WHOLE file is redacted before it is sliced, so a span boundary can never split
+    a secret past the patterns. Several symbols in one file share one entry (one
+    file slot, re-sliced for all of them), and a later path need for that file
+    upgrades it to the whole file. The budget is charged what is actually sent.
+    Returns ``{path: redacted_text}``, keyed by the real repo path either way.
     """
     out: dict[str, str] = {}
+    costs: dict[str, int] = {}
     used = 0
     seen: set[str] = set()
     fetched: dict[str, str | None] = {}
+    # Entries accepted for symbols, with the needs each was sliced for. A path
+    # need accepts the whole file and drops its entry here.
+    sliced: dict[str, list[str]] = {}
 
     def prefetch(paths: Iterable[str]) -> None:
         """Fetch *paths* concurrently into the raw cache, once each.
@@ -110,9 +128,9 @@ def resolve_needs(
         when each fetch blocked — the same `needs` list must always resolve to
         the same files, whatever order the responses happen to land in.
 
-        The pool is as wide as the wave, which ``take_in_waves`` already slices
-        to the remaining ``max_files`` headroom — so a long `needs` list can
-        never open a connection per entry.
+        The pool is as wide as the wave, which the walks already slice to the
+        remaining ``max_files`` headroom — so a long `needs` list can never open
+        a connection per entry.
         """
         todo = [p for p in dict.fromkeys(paths) if p not in seen and p not in already]
         if not todo:
@@ -121,55 +139,104 @@ def resolve_needs(
         with ThreadPoolExecutor(max_workers=len(todo)) as pool:
             fetched.update(zip(todo, pool.map(fetch_file, todo), strict=True))
 
-    def accept(path: str) -> bool:
-        """Take an already-fetched *path* into *out*, respecting the caps.
+    def charge(path: str, text: str) -> bool:
+        """Put *text* in as *path*'s entry if the budget allows, replacing any.
 
-        False when it was not fetched, is already in, or would blow the budget —
-        the same three cases that used to leave `out` unchanged.
+        A replacement is charged the difference, so re-slicing a file for a
+        second symbol, or upgrading a slice to the whole file, costs only what
+        it adds.
         """
         nonlocal used
-        if path in out:
+        cost = count_tokens(text)
+        delta = cost - costs.get(path, 0)
+        if used + delta > budget_tokens:
+            return False  # would blow the per-hop budget — keep what is there
+        out[path] = text
+        costs[path] = cost
+        used += delta
+        return True
+
+    def accept(path: str) -> bool:
+        """Take an already-fetched *path* whole into *out*, respecting the caps.
+
+        False when it was not fetched, is already in whole, or would blow the
+        budget. An entry that is only a symbol slice is upgraded: the path need
+        asked for the whole file.
+        """
+        if path in out and path not in sliced:
             return False
+        if path not in out and len(out) >= max_files:
+            return False  # a new entry needs a file slot
+        raw = fetched.get(path)
+        if not raw or not charge(path, redact(raw)):
+            return False
+        sliced.pop(path, None)
+        return True
+
+    def accept_symbol(path: str, need: str) -> bool:
+        """Take *path* into *out* sliced for *need* and every earlier symbol in it."""
+        if path in out and path not in sliced:
+            return False  # already in whole: nothing to add
+        if path not in out and len(out) >= max_files:
+            return False  # a new entry needs a file slot
+        names = sliced.get(path, [])
+        if need in names:
+            return True
         raw = fetched.get(path)
         if not raw:
             return False
-        text = redact(raw)
-        cost = count_tokens(text)
-        if used + cost > budget_tokens:
-            return False  # would blow the per-hop budget — skip this file
-        out[path] = text
-        used += cost
+        names = [*names, need]
+        # Redact the WHOLE file, then slice: never the other way round.
+        if not charge(path, slicer(redact(raw), path, names)):
+            return False
+        sliced[path] = names
         return True
 
-    def take_in_waves(paths: list[str], *, resolve_symbols: bool) -> None:
-        """Fetch + accept *paths*, never fetching more than the cap can accept.
+    def take_symbol(need: str) -> None:
+        """Resolve *need* to its defining files and take each sliced for it.
 
-        Overlapping the I/O must not cost more of it: a wave is only ever as
-        wide as the remaining headroom, so a long list (or a symbol with many
-        definitions) can't burst fetches for files that could never be
-        accepted. Successive waves keep going, so an unfetchable entry doesn't
-        end the search early — the same reach the blocking version had.
+        A file already sliced for another symbol is re-sliced in place, which
+        takes no new file slot, so it happens even at the cap. New files go in
+        cap-sized waves, so a symbol with many definitions can't burst fetches
+        for files that could never be accepted, and an unfetchable candidate
+        doesn't end the search early.
         """
-        # Copied, not aliased: the slicing below rebinds rather than mutates, so
-        # aliasing would work today — but it would make that an invariant a
-        # later `pending.pop(0)` could silently break, corrupting the caller's
-        # list. The lists here are bounded by the auditor's `needs`, so the copy
-        # is not worth reasoning about.
-        pending = list(paths)
+        assert resolve_symbol is not None
+        candidates = [p for p in dict.fromkeys(resolve_symbol(need)) if p not in already]
+        for path in candidates:
+            if path in sliced:
+                accept_symbol(path, need)
+        pending = [p for p in candidates if p not in out]
         while pending and len(out) < max_files:
             width = max_files - len(out)
             wave, pending = pending[:width], pending[width:]
             prefetch(wave)
             for path in wave:
-                if len(out) >= max_files:
-                    break
-                if accept(path) or not resolve_symbols or resolve_symbol is None:
-                    continue
-                # Not a fetchable path — try resolving it as a symbol to its
-                # defining file(s), then fetch those through the same read-only
-                # boundary. ast-grep is a local scan, so it stays on the ordered
-                # walk; only its resulting fetches are batched.
-                take_in_waves(resolve_symbol(path), resolve_symbols=False)
+                accept_symbol(path, need)
 
-    take_in_waves(needs, resolve_symbols=True)
+    # Copied, not aliased: the slicing below rebinds rather than mutates, so
+    # aliasing would work today — but it would make that an invariant a later
+    # `pending.pop(0)` could silently break, corrupting the caller's list. The
+    # lists here are bounded by the auditor's `needs`, so the copy is not worth
+    # reasoning about.
+    pending = list(needs)
+    while pending:
+        width = max_files - len(out)
+        at_cap = width <= 0
+        if at_cap and not sliced:
+            break
+        # At the cap no new file can come in, but a later need can still add a
+        # symbol to a sliced entry or upgrade it to the whole file, neither of
+        # which takes a slot. Nothing new is fetched for that walk.
+        wave, pending = (pending, []) if at_cap else (pending[:width], pending[width:])
+        if not at_cap:
+            prefetch(wave)
+        for need in wave:
+            if accept(need) or resolve_symbol is None:
+                continue
+            # Not a fetchable path — try resolving it as a symbol to its
+            # defining file(s), then fetch those through the same read-only
+            # boundary. ast-grep is a local scan, so it stays on the ordered
+            # walk; only its resulting fetches are batched.
+            take_symbol(need)
     return out

@@ -347,6 +347,17 @@ the PR) and any custom lenses join the same fan-out.
     auditor then re-judges with the real definition in front of it, instead of
     guessing about an unseen guard or base class.
 
+    For a symbol, lgtmaybe sends a **slice** of the file, not all of it
+    (`engine/symbol_slice.py`). The slice holds the definition and its
+    decorators, every module-level line (imports, constants, types) and, for a
+    method, the class header and fields. Each piece is headed with the file's
+    real line numbers and each gap is marked. The whole file is redacted
+    before it is cut, so a cut can never split a secret. Two symbols in one
+    file share one slice. lgtmaybe sends the whole file instead when the
+    language is unsupported, ast-grep fails, a name has no definition there,
+    or the slice would cost 70% of the file or more. A path need is always
+    the whole file. Mid-review retrieval fetches symbols the same way.
+
     This stays inside the fork-safety model: ast-grep only *parses* the corpus
     (never executes it), and the base clone is never the PR head.
     [Symbol resolution](../reference/glossary.md#symbol-resolution) needs the

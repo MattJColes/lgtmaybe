@@ -392,3 +392,300 @@ class TestLocalFileFetcher:
 
         assert text is not None
         assert text.startswith("ok ")
+
+
+class TestSymbolSlices:
+    """A symbol need sends that symbol's definition, not its whole file.
+
+    The path walk is unchanged (a path need is still the whole file); only the
+    symbol branch slices. The slicer is injected, so most of these pin the
+    accounting with a fake, and two run the real one end to end.
+    """
+
+    _SRC = (
+        "import os\n"
+        "\n"
+        "LIMIT = 10\n"
+        "\n"
+        "\n"
+        + "".join(
+            f"def filler_{i}(x):\n    y = x * {i}\n    z = y + {i}\n    return z\n\n\n"
+            for i in range(8)
+        )
+        + "def target(x):\n    return x + LIMIT\n\n\n"
+        + "class Box:\n    capacity = 4\n\n"
+        + "".join(f"    def m{i}(self):\n        return {i}\n\n" for i in range(6))
+        + "    def size(self):\n        return self.capacity\n"
+    )
+
+    @staticmethod
+    def _resolver(path: str = "pkg/mod.py"):  # type: ignore[no-untyped-def]
+        return lambda symbol: [path]
+
+    def _fetch(self, path: str) -> str | None:
+        return self._SRC if path == "pkg/mod.py" else None
+
+    def test_a_symbol_need_sends_its_definition_not_the_whole_file(self) -> None:
+        out = resolve_needs(
+            ["target"],
+            self._fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=self._resolver(),
+        )
+
+        text = out["pkg/mod.py"]
+        assert "def target(x):" in text
+        assert "import os" in text
+        assert "LIMIT = 10" in text
+        assert "def filler_0(x):" not in text
+        assert count_tokens(text) < count_tokens(self._SRC)
+
+    def test_a_path_need_still_sends_the_whole_file(self) -> None:
+        def fetch(path: str) -> str | None:
+            return self._SRC if path == "pkg/mod.py" else None
+
+        out = resolve_needs(
+            ["pkg/mod.py"],
+            fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=self._resolver(),
+        )
+
+        assert out == {"pkg/mod.py": self._SRC}
+
+    def test_two_symbols_in_one_file_merge_into_one_entry(self) -> None:
+        """Both definitions, one key (the real path), one file slot."""
+        out = resolve_needs(
+            ["target", "size"],
+            self._fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=1,
+            resolve_symbol=self._resolver(),
+        )
+
+        assert list(out) == ["pkg/mod.py"]
+        lines = out["pkg/mod.py"].splitlines()
+        assert "def target(x):" in lines
+        assert "    def size(self):" in lines
+        assert "class Box:" in lines
+        assert lines.count("import os") == 1
+
+    def test_a_later_path_need_upgrades_a_slice_to_the_whole_file(self) -> None:
+        out = resolve_needs(
+            ["target", "pkg/mod.py"],
+            self._fetch,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=self._resolver(),
+        )
+
+        assert out == {"pkg/mod.py": self._SRC}
+
+    def test_the_slicer_only_ever_sees_redacted_text(self) -> None:
+        """Redact the whole file, THEN slice: a span boundary must never be
+        able to cut a secret into pieces the patterns no longer match."""
+        secret = "AKIA" + "B" * 16
+        seen: list[str] = []
+
+        def slicer(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+            seen.append(text)
+            return text
+
+        resolve_needs(
+            ["target"],
+            lambda path: f"KEY = '{secret}'\ndef target(): ...\n" if path == "a.py" else None,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=self._resolver("a.py"),
+            slicer=slicer,
+        )
+
+        assert seen
+        assert all(secret not in text for text in seen)
+
+    def test_a_secret_straddling_a_span_boundary_is_still_redacted(self) -> None:
+        """End to end with a scan whose span ends inside a PEM block: sliced
+        raw, the half-block would no longer match the PEM pattern and leak."""
+        import functools
+        import json
+
+        body = ["MIIEowIBAAKCAQEA" + "Q" * 48 for _ in range(6)]
+        src_lines = [
+            "import os",
+            "",
+            "def target():",
+            '    key = """-----BEGIN RSA PRIVATE KEY-----',
+            *body,
+            '-----END RSA PRIVATE KEY-----"""',
+            "    return key",
+            "",
+            *[f"filler_{i} = {i}" for i in range(80)],
+        ]
+        src = "\n".join(src_lines) + "\n"
+
+        def match(rule: str, start: int, end: int, name: str | None = None) -> dict:  # type: ignore[type-arg]
+            entry: dict = {  # type: ignore[type-arg]
+                "ruleId": rule,
+                "range": {"start": {"line": start}, "end": {"line": end}},
+            }
+            if name is not None:
+                entry["metaVariables"] = {"single": {"NAME": {"text": name}}}
+            return entry
+
+        # 0-based: `def target` is line 2; the span ends after two body lines.
+        scan = json.dumps(
+            [
+                match("lgtmaybe-outline-blocks", 2, 5),
+                match("lgtmaybe-outline-names", 2, 5, "target"),
+            ]
+        )
+        # Every filler line is module level, so make the module tail elided by
+        # declaring it one big block the target is not inside.
+        scan = json.dumps(
+            [*json.loads(scan), match("lgtmaybe-outline-blocks", 13, len(src_lines) - 1)]
+        )
+        from lgtmaybe.engine.symbol_slice import symbol_context
+
+        slicer = functools.partial(
+            symbol_context, runner=lambda *_args: scan, find_binary=lambda: "ast-grep"
+        )
+        out = resolve_needs(
+            ["target"],
+            lambda path: src if path == "keys.py" else None,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=self._resolver("keys.py"),
+            slicer=slicer,
+        )
+
+        text = out["keys.py"]
+        assert "filler_70 = 70" not in text  # really a slice, not the whole file
+        assert all(line not in text for line in body)
+        assert "BEGIN RSA PRIVATE KEY" not in text
+
+    def test_the_budget_is_charged_the_slice_not_the_file(self) -> None:
+        """A file far over budget still fits as a slice, and what is left of
+        the budget is what the slice did not use."""
+        huge = "\n".join(f"line {i} of a big file" for i in range(5_000)) + "\n"
+
+        def fetch(path: str) -> str | None:
+            return {"big.py": huge, "small.py": "small = 1\n"}.get(path)
+
+        out = resolve_needs(
+            ["sym", "small.py"],
+            fetch,
+            already=set(),
+            budget_tokens=200,
+            max_files=5,
+            resolve_symbol=lambda symbol: ["big.py"] if symbol == "sym" else [],
+            slicer=lambda text, path, names: "def sym(): ...\n",
+        )
+
+        assert out == {"big.py": "def sym(): ...\n", "small.py": "small = 1\n"}
+
+    def test_a_merge_that_would_blow_the_budget_keeps_the_first_slice(self) -> None:
+        def slicer(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+            return "x\n" if len(names) == 1 else "word " * 500
+
+        out = resolve_needs(
+            ["a", "b"],
+            lambda path: "anything\n" if path == "f.py" else None,
+            already=set(),
+            budget_tokens=50,
+            max_files=5,
+            resolve_symbol=lambda symbol: ["f.py"],
+            slicer=slicer,
+        )
+
+        assert out == {"f.py": "x\n"}
+
+    def test_the_slicer_is_asked_for_every_symbol_in_the_file(self) -> None:
+        calls: list[list[str]] = []
+
+        def slicer(text: str, path: str, names) -> str:  # type: ignore[no-untyped-def]
+            calls.append(list(names))
+            return "+".join(names)
+
+        out = resolve_needs(
+            ["a", "b", "a"],
+            lambda path: "anything\n" if path == "f.py" else None,
+            already=set(),
+            budget_tokens=10_000,
+            max_files=5,
+            resolve_symbol=lambda symbol: ["f.py"],
+            slicer=slicer,
+        )
+
+        assert out == {"f.py": "a+b"}
+        assert calls == [["a"], ["a", "b"]]  # a repeated symbol costs no rescan
+
+
+def test_a_symbol_deferral_end_to_end_with_the_real_ast_grep(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The whole symbol path with nothing faked: the real ast-grep resolver
+    finds the defining file in a corpus, the real workspace fetcher reads it,
+    and the real slicer cuts it. The slice must carry what the definition
+    needs and cost well under the whole-file fetch it replaces."""
+    from lgtmaybe.engine.astgrep import build_symbol_resolver
+
+    pkg = tmp_path / "billing"
+    pkg.mkdir()
+    helpers = "".join(
+        f"\n\ndef helper_{i}(order):\n"
+        f'    """Adjust the order by step {i}."""\n'
+        f"    total = order.total * {i + 1}\n"
+        f"    if total > LIMIT:\n"
+        f"        total = LIMIT\n"
+        f"    return round(total, 2)\n"
+        for i in range(20)
+    )
+    source = (
+        "from decimal import Decimal\n"
+        "\n"
+        "LIMIT = Decimal('1000')\n"
+        "RATES = {'gold': Decimal('0.2'), 'silver': Decimal('0.1')}\n"
+        + helpers
+        + "\n\nclass Pricing:\n"
+        "    tier = 'gold'\n"
+        "\n"
+        "    def apply_discount(self, amount):\n"
+        "        return amount - amount * RATES[self.tier]\n"
+    )
+    (pkg / "pricing.py").write_text(source, encoding="utf-8")
+    (pkg / "other.py").write_text("def unrelated():\n    return 1\n", encoding="utf-8")
+
+    resolve = build_symbol_resolver(lambda: tmp_path)
+    assert resolve is not None, "ast-grep is a core dependency"
+    fetch = local_file_fetcher(tmp_path)
+
+    out = resolve_needs(
+        ["Pricing.apply_discount"],
+        fetch,
+        already=set(),
+        budget_tokens=10_000,
+        max_files=5,
+        resolve_symbol=resolve,
+    )
+
+    assert list(out) == ["billing/pricing.py"]
+    lines = out["billing/pricing.py"].splitlines()
+    for kept in (
+        "from decimal import Decimal",
+        "LIMIT = Decimal('1000')",
+        "RATES = {'gold': Decimal('0.2'), 'silver': Decimal('0.1')}",
+        "class Pricing:",
+        "    tier = 'gold'",
+        "    def apply_discount(self, amount):",
+        "        return amount - amount * RATES[self.tier]",
+    ):
+        assert kept in lines, kept
+    assert "def helper_3(order):" not in lines
+    sent, whole = count_tokens(out["billing/pricing.py"]), count_tokens(source)
+    assert sent < whole * 0.4, (sent, whole)

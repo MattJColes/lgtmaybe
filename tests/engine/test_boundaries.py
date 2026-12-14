@@ -134,3 +134,87 @@ def test_a_line_inside_a_definition_still_resolves() -> None:
 
     # Line 6 is `y = x * 2`, inside helper().
     assert _enclosing_boundary(spans, 6) == 4
+
+
+# ---------------------------------------------------------------------------
+# definition_outline: one scan, the shape a symbol slice is cut from
+# ---------------------------------------------------------------------------
+
+_PY_DECORATED = """\
+import os
+
+LIMIT = 3
+
+
+@register(
+    "k",
+)
+@cached
+def target(x):
+    return x + LIMIT
+
+
+class Box:
+    size = 1
+
+    @property
+    def area(self):
+        return self.size
+"""
+
+
+def test_outline_names_every_definition_with_its_decorators() -> None:
+    from lgtmaybe.engine.boundaries import definition_outline
+
+    outline = definition_outline(_PY_DECORATED, "src/sample.py")
+
+    # A decorated definition starts at its first decorator, so a slice cut from
+    # it carries the decorators the body depends on.
+    assert ("target", 6, 11) in outline.named
+    assert ("Box", 14, 19) in outline.named
+    assert ("area", 17, 19) in outline.named
+    assert (6, 11) in outline.blocks
+    assert (17, 19) in outline.blocks
+
+
+def test_outline_names_non_block_definitions_too() -> None:
+    """A symbol can be a constant, type or interface, not only a function, so
+    the named list holds every kind symbol resolution matches; the blocks list
+    holds the body-opening kinds alone, so a constant is never elided."""
+    from lgtmaybe.engine.boundaries import definition_outline
+
+    src = 'import { a } from "b";\nexport const LIMIT = 3;\ninterface Shape {\n  w: number;\n}\n'
+    outline = definition_outline(src, "src/shape.ts")
+
+    names = {name for name, _, _ in outline.named}
+    assert {"LIMIT", "Shape"} <= names
+    assert outline.blocks == []
+
+
+def test_outline_is_empty_when_it_cannot_scan() -> None:
+    from lgtmaybe.engine.boundaries import definition_outline
+
+    assert definition_outline("x", "notes.txt") is None
+    assert definition_outline(_PY_DECORATED, "src/sample.py", find_binary=lambda: None) is None
+
+
+def test_outline_rule_is_valid_for_every_supported_language() -> None:
+    """The outline is one multi-rule scan, and a node kind the language does
+    not know fails the whole scan. Every language must still name its one
+    function, or slicing would silently fall back for that language."""
+    from lgtmaybe.engine.boundaries import definition_outline
+
+    samples = {
+        "a.py": "def target():\n    return 1\n",
+        "a.js": "function target() {\n  return 1;\n}\n",
+        "a.ts": "function target(): number {\n  return 1;\n}\n",
+        "a.tsx": "function target(): number {\n  return 1;\n}\n",
+        "a.go": "package a\n\nfunc target() int {\n\treturn 1\n}\n",
+        "A.java": "class A {\n  int target() {\n    return 1;\n  }\n}\n",
+        "a.rs": "#[inline]\nfn target() -> u32 {\n    1\n}\n",
+        "a.rb": "def target\n  1\nend\n",
+    }
+    for path, src in samples.items():
+        outline = definition_outline(src, path)
+        assert outline is not None, path
+        assert "target" in {name for name, _, _ in outline.named}, path
