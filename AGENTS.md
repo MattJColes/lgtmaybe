@@ -287,8 +287,8 @@ docstrings.
 
 **Lenses**
 
-- **Presets** (`preset`): `fast` (default) covers all nine everyday categories in
-  four calls (`prompt.FAST_GROUPS`) on **every** provider: worker count decides
+- **Presets** (`preset`): `fast` (default) covers all ten everyday categories in
+  five calls (`prompt.FAST_GROUPS`) on **every** provider: worker count decides
   overlap, never call count. `full` runs one per category; `categories`
   overrides both.
 - **Concurrency:** one global `ThreadPoolExecutor` (`max_concurrency`, auto 6),
@@ -316,6 +316,14 @@ docstrings.
   collapses an existing port, layer or interface boundary**. A `shortcut:`
   comment is a recorded decision; that rule binds the advisory lenses only,
   never security or correctness.
+- **Architecture** (ceiling `medium`, `severity.CATEGORY_SEVERITY_CEILING`):
+  three checks only (dependency direction across an existing boundary,
+  reaching across one, a broken contract against a shown base). Both ends must
+  be shown, else it omits the finding; each opens with a one-sentence change
+  scenario and names no principle. Taste (responsibility placement, API
+  ergonomics) is out of scope: `pack:design` covers it. Reflection protects it
+  as a gap finding only when both ends are shown. Its own `fast` call, not a
+  code-health member. Lineage: `ATTRIBUTION.md`.
 - **Opposing advice is arbitrated, never posted together.** Lens prompts **never
   name each other** (it would couple them and lock out custom lenses). The
   shared never-cut rule bars any lens from recommending removal of
@@ -324,9 +332,10 @@ docstrings.
   keeps its own evidence bar (complexity extracts duplication only for uniform
   callers; `pack:design` spares port implementations).
   - `PRECEDENCE` (`engine/conflicts.py`): correctness → security → performance
-    → tests → complexity → ponytail (Ponytail 5's order). It is rendered into the
-    reflection prompt so both referees rank alike.
-  - `OPPOSED`: ponytail against correctness and security.
+    → tests → architecture → complexity → ponytail (Ponytail 5's order, design
+    slotted above readability). It is rendered into the reflection prompt so
+    both referees rank alike.
+  - `OPPOSED`: ponytail against correctness, security and architecture.
   - Reflection keeps the higher-ranked of two opposite recommendations only
     when both lenses are on the ladder; otherwise it keeps both.
   - `conflicts.resolve_conflicts`, the deterministic backstop after reflection
@@ -586,7 +595,7 @@ Where a check lives depends on whether it can be deterministic.
   bars**: parse, pooled recall (`--min-recall`) and clean (a fixture's
   `forbidden` findings must not appear). Plumbing is unit-tested in
   `tests/evals/`; per-lens coverage in `tests/evals/test_fixtures.py`.
-  Lens-specific fixtures: `counter-advice` (ponytail), `clean-change`
+  Lens-specific fixtures: `counter-advice` (ponytail), `architecture`, `clean-change`
   (staying silent), `spec-delivery`, `cross-file-fp` and `unshown-code-fp` (codebase humility),
   `mid-file-grounding` (reflection excerpts at a tight budget),
   `cross-file-recall` (`--mid-review-retrieval`), `happy-path-tests` (tests

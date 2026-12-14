@@ -3,7 +3,7 @@
 The prompt is composed, not monolithic: a shared header (role + severity rubric
 + output contract) and shared rules wrap one focused **category** section
 (security, correctness, deprecation, tests, documentation, performance,
-complexity, intent, ponytail, spec) plus a category-appropriate
+complexity, intent, ponytail, architecture, spec) plus a category-appropriate
 worked example. The engine asks
 for each ``ReviewCategory`` in its own LLM call, so each call concentrates on a
 single lens — and sees a few-shot example of *its own* finding type, not a
@@ -335,6 +335,31 @@ _PONYTAIL_EXAMPLE = _example_block(
         "failure_scenario": None,
         "suggestion": "    return text.upper()",
         "anchor": "    result = ''",
+    },
+)
+
+_ARCHITECTURE_EXAMPLE = _example_block(
+    "--- a/billing/invoice.py\n"
+    "+++ b/billing/invoice.py\n"
+    "@@ -1,3 +1,4 @@\n"
+    " from dataclasses import dataclass\n"
+    "+from billing.adapters.stripe import StripeClient\n"
+    " \n"
+    " \n",
+    {
+        "path": "billing/invoice.py",
+        "line": 2,
+        "side": "RIGHT",
+        "severity": "medium",
+        "title": "Depend on a payment port here, not on the Stripe adapter",
+        "body": "Change scenario: switching payment provider, or testing Invoice without "
+        "Stripe installed, now means editing the billing domain itself. invoice.py is "
+        "domain code and billing/adapters/ holds the vendor code, so this import points "
+        "outward across that boundary. Depend on a PaymentGateway protocol in billing/ "
+        "and let the Stripe adapter implement it.",
+        "failure_scenario": None,
+        "suggestion": None,
+        "anchor": "from billing.adapters.stripe import StripeClient",
     },
 )
 
@@ -748,10 +773,39 @@ Prefer deleting or collapsing code over adding to it, and put the smaller
 replacement in the `suggestion` field. Do NOT nag about already-minimal code, and
 keep this lens to "should this exist at all?" — leave readability nits to others."""
 
+_ARCHITECTURE_SECTION = """\
+## Architecture — what will this change make hard to change?
+
+Flag only a decision THIS diff introduces that is expensive to reverse (grade `info`
+to `medium`). There are three, and each needs both ends of the relationship in
+front of you: in the diff, the code shown around it, or the path of what is imported.
+
+- **Dependency direction** — domain or core code starts importing an adapter,
+  framework, database, HTTP client or UI package that sits behind an existing
+  boundary, or the diff closes an import cycle between files it shows.
+- **Reaching across an existing boundary** — code uses another package's private
+  names or the concrete class behind a port, or a port starts handing callers
+  vendor types (driver rows, SDK objects, HTTP responses).
+- **A broken contract** — an implementation accepts less, returns less, or raises
+  or panics where the interface or base it implements, shown to you, says it won't.
+
+A boundary exists only where the repository shows one: a path such as `adapters/`,
+`infra/` or `ports`, or a layering the project describes. Never invent one. When
+the other end is not shown to you, omit it; do not hedge it. Never propose a new
+interface, layer or pattern unless the diff shows a second variant or caller.
+Report one finding per crossing, on its first line, not one per symbol. Skip
+tests, scripts and private helpers. A `shortcut:` comment, or a comment that states
+a deliberate trade-off, is a recorded decision, not a finding.
+
+Open `body` with one sentence, "Change scenario: when X changes, Y must change with
+it", then name the fix (move the import behind the existing port, return the domain
+type). Name no design principle. `failure_scenario` is null, and `suggestion` is
+usually null: a structural fix is rarely a one-line edit."""
+
 # ---------------------------------------------------------------------------
 # Fast-preset merged lenses. Written as integrated checklists (not a paste-up
-# of the per-lens sections): the preset runs four calls, one per concern, on
-# every provider.
+# of the per-lens sections): the preset runs five calls, one per concern, on
+# every provider (the fifth, architecture, is a focused lens, not a group).
 # Each merged prompt condenses its members to their high-signal items and
 # demands the per-finding `category` field so downstream rules/labels
 # keep working.
@@ -888,11 +942,13 @@ class LensGroup:
 
 
 # The fast preset's grouping (a judgement call the profile can't settle, so
-# here is the reasoning): one call per CONCERN, four concerns. Security and
+# here is the reasoning): one call per CONCERN, five concerns. Security and
 # correctness each earn a dedicated, focused call — they find the
 # merge-blocking bugs. Code health carries the concerns that inspect the
 # changed code itself, artefacts the ones that ask what the change failed to
-# bring with it.
+# bring with it. Architecture asks what the change makes hard to change later;
+# it is its own focused call rather than a code-health member, where the
+# cheaper performance and complexity nits would crowd it out.
 #
 # Artefacts was cut from the everyday path once, as the slowest call for no
 # findings. Two things changed: it now overlaps the other three instead of
@@ -973,6 +1029,7 @@ _CATEGORY_SECTIONS: dict[ReviewCategory, str] = {
     ReviewCategory.complexity: _COMPLEXITY_SECTION,
     ReviewCategory.intent: _INTENT_SECTION,
     ReviewCategory.ponytail: _PONYTAIL_SECTION,
+    ReviewCategory.architecture: _ARCHITECTURE_SECTION,
     ReviewCategory.spec: _SPEC_SECTION,
 }
 
@@ -986,6 +1043,7 @@ _CATEGORY_EXAMPLES: dict[ReviewCategory, str] = {
     ReviewCategory.complexity: _COMPLEXITY_EXAMPLE,
     ReviewCategory.intent: _INTENT_EXAMPLE,
     ReviewCategory.ponytail: _PONYTAIL_EXAMPLE,
+    ReviewCategory.architecture: _ARCHITECTURE_EXAMPLE,
     ReviewCategory.spec: _SPEC_EXAMPLE,
 }
 

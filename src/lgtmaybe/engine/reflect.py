@@ -180,6 +180,13 @@ test, or it changes the very test file that fails to cover the new path). A test
 as excerpts is in front of you only as far as it is shown: its outline names every test in \
 it, and a test whose body is elided may be the coverage the finding calls missing.
 
+An architecture finding (a dependency pointing across a boundary, code reaching across one, \
+an implementation breaking its contract) is a gap type only when both ends of the \
+relationship are in front of you: an import line in the diff shows both ends of a \
+dependency, but a broken contract is judged only against a base contract shown in the diff \
+or the file text below. When either end is unseen it is a claim about code you cannot see, \
+so drop it.
+
 A weak test the diff itself adds is in front of you, so it is not an absence claim: one \
 that covers only the success case of a failure branch the diff adds (happy path only), \
 asserts only that the code ran (smoke only), or calls a private helper instead of the \

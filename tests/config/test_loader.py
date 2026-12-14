@@ -10,7 +10,6 @@ import logging
 
 import pytest
 
-from lgtmaybe.config import loader
 from lgtmaybe.config.loader import ProviderNotConfigured, load_config
 from lgtmaybe.core.models import ReviewCategory
 
@@ -464,24 +463,18 @@ def test_cli_severity_floor_beats_the_project_default(tmp_path):
     assert cfg.min_severity == "low"
 
 
-def test_a_config_listing_the_removed_architecture_lens_still_loads(tmp_path) -> None:
-    """Action tags float, so a removed lens must not turn a release into red CI."""
+def test_a_config_listing_the_architecture_lens_selects_it(tmp_path, caplog) -> None:
+    """A 2.x config that lists `architecture` runs the lens again, with no warning."""
     cfg_file = tmp_path / ".lgtmaybe.yml"
     cfg_file.write_text(
         "provider: ollama\nmodel: llama3\ncategories: [security, architecture]\n",
         encoding="utf-8",
     )
-    records: list[logging.LogRecord] = []
-    handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
-    loader._log.addHandler(handler)
-    try:
+    with caplog.at_level(logging.WARNING):
         cfg = load_config(config_path=cfg_file)
-    finally:
-        loader._log.removeHandler(handler)
 
-    assert cfg.categories == [ReviewCategory.security]
-    assert any("architecture" in r.getMessage() for r in records)
+    assert cfg.categories == [ReviewCategory.security, ReviewCategory.architecture]
+    assert not any("architecture" in r.getMessage() for r in caplog.records)
 
 
 def test_an_unknown_category_is_still_rejected(tmp_path) -> None:

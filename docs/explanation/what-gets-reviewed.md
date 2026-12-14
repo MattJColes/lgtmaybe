@@ -421,7 +421,7 @@ The same is true when no spec system is present, which is the common case, so
 a repository without specs pays nothing.
 
 Because it needs its own large block, the spec lens is a call of its own: a
-fifth call under the default `fast` preset, made only when a spec matched. Turn
+sixth call under the default `fast` preset, made only when a spec matched. Turn
 it off with `--no-spec` on the CLI, or `spec_review: false` in `.lgtmaybe.yml`
 or as an Action input.
 
@@ -489,9 +489,49 @@ We take Ponytail's leanness rules, not its whole review: Ponytail 5's own
 `/ponytail-review` also checks bugs, security, load, and tests, which here are
 separate lenses.
 
+## Architecture: What Will This Make Hard to Change?
+
+Architecture is the set of decisions that are expensive to reverse. This lens
+flags only decisions the change itself introduces, graded `info` to `medium`.
+It looks for three things:
+
+- **A dependency pointing the wrong way.** Domain code starts importing an
+  adapter, framework, database or HTTP client that sits behind a boundary the
+  code already has. An import that closes a cycle between shown files counts
+  too.
+- **Reaching across a boundary.** Code uses another package's private names,
+  or the concrete class behind a port. A port that starts handing callers
+  vendor types (driver rows, SDK objects) counts too.
+- **A broken contract.** An implementation accepts less, returns less, or
+  raises where the interface it implements says it won't. The lens checks this
+  only when that interface is in front of it.
+
+Each finding opens with a change scenario: "when X changes, Y has to change
+with it". It never names a design principle instead, because the name explains
+nothing on its own.
+
+Its evidence bar keeps it quiet on most changes:
+
+- It needs to see both ends of the relationship. When one end is not shown, it
+  leaves the finding out rather than guessing.
+- It reads boundaries from the repository's own paths and documented layers.
+  It never invents one.
+- It never proposes a new interface or layer unless the diff shows a second
+  implementation or caller.
+- It reports one finding per crossing, and skips tests, scripts and private
+  helpers.
+- It leaves taste alone: naming, where a responsibility sits, and how easy an
+  API is to use are not its findings.
+
+Most findings carry no one-click suggestion. The finding names a structural fix
+instead, such as moving the import behind the existing port. See
+[ATTRIBUTION.md](https://github.com/MattJColes/lgtmaybe/blob/main/ATTRIBUTION.md)
+for where the ideas come from.
+
 The complexity lens asks "is this hard to follow?" and ponytail asks "should
-this exist?". For review of structure, the opt-in `pack:design` adds
-Ousterhout-style checks such as shallow modules and information leakage.
+this exist?"; architecture asks "what will this make hard to change?". For
+review of structure and taste, the opt-in `pack:design` adds Ousterhout-style
+checks such as shallow modules and information leakage.
 
 ## Why a Review Can Stay Quiet
 
@@ -525,6 +565,8 @@ tells the author two contradictory things, so lgtmaybe stops it at four points:
     without lenses knowing about each other:
 
     - ponytail never collapses an existing boundary;
+    - architecture never proposes a new one without a visible second
+      implementation;
     - complexity only suggests extracting duplicated code when the copies have
       uniform callers (never through a flag argument).
 
@@ -532,9 +574,9 @@ tells the author two contradictory things, so lgtmaybe stops it at four points:
     [self-reflection](../reference/glossary.md#reflection) pass sees every
     finding at once. When two give opposite advice about the same code, it
     keeps the one higher on the ladder: correctness, security, performance,
-    tests, complexity, ponytail. That is Ponytail 5's own review order
-    (correctness, safety, load, tests, speed, leanness) mapped onto these
-    lenses. A finding whose lens is not
+    tests, architecture, complexity, ponytail. That is Ponytail 5's own review
+    order (correctness, safety, load, tests, speed, leanness) mapped onto these
+    lenses, with design slotted above readability. A finding whose lens is not
     on the ladder, such as a custom or pack lens, is never arbitrated.
 
 4.  **A deterministic backstop.** After reflection (and even with
@@ -542,7 +584,7 @@ tells the author two contradictory things, so lgtmaybe stops it at four points:
 
     - it sits within three lines of a higher-ranked one; and
     - the two come from a lens pair declared opposed. Today that is ponytail
-      against correctness and security.
+      against correctness, security, and architecture.
 
     Group ids, custom and pack lenses, and scanner hits declare no opposition,
     so the backstop never guesses about them. It sees only where a finding
@@ -563,13 +605,13 @@ configurable in `.lgtmaybe.yml` (see
 
 | Knob | Default | Effect |
 |---|---|---|
-| `preset` | `fast` | `fast` uses four calls (security, correctness, code health, artefacts) on every provider, plus a fifth spec call when a spec matches; `full` runs one call per lens. |
+| `preset` | `fast` | `fast` uses five calls (security, correctness, code health, artefacts, architecture) on every provider, plus a sixth spec call when a spec matches; `full` runs one call per lens. |
 | `max_files` | 50 | Reviews the top-N changed files and posts a "reviewed top N of M" notice if there are more. |
 | `max_file_diff_lines` | 2000 | Skips any single file whose diff is longer, naming it in the summary. `0` disables. |
 | `max_input_tokens` | 100,000 | Batches the diff so each model call stays within budget. Left at the default, it is capped at what the model's context window can take. |
 | `max_concurrency` | 6, every provider | Concurrent model calls across the whole fan-out (all batches share one pool). Local throughput is set on the server (`OLLAMA_NUM_PARALLEL`, llama.cpp `-np`, vLLM batching); set this to `1` for serial. |
 | `max_review_seconds` | 3600 | Soft wall-clock ceiling: past it, queued calls are skipped and the review posts partial results with a notice. `0` disables. |
-| `categories` | all | Which review lenses run (the nine everyday lenses, plus `spec` when a spec matches). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
+| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
 | `context_lines` | 20 | Ceiling on surrounding lines added around each hunk; the budget may use fewer. `0` disables context expansion. |
 | `min_severity` | `low` (`medium` for a [`prototype` project](../how-to/calibrate-reviews-to-your-project.md)) | Drops findings below the floor (`info` → `low` → `medium` → `high` → `critical`). `low` keeps everything except pure-`info` narration. |
 | `include_paths` / `exclude_paths` | none | Glob filters to focus the review. |
@@ -605,17 +647,18 @@ Each finding has:
 | `category` | The lens that raised it |
 | `confidence` | The self-reflection auditor's 0-10 score (absent when reflection is off) |
 
-The nine everyday review categories are security, correctness, deprecation,
-tests, documentation, performance, complexity, intent, and ponytail. `spec` is
-a tenth that runs only when a committed spec matches the PR. The default `fast`
-preset covers the nine in four calls, one per concern:
+The ten everyday review categories are security, correctness, deprecation,
+tests, documentation, performance, complexity, intent, ponytail, and
+architecture. `spec` is an eleventh that runs only when a committed spec matches
+the PR. The default `fast` preset covers the ten in five calls, one per concern:
 
 - security;
 - correctness (with stated intent folded in);
 - code health (performance, complexity, ponytail, deprecation);
-- artefacts (tests, documentation).
+- artefacts (tests, documentation);
+- architecture.
 
-The same four run on every provider; worker count changes only how they are
+The same five run on every provider; worker count changes only how they are
 scheduled. `preset: full` runs each category as its own call, with a worked
 example of its own finding type.
 

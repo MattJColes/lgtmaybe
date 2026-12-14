@@ -59,6 +59,7 @@ _SIGNATURE = {
     ReviewCategory.complexity: "cyclomatic",
     ReviewCategory.intent: "stated intent",
     ReviewCategory.ponytail: "yagni",
+    ReviewCategory.architecture: "change scenario",
     ReviewCategory.spec: "committed-specification",
 }
 
@@ -112,6 +113,7 @@ def test_defect_examples_include_a_failure_scenario(category: ReviewCategory) ->
         ReviewCategory.complexity,
         ReviewCategory.intent,
         ReviewCategory.ponytail,
+        ReviewCategory.architecture,
     ],
 )
 def test_gap_examples_use_a_null_failure_scenario(category: ReviewCategory) -> None:
@@ -411,7 +413,7 @@ def test_shared_preamble_never_cuts_protective_code() -> None:
     assert "every edge case" in preamble
 
 
-_ADVISORY = (ReviewCategory.complexity, ReviewCategory.ponytail)
+_ADVISORY = (ReviewCategory.complexity, ReviewCategory.ponytail, ReviewCategory.architecture)
 
 
 @pytest.mark.parametrize("category", list(ReviewCategory), ids=lambda c: c.value)
@@ -1126,6 +1128,66 @@ def test_every_finding_must_clear_the_same_bar() -> None:
     assert "one acceptable form for another" in preamble
 
 
+def test_prompt_asks_what_the_change_makes_hard_to_change() -> None:
+    """The architecture lens keeps only the checks a diff can prove."""
+    block = build_lens_block(ReviewCategory.architecture).lower()
+    for term in (
+        "expensive to reverse",
+        "change scenario",
+        "dependency direction",
+        "import cycle",
+        "existing boundary",
+        "port",
+        "contract",
+    ):
+        assert term in block, term
+
+
+def test_architecture_leaves_design_taste_out() -> None:
+    """The checks that made the 2.x lens noisy stay out, and no principle is named:
+    a principle's name is a lecture, not evidence."""
+    block = build_lens_block(ReviewCategory.architecture).lower()
+    for term in (
+        "sharp edges",
+        "misplaced responsibility",
+        "misuse",
+        "liskov",
+        "single responsibility",
+        "dependency inversion",
+        "solid",
+    ):
+        assert term not in block, term
+
+
+def test_architecture_omits_claims_about_unshown_code() -> None:
+    """Both ends must be in front of the model; an unshown end means no finding."""
+    block = build_lens_block(ReviewCategory.architecture).lower()
+    assert "both ends" in block
+    assert "omit it" in block
+    assert "one finding per" in block
+    assert "second variant" in block
+
+
+def test_architecture_names_no_sibling_lens() -> None:
+    block = build_lens_block(ReviewCategory.architecture).lower()
+    for sibling in ("ponytail", "yagni", "complexity lens", "correctness lens"):
+        assert sibling not in block, sibling
+
+
+def test_architecture_example_points_a_dependency_outward() -> None:
+    """The worked example: a domain module importing an adapter, change scenario first."""
+    block = build_lens_block(ReviewCategory.architecture)
+    assert "from billing.adapters.stripe import StripeClient" in block
+    assert '"body": "Change scenario:' in block
+    assert '"suggestion": null' in block
+
+
+def test_architecture_section_is_short() -> None:
+    """Lighter than the 2.x lens: about half its length."""
+    section = prompt_module._ARCHITECTURE_SECTION
+    assert len(section.splitlines()) <= 28
+
+
 def test_findings_are_written_for_any_engineer() -> None:
     """Every lens (built-in, pack or custom) writes for an engineer new to the
     codebase: plain words, a term explained the first time, and why it matters."""
@@ -1244,3 +1306,11 @@ class TestRerunDeltaAsk:
         is the cache entry, so it is byte-identical whether a re-run happens or not."""
         for retrieval in (False, True):
             assert "withdraw" not in build_shared_preamble(retrieval=retrieval)
+
+
+def test_restoring_the_architecture_lens_leaves_the_shared_preamble_alone() -> None:
+    """The fifth call reuses the cached prefix: the lens lives in its own block, so
+    the preamble every call shares carries nothing about it."""
+    preamble = build_shared_preamble().lower()
+    assert "architecture" not in preamble
+    assert "change scenario" not in preamble

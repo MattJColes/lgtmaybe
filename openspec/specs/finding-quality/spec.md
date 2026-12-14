@@ -12,7 +12,7 @@ finding rules — all biased to never silently drop a real finding.
 After merge/dedupe the provider SHALL audit its own findings and drop the ones
 it marks low-confidence, including cross-file false positives whose validity
 hinges on unshown code — while gap findings (performance, complexity, intent,
-spec) stay valid. Missing-test/doc findings SHALL keep that
+spec) stay valid. Missing-test/doc and architecture findings SHALL keep that
 protection only when what they rely on is shown; otherwise they are claims
 about unshown code like any other. An unparseable audit keeps everything.
 <!-- anchor: quality.reflect -->
@@ -276,10 +276,10 @@ are sent whole. The last fetch hop never outlines, since no round follows.
 The engine SHALL require a non-blank `failure_scenario` for security,
 correctness, deprecation, and performance findings before reflection and SHALL
 apply the rule regardless of model-selected severity. Tests, documentation,
-complexity, intent, ponytail, and custom-lens findings SHALL remain eligible
-without one. A fast-preset finding the model left unattributed carries the
-`code-health` group id and SHALL be gated too, since it cannot show it belongs
-to an exempt member.
+complexity, intent, ponytail, architecture, and custom-lens findings SHALL
+remain eligible without one. A fast-preset finding the model left unattributed
+carries the `code-health` group id and SHALL be gated too, since it cannot show
+it belongs to an exempt member.
 <!-- anchor: quality.failure-scenario -->
 
 #### Scenario: model lowers severity to avoid evidence
@@ -288,6 +288,10 @@ to an exempt member.
 
 #### Scenario: gap finding has no runtime failure
 - **WHEN** a tests finding has `failure_scenario: null`
+- **THEN** it remains eligible for reflection and posting
+
+#### Scenario: architecture finding has no runtime failure
+- **WHEN** an architecture finding has `failure_scenario: null`
 - **THEN** it remains eligible for reflection and posting
 
 ### Requirement: Reflection validates claimed failure scenarios
@@ -313,7 +317,7 @@ Two findings that give opposite advice about the same code SHALL NOT both post.
 Reflection keeps the higher-ranked of two opposite recommendations from ranked lenses; a
 deterministic backstop (`resolve_conflicts`) then drops a finding from a
 declared-opposed lens pair within `NEAR_LINES` of a higher-ranked one. Both rank
-by `PRECEDENCE`, Ponytail 5's review order with leanness last. The backstop
+by `PRECEDENCE`, Ponytail 5's review order with architecture above complexity and leanness last. The backstop
 SHALL run before the location merge and again after reflection, so a merge keyed
 on path/line/side never collapses an opposed pair before a referee sees it.
 <!-- anchor: quality.conflicts -->
@@ -321,6 +325,10 @@ on path/line/side never collapses an opposed pair before a referee sees it.
 #### Scenario: a cut beside a fix
 - **WHEN** ponytail recommends cutting lines a security finding three lines away says to guard
 - **THEN** only the security finding posts, whatever the two findings' severities
+
+#### Scenario: a cut across a boundary
+- **WHEN** ponytail recommends collapsing a port that an architecture finding on a nearby line relies on
+- **THEN** only the architecture finding posts
 
 #### Scenario: an opposed pair shares one line
 - **WHEN** a medium ponytail cut and a low correctness fix land on the same line
