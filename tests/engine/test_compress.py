@@ -774,11 +774,23 @@ class TestTokenCountingIsVisible:
         cl100k, so a token threshold elsewhere passes or fails by test order."""
         with _fallback_counter(monkeypatch, lambda: None):
             compress.count_tokens("some diff text")
-            assert compress._counter_for() is None
+            assert compress._counter_for() is None, "the fallback really was memoised"
 
-        assert compress._counter_for.cache_info().currsize == 0
-        assert compress.count_tokens.cache_info().currsize == 0
         assert compress.load_tiktoken_counter is _REAL_LOADER
+
+        # The next resolution must reach the loader again, not the memoised
+        # fallback: a spy loader answers only if nothing stale is cached.
+        def spy(text: str) -> int:
+            return 7
+
+        monkeypatch.setattr(compress, "load_tiktoken_counter", lambda: spy)
+        try:
+            assert compress._counter_for() is spy
+            assert compress.count_tokens("some diff text") == 7
+        finally:
+            # The spy is memoised now; clear it so this test leaks nothing either.
+            compress._counter_for.cache_clear()
+            compress.count_tokens.cache_clear()
 
     def test_the_character_fallback_says_so_instead_of_failing_silently(self, monkeypatch) -> None:
         def refused() -> None:
