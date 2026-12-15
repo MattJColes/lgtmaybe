@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.1.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.1.0...lgtmaybe-v4.1.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **engine:** show reflection the spec when it judges spec findings ([#959](https://github.com/MattJColes/lgtmaybe/issues/959)) ([ce775ee](https://github.com/MattJColes/lgtmaybe/commit/ce775ee0f32ce40e7977df1a3dc4ebc6ac5a2a3c))
+
+
+### Documentation
+
+* **agents:** define local versus cloud models ([#957](https://github.com/MattJColes/lgtmaybe/issues/957)) ([cc34a30](https://github.com/MattJColes/lgtmaybe/commit/cc34a3089c4f753e0be24af3c612c734486616ee))
+
 ## [4.1.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.0.1...lgtmaybe-v4.1.0) (2026-12-15)
 
 
