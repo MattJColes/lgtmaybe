@@ -30,7 +30,7 @@ Copy [`examples/workflows/review-zai.yml`][wf] to
 `.github/workflows/lgtmaybe.yml`. The core step is:
 
 ```yaml
-- uses: MattJColes/lgtmaybe@v4
+- uses: MattJColes/lgtmaybe@v4 # x-release-please-major
   with:
     provider: zai
     model: glm-4.6

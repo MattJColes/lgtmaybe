@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 - base repo only — for action.yml + .lgtmaybe.yml config
       # Dogfood the code in this repo, not the last release. `uses: ./` only ever
       # ran action.yml from the checkout — the container itself came from the
-      # floating `ghcr.io/mattjcoles/lgtmaybe:v1` tag, so every review ran the
+      # floating major image tag (then `v1`), so every review ran the
       # previously published image. That gap is how a fix could sit on main for
       # days while the reviews it was meant to change kept running the old code
       # (and how a review's timeout could contradict the action.yml right next to

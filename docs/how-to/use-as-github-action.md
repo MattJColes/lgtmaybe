@@ -216,7 +216,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7 # base repo only, for .lgtmaybe.yml
-      - uses: MattJColes/lgtmaybe@v4
+      - uses: MattJColes/lgtmaybe@v4 # x-release-please-major
         with:
           provider: openai
           model: gpt-5.5
@@ -265,28 +265,28 @@ Swap the `provider`, `model`, and `api_key` inputs:
 
 ```yaml
 # anthropic
-- uses: MattJColes/lgtmaybe@v4
+- uses: MattJColes/lgtmaybe@v4 # x-release-please-major
   with:
     provider: anthropic
     model: claude-sonnet-4-6
     api_key: ${{ secrets.ANTHROPIC_API_KEY }}
 
 # openrouter
-- uses: MattJColes/lgtmaybe@v4
+- uses: MattJColes/lgtmaybe@v4 # x-release-please-major
   with:
     provider: openrouter
     model: anthropic/claude-sonnet-4.6
     api_key: ${{ secrets.OPENROUTER_API_KEY }}
 
 # zai (GLM / Zhipu AI)
-- uses: MattJColes/lgtmaybe@v4
+- uses: MattJColes/lgtmaybe@v4 # x-release-please-major
   with:
     provider: zai
     model: glm-4.6
     api_key: ${{ secrets.ZAI_API_KEY }}
 
 # openai-compatible (here DeepSeek's hosted API)
-- uses: MattJColes/lgtmaybe@v4
+- uses: MattJColes/lgtmaybe@v4 # x-release-please-major
   with:
     provider: openai-compatible
     model: deepseek-chat
@@ -404,7 +404,7 @@ review question for the model, such as security or correctness. The
 | `app_private_key` | none | Advanced: private key of your own App named by `app_id` |
 | `app_owner` | current repo's owner | Owner for a cross-repo App token |
 | `app_repositories` | current repo | Repositories the App token may access, newline- or comma-separated. Use with `app_owner` |
-| `image` | `ghcr.io/mattjcoles/lgtmaybe:v4` | Override the container image (advanced) |
+| `image` | `ghcr.io/mattjcoles/lgtmaybe:v4` <!-- x-release-please-major --> | Override the container image (advanced) |
 
 The action passes `GITHUB_TOKEN` and the provider credentials into the
 container itself, so you do not set them as `env`.
@@ -426,7 +426,7 @@ permissions:
 
 # ...
 
-- uses: MattJColes/lgtmaybe@v4
+- uses: MattJColes/lgtmaybe@v4 # x-release-please-major
   with:
     provider: openai
     model: gpt-5.5
@@ -583,21 +583,22 @@ filters, file caps, and more. Set `config_path` if it lives elsewhere.
 
 ## Pin to a Specific Version
 
-`@v4` is a floating tag: it tracks the latest `v4.x.x` release. To pin the
-action exactly, use a full version tag:
+`MattJColes/lgtmaybe@v4` is a floating tag. <!-- x-release-please-major -->
+It tracks the newest release of that major version. To pin the action
+exactly, use a full version tag:
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.0.0
+uses: MattJColes/lgtmaybe@v4.0.0 # x-release-please-version
 ```
 
-The action's default `image` is the floating `ghcr.io/mattjcoles/lgtmaybe:v4`.
-Pinning the tag alone therefore still runs the newest v4 container. To pin the
-reviewer too, set the image to the matching version tag (no `v` prefix):
+The action's default `image` is the floating `ghcr.io/mattjcoles/lgtmaybe:v4`. <!-- x-release-please-major -->
+Pinning the tag alone therefore still runs the newest container of that major
+version. To pin the reviewer too, set the image to the matching version tag (no `v` prefix):
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.0.0
+uses: MattJColes/lgtmaybe@v4.0.0 # x-release-please-version
 with:
-  image: ghcr.io/mattjcoles/lgtmaybe:4.0.0
+  image: ghcr.io/mattjcoles/lgtmaybe:4.0.0 # x-release-please-version
   # ...provider, model, api_key as usual
 ```
 

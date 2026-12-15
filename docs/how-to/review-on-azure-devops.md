@@ -91,8 +91,7 @@ jobs:
             -e BUILD_REPOSITORY_NAME -e BUILD_REPOSITORY_PROVIDER \
             -e SYSTEM_PULLREQUEST_PULLREQUESTID \
             -e SYSTEM_ACCESSTOKEN -e ANTHROPIC_API_KEY \
-            ghcr.io/mattjcoles/lgtmaybe:v4 \
-            azure-pipelines --provider anthropic --model claude-sonnet-4-6
+            ghcr.io/mattjcoles/lgtmaybe:v4 azure-pipelines --provider anthropic --model claude-sonnet-4-6 # x-release-please-major
         displayName: lgtmaybe review
         env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)

@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7 # base repository only
-      - uses: MattJColes/lgtmaybe@v4
+      - uses: MattJColes/lgtmaybe@v4 # x-release-please-major
         with:
           github_identity: lgtmaybe
           provider: openai
