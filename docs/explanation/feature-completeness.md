@@ -14,6 +14,12 @@ The feature-completeness lens looks for exactly this. It is on by default, and i
 is built to stay quiet: it only speaks about a file it found and showed the model,
 and only when that file plainly needs the new member.
 
+!!! note "Not the same as feature-complete"
+    This lens reads code and never runs it. Its sister project,
+    [feature-complete](https://feature-complete.coles.codes/), is a separate
+    tool that boots the change and checks each claim in the pull request by
+    running it. See [Sister project](../index.md#sister-project).
+
 ## What It Looks For
 
 The lens starts from the diff, with no model call. lgtmaybe uses ast-grep on the

@@ -389,6 +389,24 @@ author identity. See [Post as lgtmaybe[bot]](docs/how-to/post-as-a-github-app.md
   ([details](docs/how-to/install-the-cli.md#install-on-windows-winget))
 - **GitHub Action:** `uses: MattJColes/lgtmaybe@v3`
 
+## Sister Project: feature-complete
+
+lgtmaybe reads the diff.
+[feature-complete](https://feature-complete.coles.codes/) runs it. It restates
+what a pull request claims as numbered Given, When, Then criteria, boots the
+change in a sandbox with no secrets, and checks each criterion through a real
+browser, HTTP and a shell. Its verdict links every criterion to its proof: a
+video, a photo, a trace or a log.
+
+The two are built to sit on the same pull request. lgtmaybe runs on every pull
+request because it never runs the code. feature-complete costs more per run,
+so it runs on a trigger. Each tool edits only its own comments, and both use
+the same finding shape and severity scale. feature-complete is in development:
+its design is settled and its code is being written now. See
+[Relation to lgtmaybe](https://feature-complete.coles.codes/explanation/relation-to-lgtmaybe/)
+and
+[Run alongside lgtmaybe](https://feature-complete.coles.codes/how-to/run-alongside-lgtmaybe/).
+
 ## Contributing
 
 Test-first, green CI, scope is the gate. See [CONTRIBUTING.md](CONTRIBUTING.md).
