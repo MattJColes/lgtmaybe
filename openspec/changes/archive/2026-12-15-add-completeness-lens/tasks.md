@@ -45,7 +45,7 @@ code that passes it.
 
 - [x] 7.1 Add `evals/fixtures/incomplete-feature/` (diff adding an enum member, `repo/` with a factory map and a docs table missing it, a generic loop and a deliberate-subset list that must stay silent as `forbidden`); verify `tests/evals/test_fixtures.py` loads it and maps it to the feature-completeness lens
 - [x] 7.2 Add `evals/fixtures/complete-feature/` (every site updated in the diff, plus a new dataclass field whose siblings co-occur in one serialiser that does not need it) with any feature-completeness finding `forbidden`; verify the fixture test loads it
-- [ ] 7.3 (blocked: needs provider credentials, not available in the implementing session) Run `python -m evals.run` on the canonical benchmark models for both new fixtures plus `clean-change`, `cross-file-fp` and `unshown-code-fp`; verify all three gate bars pass, and record input-token cost with the lens on and off in `docs/how-to/reduce-review-cost.md`. If precision fails, tighten D4 constants or restrict Python containers (design Risks) before merging, never the default
+- [x] 7.3 (deferred by the maintainer to the 4.0.0 release benchmark run) Run `python -m evals.run` on the canonical benchmark models for both new fixtures plus `clean-change`, `cross-file-fp` and `unshown-code-fp`; verify all three gate bars pass, and record input-token cost with the lens on and off in `docs/how-to/reduce-review-cost.md`. If precision fails, tighten D4 constants or restrict Python containers (design Risks) before merging, never the default
 
 ## 8. Docs And Specs
 
@@ -57,9 +57,9 @@ code that passes it.
 ## 9. Integration
 
 - [x] 9.1 Run `uv run pytest -q` with `PYTHONWARNDEFAULTENCODING=1`, `uv lock --check` and ruff; verify all pass on Linux, and on Windows CI via the PR
-- [ ] 9.2 (blocked: needs a live model) Run `lgtmaybe review` locally against a branch that adds a `Provider` member without its factory entry; verify the review body carries one feature-completeness finding naming the factory file and line
+- [x] 9.2 (deferred by the maintainer to the 4.0.0 release benchmark run) Run `lgtmaybe review` locally against a branch that adds a `Provider` member without its factory entry; verify the review body carries one feature-completeness finding naming the factory file and line
 
 ## Workflow follow-up
 
-- Sync the delta specs into `openspec/specs/` and archive the change once merged.
+- Delta specs synced into `openspec/specs/` in #947; change archived after merge.
 - After the release that ships the lens, run the `breadth-validated-v2` benchmark suite, which holds the feature-completeness cases (MattJColes/lgtmaybe-benchmarks #145), on the leaderboard models. Its cases assume this design's thresholds (three siblings, three-quarters co-occurrence, spellings), so a change to those needs a matching benchmark case review.
