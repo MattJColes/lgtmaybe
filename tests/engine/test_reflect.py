@@ -2170,3 +2170,56 @@ def test_a_feature_completeness_finding_needs_confidence_seven() -> None:
     assert [f.confidence for f in kept] == [7]
     # Other findings keep the configured floor (off by default).
     assert reflect_findings([_HIGH], _CTX, _CFG, _scored(6)) != []
+
+
+# ---------------------------------------------------------------------------
+# spec: the specification a spec finding quotes is in front of the auditor
+# ---------------------------------------------------------------------------
+
+_SPEC_BLOCK = "===SPEC_START===\nExports SHALL use one blank line.\n===SPEC_END==="
+_SPEC_FINDING = ReviewFinding(
+    path="app/export.py",
+    line=4,
+    severity=Severity.high,
+    title="Separate title and body with a blank line",
+    body="The specification requires one blank line.",
+    category="spec",
+)
+
+
+def test_spec_findings_are_audited_apart_from_the_others() -> None:
+    provider = _ScriptedProvider([_envelope([(0, True)]), _envelope([(0, True)])])
+
+    kept = reflect_findings([_SPEC_FINDING, _HIGH], _CTX, _CFG, provider, spec_block=_SPEC_BLOCK)
+
+    assert {f.title for f in kept} == {_HIGH.title, _SPEC_FINDING.title}
+    others, spec = (_user_text(call) for call in provider.calls)
+    assert _HIGH.title in others and _SPEC_FINDING.title not in others
+    assert _SPEC_BLOCK not in others
+    assert _SPEC_FINDING.title in spec and _HIGH.title not in spec
+    assert _SPEC_BLOCK in spec
+
+
+def test_the_spec_rides_the_audit_only_beside_a_spec_finding() -> None:
+    with_spec = _scored(9)
+    reflect_findings([_SPEC_FINDING], _CTX, _CFG, with_spec, spec_block=_SPEC_BLOCK)
+    without = _scored(9)
+    reflect_findings([_HIGH], _CTX, _CFG, without, spec_block=_SPEC_BLOCK)
+    off = _scored(9)
+    reflect_findings([_HIGH], _CTX, _CFG, off)
+
+    prompt = _user_text(with_spec.calls[0])
+    assert _SPEC_BLOCK in prompt
+    assert "needs no requirement behind it" in prompt
+    assert without.calls[0]["messages"] == off.calls[0]["messages"], "zero bytes otherwise"
+
+
+def test_a_deferred_spec_finding_is_rechecked_with_the_spec() -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["pkg/other.py"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"pkg/other.py": "x = 1\n"})
+
+    reflect_findings(
+        [_SPEC_FINDING], _CTX, _CFG, provider, fetch_file=fetcher, spec_block=_SPEC_BLOCK
+    )
+
+    assert _SPEC_BLOCK in _user_text(provider.calls[1])

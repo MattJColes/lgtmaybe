@@ -10,16 +10,21 @@ byte-identical whether the feature fires or not.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from lgtmaybe.core.models import (
     PRContext,
     Provider,
+    ProviderResult,
     ReviewCategory,
     ReviewConfig,
+    ReviewFinding,
     ReviewPreset,
+    Severity,
 )
+from lgtmaybe.core.ports import Message
 from lgtmaybe.engine import LLMReviewEngine
 from lgtmaybe.engine.lenses import _build_lenses
 from lgtmaybe.engine.redact import REDACTED_PLACEHOLDER
@@ -94,6 +99,20 @@ def _write_openspec_change(
         (delta / "spec.md").write_text(body, encoding="utf-8")
 
 
+class _SpecLensProvider(FakeProvider):
+    """Reports *finding* on the spec lens call and nothing on the others."""
+
+    def __init__(self, finding: ReviewFinding) -> None:
+        super().__init__(findings=[])
+        self._spec_only = FakeProvider(findings=[finding])
+
+    def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+        empty = super().complete(messages, model, **opts)
+        if "## Spec" in _prompts_of({"messages": messages}):
+            return self._spec_only.complete(messages, model, **opts)
+        return empty
+
+
 def _prompts(provider: FakeProvider) -> str:
     return "\n".join(str(m.get("content", "")) for c in provider.calls for m in c["messages"])
 
@@ -142,6 +161,34 @@ class TestSpecBlockDelivery:
         ]
         assert len(carrying) == 1, "exactly one call may pay for the spec block"
         assert "## Spec" in _prompts_of(carrying[0])
+
+    def test_the_audit_of_a_spec_finding_sees_the_spec(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The auditor is told to judge whether a spec mismatch is real, so it must
+        be shown the requirement, and which changed files the diff leaves out."""
+        _write_kiro_spec(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        finding = ReviewFinding(
+            path="src/links/service.py",
+            line=1,
+            severity=Severity.high,
+            title="Expire links after 30 days",
+            body="The specification requires a 30-day expiry.",
+            category=ReviewCategory.spec,
+        )
+        provider = _SpecLensProvider(finding)
+        ctx = _ctx(
+            head_branch="payment-links",
+            changed_files=["src/links/service.py", "package-lock.json"],
+        )
+
+        LLMReviewEngine(provider).review(ctx, _cfg(reflect=True))
+
+        (audit,) = [c for c in provider.calls if "Findings (indexed from 0)" in _prompts_of(c)]
+        prompt = _prompts_of(audit)
+        assert "SHALL expire in 30 days" in prompt
+        assert "package-lock.json" in prompt
 
     def test_no_spec_system_means_no_spec_call_and_no_spec_bytes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

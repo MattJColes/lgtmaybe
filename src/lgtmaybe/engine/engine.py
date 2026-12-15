@@ -51,7 +51,14 @@ from .feature_completeness import (
     gate_findings,
     is_feature_completeness,
 )
-from .injection import wrap_context, wrap_diff, wrap_earlier, wrap_not_shown, wrap_stack
+from .injection import (
+    wrap_context,
+    wrap_diff,
+    wrap_earlier,
+    wrap_not_shown,
+    wrap_spec,
+    wrap_stack,
+)
 from .lenses import _build_lenses, _Lens
 from .notices import (
     _SCHEMA_DROP_NOTE,
@@ -271,6 +278,9 @@ class _PreparedReview:
     # gate's list of sites and lines, and reflection's evidence. None when the
     # lens did not run.
     sibling_sites: SiteEvidence | None = None
+    # The wrapped specification, reflection's evidence for a spec finding; ""
+    # when no committed spec matched.
+    spec_block: str = ""
 
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -736,6 +746,7 @@ class LLMReviewEngine:
                         sibling_sites=(
                             prepared.sibling_sites.block if prepared.sibling_sites else ""
                         ),
+                        spec_block=prepared.spec_block,
                         notices=reflection_notices,
                     )
         return findings, reflection_skipped, reflection_notices
@@ -845,6 +856,16 @@ class LLMReviewEngine:
             spec_reviewed=clean_spec is not None,
             related_tests=related_tests,
             sibling_sites=sibling_sites,
+            # The audit sees every batch at once, so its not-visible list names
+            # only the files the whole review left out.
+            spec_block=(
+                wrap_spec(
+                    clean_spec,
+                    files_not_visible(ctx.changed_files, {path for path, _ in file_patches}),
+                )
+                if clean_spec is not None
+                else ""
+            ),
         )
 
     def _arm_calls(

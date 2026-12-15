@@ -247,6 +247,7 @@ def reflect_findings(
     scan_hints: Sequence[ToolFinding] = (),
     related_tests: str = "",
     sibling_sites: str = "",
+    spec_block: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder | None = None,
     requested: Mapping[str, tuple[str, ...]] | None = None,
@@ -302,6 +303,12 @@ def reflect_findings(
     only beside a feature-completeness finding, which must then also clear
     :data:`FEATURE_COMPLETENESS_MIN_CONFIDENCE` whatever ``min_confidence`` is.
 
+    ``spec_block`` is the wrapped committed specification the spec lens judged
+    against (``engine/specs.py``), or "". A spec finding quotes a requirement the
+    auditor cannot otherwise see. Spec findings are audited in their own call, the
+    only one that carries the block: the PR can change that text, and beside it
+    weaker models dropped unrelated security findings.
+
     ``notices``, when supplied, collects one entry per pass whose diff had to
     be trimmed to fit the input budget. Callers read only whether it grew (the
     summary wording lives in the engine); it stays a list, not a flag, so the
@@ -313,6 +320,23 @@ def reflect_findings(
     """
     if not findings:
         return []
+    others = [f for f in findings if f.category != ReviewCategory.spec]
+    if spec_block and others:
+        spec_findings = [f for f in findings if f.category == ReviewCategory.spec]
+        audit = functools.partial(
+            reflect_findings,
+            ctx=ctx,
+            cfg=cfg,
+            provider=provider,
+            fetch_file=fetch_file,
+            resolve_symbol=resolve_symbol,
+            scan_hints=scan_hints,
+            related_tests=related_tests,
+            sibling_sites=sibling_sites,
+            notices=notices,
+            find_definitions=find_definitions,
+        )
+        return audit(others) + audit(spec_findings, spec_block=spec_block)
     if hop == 0:
         # One scan per file text across the audit and its rechecks.
         find_definitions = functools.lru_cache(maxsize=64)(find_definitions or named_definitions)
@@ -326,6 +350,7 @@ def reflect_findings(
             scan_hints=scan_hints,
             related_tests=related_tests,
             sibling_sites=sibling_sites,
+            spec_block=spec_block,
             notices=notices,
             find_definitions=find_definitions or named_definitions,
             requested=requested or {},
@@ -466,6 +491,7 @@ def reflect_findings(
                     scan_hints=scan_hints,
                     related_tests=related_tests,
                     sibling_sites=sibling_sites,
+                    spec_block=spec_block,
                     notices=notices,
                     find_definitions=find,
                     requested=in_view,
@@ -493,6 +519,7 @@ def _audit(
     scan_hints: Sequence[ToolFinding] = (),
     related_tests: str = "",
     sibling_sites: str = "",
+    spec_block: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder = named_definitions,
     requested: Mapping[str, tuple[str, ...]] | None = None,
@@ -532,6 +559,7 @@ def _audit(
         _scan_hint_block(findings, scan_hints)
         + _related_tests_block(findings, related_tests)
         + _sibling_sites_block(findings, sibling_sites)
+        + _spec_evidence_block(spec_block)
     )
     scaffold_tokens = sum(count_tokens(part) for part in _PROMPT_SCAFFOLD)
     overhead = (
@@ -696,6 +724,25 @@ def _sibling_sites_block(findings: list[ReviewFinding], sibling_sites: str) -> s
     ):
         return ""
     return f"{_SIBLING_SITES_LEAD}{sibling_sites}\n\n"
+
+
+# Rides only the separate audit of the spec findings (see ``reflect_findings``),
+# so every other audit adds zero bytes. The exception matters because dedupe can
+# keep the spec lens's copy of a security finding that other lenses also raised.
+_SPEC_EVIDENCE_LEAD = (
+    "The committed specification the spec findings were judged against follows. A spec "
+    "finding about it is not a claim about unseen code: the reviewer read this text. Keep "
+    "it when the specification states the requirement and the diff falls short of it; drop "
+    "it when the specification does not say what the finding claims or the diff meets it. "
+    "One exception: a finding that shows a real defect in the changed code, such as a "
+    "missing authorization check, needs no requirement behind it. Judge that one on the "
+    "diff and the file text, and keep it when the code supports it.\n"
+)
+
+
+def _spec_evidence_block(spec_block: str) -> str:
+    """The committed specification with its lead, or "" when there is none."""
+    return f"{_SPEC_EVIDENCE_LEAD}{spec_block}\n\n" if spec_block else ""
 
 
 def _grounding_block(
