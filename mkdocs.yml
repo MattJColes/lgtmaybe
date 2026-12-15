@@ -52,6 +52,15 @@ theme:
     # Hover tooltips for the acronyms in includes/abbreviations.md.
     - content.tooltips
 
+extra:
+  social:
+    - icon: material/play-circle-outline
+      link: https://feature-complete.coles.codes/
+      name: feature-complete, the sister product that runs the change
+    - icon: fontawesome/brands/github
+      link: https://github.com/MattJColes/lgtmaybe
+      name: lgtmaybe on GitHub
+
 extra_css:
   - stylesheets/extra.css
 
