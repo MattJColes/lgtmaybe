@@ -56,7 +56,7 @@ permissions:
 The review step is:
 
 ```yaml
-- uses: MattJColes/lgtmaybe@v3
+- uses: MattJColes/lgtmaybe@v4
   with:
     provider: vertex
     model: gemini-3.8-flash

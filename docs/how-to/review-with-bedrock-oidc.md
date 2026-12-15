@@ -85,7 +85,7 @@ permissions:
 The review step is:
 
 ```yaml
-- uses: MattJColes/lgtmaybe@v3
+- uses: MattJColes/lgtmaybe@v4
   with:
     provider: bedrock
     model: us.anthropic.claude-sonnet-4-6
