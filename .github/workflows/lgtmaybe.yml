@@ -1,4 +1,4 @@
-# Dogfood: lgtmaybe reviews its own PRs via OpenRouter (deepseek/deepseek-v4.1-flash-1017).
+# Dogfood: lgtmaybe reviews its own PRs via OpenRouter (deepseek/deepseek-v4.1-flash-1214).
 # Runs the in-repo action (./) so changes to action.yml are exercised too.
 # Add an OPENROUTER_API_KEY repo secret.
 #
@@ -97,25 +97,24 @@ jobs:
         with:
           image: lgtmaybe:dogfood
           provider: openrouter
-          # deepseek/deepseek-v4.1-flash-1017, since 2026-12-14 (was
-          # z-ai/glm-5.3-flash). Cheap enough to run on every PR, which is what
-          # a per-PR dogfood needs: a pricier model exhausts the key's monthly
+          # deepseek/deepseek-v4.1-flash-1214, since 2026-12-15 (was the 1017
+          # snapshot, and z-ai/glm-5.3-flash before that). Cheap enough to run on
+          # every PR, which is what a per-PR dogfood needs: a pricier model exhausts the key's monthly
           # limit, and OpenRouter then rejects each call with a 402. It is the
-          # pinned 1017 snapshot, the exact id docs/reference/model-benchmark-archive.md
-          # scores (77.3% breadth, 61.3% long horizon, 84.4% recall on large
+          # pinned 1214 snapshot, the exact id docs/how-to/choose-a-review-model.md
+          # scores (62.0% breadth, 85.3% long horizon, 90.6% recall on larger
           # diffs), so the reviews here come from a measured model, and a
           # floating alias cannot move the model under the dogfood unannounced.
           # The id is OpenRouter's exact catalogue form. A guessed variant is
           # what OpenRouter rejected on #319 — `{"message": "... is not a valid
           # model ID","code": 400}` on every lens, so the review posted a
           # failure instead of a review.
-          model: "deepseek/deepseek-v4.1-flash-1017"
+          model: "deepseek/deepseek-v4.1-flash-1214"
           # GLM 5.3 Flash, the previous dogfood model, is the last rung only: a
           # healthy call never reaches it, and a truncated one gets a split, a
           # lower effort and reasoning off on DeepSeek first. A different model
           # family fails differently, so a lens DeepSeek keeps losing gets a
-          # real second try, and at under half DeepSeek Flash's per-token price
-          # the rescue costs less than the call it replaces.
+          # real second try.
           fallback_model: "z-ai/glm-5.3-flash"
           # No `temperature` override: the 1.0 that sat here was Gemini 3's
           # documented requirement (its guide warns lower values loop), not

@@ -145,7 +145,7 @@ def test_dogfood_reviews_with_a_benchmarked_deepseek_model_on_openrouter() -> No
     DeepSeek keeps failing on gets a second opinion rather than a bigger copy of
     the same model.
 
-    The primary model must be one the model guide or its archive scores, by its exact
+    The primary model must be one the model guide scores, by its exact
     OpenRouter id, so the reviews on this repo come from a model whose recall and
     precision we have numbers for. A pinned snapshot id also keeps the model from
     moving under the dogfood when OpenRouter repoints a floating alias.
@@ -161,13 +161,12 @@ def test_dogfood_reviews_with_a_benchmarked_deepseek_model_on_openrouter() -> No
     assert inputs["model"].startswith("deepseek/")
     assert inputs["fallback_model"] == "z-ai/glm-5.3-flash"
 
-    scores = "".join(
-        (_REPO_ROOT / "docs" / page).read_text(encoding="utf-8")
-        for page in ("how-to/choose-a-review-model.md", "reference/model-benchmark-archive.md")
+    guide = (_REPO_ROOT / "docs" / "how-to" / "choose-a-review-model.md").read_text(
+        encoding="utf-8"
     )
     for slot in ("model", "fallback_model"):
-        assert f"| `{inputs[slot]}` |" in scores, (
-            f"{inputs[slot]} has no score in the model guide or the benchmark archive"
+        assert f"| `{inputs[slot]}` |" in guide, (
+            f"{inputs[slot]} has no score in docs/how-to/choose-a-review-model.md"
         )
 
 
