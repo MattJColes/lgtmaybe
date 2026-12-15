@@ -524,23 +524,29 @@ Until a provider is configured (by `config init`, a `.lgtmaybe.yml`, or
 
 # Choose a Review Model
 
-**Start with Claude Sonnet 5.5.** It has the best score on small changes and
-stays near the top on large diffs.
+**Start with Gemini 4 Neon.** No measured model scores higher on small changes or
+on larger diffs.
 
 ```bash
-lgtmaybe review --provider bedrock --model us.anthropic.claude-sonnet-5-5
+lgtmaybe review --provider vertex --model gemini-4-neon
 ```
 
-If Sonnet does not suit your budget or provider, pick by need:
+This runs it on [Vertex AI](review-with-vertex-wif.md). On OpenRouter, where it was
+measured, its name is `google/gemini-4-neon`.
 
-| Need | Model | Small changes | Large diffs |
-|---|---|---:|---:|
-| Best reviews | `us.anthropic.claude-sonnet-5-5` | 90.8% | 76.7% |
-| Best on large diffs | `anthropic/claude-sonnet-4.6` | 74.8% | 84.7% |
-| Strong non-Anthropic model | `google/gemini-4-neon` | 82.2% | 70.5% |
-| Lower cost, any diff size | `anthropic/claude-haiku-5.5` | 75.4% | 69.4% |
-| Lowest cost, small changes | `thinkingmachines/inkling-2-mini` | 80.2% | 48.0% |
-| Local | `ukisai/Swift-Qwen4-35B-A3B` (NVFP4 KV cache) | 70.4% | 59.9% |
+If Neon does not suit your budget or provider, pick by need:
+
+| Need | Model | Small changes | Est. cost / small PR | Larger diffs | Est. cost / 1k lines |
+|---|---|---:|---:|---:|---:|
+| Best reviews | `google/gemini-4-neon` | 81.2% | $0.20 | 100.0% | $2.94 |
+| Strong reviews at about half the cost | `anthropic/claude-sonnet-5.5` | 77.0% | $0.11 | 93.8% | $1.47 |
+| Mid-price | `z-ai/glm-5.4` | 72.8% | $0.042 | 87.5% | $1.38 |
+| Low cost, best on small changes | `anthropic/claude-haiku-5.5` | 67.2% | $0.0064 | 88.8% | $0.077 |
+| Low cost, best on larger diffs | `meta/muse-ember` | 65.5% | $0.0059 | 98.0% | $0.086 |
+| Local | `ukisai/Swift-Qwen4-35B-A3B` | 65.5% | $0.0024 | 83.3% | $0.025 |
+
+The two low-cost models cost about 3% of what Neon does. On small changes they
+miss more bugs and raise more false alarms, but they stay strong on larger diffs.
 
 These results come from a synthetic corpus, not your repository. Try the
 candidates on recent pull requests before you choose a team default. See
@@ -548,150 +554,148 @@ candidates on recent pull requests before you choose a team default. See
 
 ## What the Suites Measure
 
-- **Breadth (small changes):** 32 runnable changes across seven programming
-  languages, GitHub Actions, and Terraform. Nine of them are clean.
-- **Long horizon (large diffs):** Four Python changes of increasing size with
-  the same eight planted bugs, plus one large clean change.
+- **Breadth (small changes):** 53 cases across seven programming languages.
+  Seventeen of them are clean. Most change fewer than 100 lines.
+- **Long horizon (larger diffs):** Four Python changes with 32 planted bugs that
+  cross files, plus one clean change. The diffs run from about 540 to 2,270
+  lines. Nothing here shows how a model copes with a longer pull request.
 
 Each model reviews each suite three times, and the tables show the median.
 Compare scores within a suite, never across suites.
 
-The score is F0.5, which weights precision above recall, multiplied by
-completeness. Completeness is the share of review
-[lenses](../reference/glossary.md#lens) that returned parseable findings after
-lgtmaybe's retries. A finding that matches no planted bug counts as a false
-positive, even if it might help on real code.
+The score is F0.5, which weights precision twice as heavily as recall. It is
+multiplied by completeness, the share of review
+[lenses](../reference/glossary.md#lens) that returned parseable findings. A
+finding that matches no planted bug counts as a false positive, even if it might
+help on real code.
+
+Recall in the breadth tables is balanced: each language and lens counts equally.
+Clean pass is the share of clean changes on which the model returned no findings.
+
+Treat models within a few points of each other as tied. Two runs of the same
+model can differ by several points.
+
+## How to Read the Costs
+
+Costs are rough estimates from OpenRouter list prices on 15 December 2026. They
+never affect a score. Every model is priced this way, including local ones, so
+you can compare them.
+
+A dagger (†) marks best value: no other model in this guide scores at least as
+well on that suite for less. The benchmark repository explains
+[how the cost is estimated][cost].
 
 ## Cloud Models
 
-The tables include local models too, so you can compare them on the same suites.
+A model is listed here if its weights are closed, or if it is too big to run on a
+machine with 128 GB of memory.
 
 ### Small Changes: Breadth
 
-| Model | Score | Recall | Precision | False positives | Clean pass |
+| Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass | lgtmaybe |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `google/gemini-4-neon` | 81.2% | $0.20 † | 96.4% | 78.1% | 23 | 76.5% | 4.1.0 |
+| `anthropic/claude-opus-4.8` | 78.4% | $0.27 | 75.9% | 78.3% | 18 | 82.4% | 4.1.0 |
+| `anthropic/claude-sonnet-5.5` | 77.0% | $0.11 † | 78.3% | 76.4% | 21 | 70.6% | 4.1.1 |
+| `anthropic/claude-fable-5.2` | 76.8% | $0.46 | 85.5% | 75.2% | 25 | 88.2% | 4.1.0 |
+| `anthropic/claude-sonnet-4.6` | 75.2% | $0.13 | 71.1% | 76.2% | 19 | 41.2% | 4.1.0 |
+| `anthropic/claude-opus-5.5` | 74.8% | $0.21 | 94.0% | 71.6% | 31 | 52.9% | 4.1.1 |
+| `anthropic/claude-opus-4.6` | 74.1% | $0.20 | 66.3% | 77.0% | 17 | 76.5% | 4.1.0 |
+| `z-ai/glm-5.4` | 72.8% | $0.042 † | 77.1% | 71.7% | 26 | 70.6% | 4.1.1 |
+| `google/gemini-4-carbon` | 69.0% | $0.19 | 91.6% | 65.0% | 42 | 52.9% | 4.1.0 |
+| `anthropic/claude-sonnet-5` | 68.8% | $0.11 | 47.0% | 79.6% | 10 | 64.7% | 4.1.0 |
+| `moonshotai/kimi-k3.1-pro` | 68.4% | $0.032 † | 77.1% | 66.3% | 33 | 58.8% | 4.1.0 |
+| `anthropic/claude-haiku-5.5` | 67.2% | $0.0064 † | 71.1% | 66.3% | 33 | 52.9% | 4.1.1 |
+| `meta/muse-ember` | 65.5% | $0.0059 † | 77.1% | 63.2% | 39 | 70.6% | 4.1.0 |
+| `anthropic/claude-opus-5` | 64.5% | $0.29 | 88.0% | 60.7% | 48 | 52.9% | 4.1.0 |
+| `thinkingmachines/inkling-2-small` | 62.8% | $0.028 | 80.7% | 64.2% | 39 | 35.3% | 4.1.0 |
+| `openai/gpt-6-luna` | 62.7% | $0.0036 | 56.6% | 64.5% | 28 | 70.6% | 4.1.1 |
+| `deepseek/deepseek-v4.1-flash-1214` | 62.0% | $0.0040 | 89.2% | 57.5% | 57 | 41.2% | 4.1.1 |
+| `amazon/ergo-1.0` | 57.9% | $0.12 | 77.1% | 55.0% | 54 | 41.2% | 4.1.0 |
+| `qwen/qwen4-max` | 56.1% | $0.095 | 89.2% | 51.4% | 72 | 23.5% | 4.1.0 |
+| `openai/gpt-6.2-sol` | 45.3% | $0.069 | 79.5% | 40.8% | 99 | 23.5% | 4.1.1 |
+
+lgtmaybe 4.1.1 fixed a fault that dropped correct findings about a committed
+[spec](../reference/glossary.md#spec-lens). Models marked 4.1.0 ran before that
+fix. Most would probably find more on 4.1.1, so allow for that when you compare
+the two versions.
+
+GPT-6.3 Astra has no score here. Its run was stopped early because of time and
+cost, after repeated calls reached the output cap.
+
+### Larger Diffs: Long Horizon
+
+| Model | Score | Est. cost / 1k lines | Recall | Precision | False positives |
 |---|---:|---:|---:|---:|---:|
-| `us.anthropic.claude-sonnet-5-5` | **90.8%** | 91.4% | 91.4% | 6 | 77.8% |
-| `anthropic/claude-fable-5.2` | 89.2% | 92.9% | 89.2% | 8 | 77.8% |
-| `anthropic/claude-opus-4.7` | 89.1% | 90.0% | 88.9% | 8 | 77.8% |
-| `us.anthropic.claude-opus-5-5` | 85.9% | 91.4% | 84.6% | 12 | 66.7% |
-| `anthropic/claude-opus-4.8` | 84.2% | 90.0% | 83.1% | 13 | 77.8% |
-| `anthropic/claude-opus-4.6` | 83.5% | 74.3% | 84.8% | 10 | 66.7% |
-| `anthropic/claude-opus-5` | 83.3% | 88.6% | 82.1% | 14 | 55.6% |
-| `google/gemini-4-neon` | 82.2% | 85.7% | 81.3% | 14 | 77.8% |
-| `z-ai/glm-5.4` | 81.2% | 78.6% | 82.6% | 12 | 66.7% |
-| `anthropic/claude-sonnet-5` | 80.9% | 81.4% | 80.8% | 14 | 77.8% |
-| `thinkingmachines/inkling-2-mini` | 80.2% | 85.7% | 79.5% | 16 | 77.8% |
-| `us.amazon.ergo-1.0` | 77.6% | 78.6% | 79.1% | 15 | 88.9% |
-| `qwen/qwen4-max` | 77.3% | 78.6% | 77.0% | 17 | 55.6% |
-| `deepseek/deepseek-v4.1-flash-1017` | 77.3% | 75.7% | 77.3% | 17 | 66.7% |
-| `z-ai/glm-5.3-flash` | 76.7% | 72.9% | 80.6% | 12 | 77.8% |
-| `anthropic/claude-haiku-5.5` | 75.4% | 67.1% | 77.3% | 15 | 77.8% |
-| `moonshotai/kimi-k3.1-pro` | 75.1% | 72.9% | 75.7% | 17 | 77.8% |
-| `anthropic/claude-sonnet-4.6` | 74.8% | 65.7% | 77.4% | 14 | 66.7% |
-| `thinkingmachines/inkling-2-small` | 74.7% | 87.1% | 80.8% | 15 | 77.8% |
-| `qwen/qwen3.8-27b` | 72.1% | 64.3% | 75.8% | 15 | 66.7% |
-| `ukisai/Swift-Qwen4-35B-A3B` | 71.5% | 70.0% | 71.8% | 20 | 66.7% |
-| `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 74.3% | 71.1% | 22 | 66.7% |
-| `local-inference-lab/Qwen4-35B-A3B-NVFP4` | 69.7% | 78.6% | 70.0% | 24 | 66.7% |
-| `openai/gpt-6.3-astra` | 68.2% | 68.6% | 69.4% | 22 | 88.9% |
-| `qwen/qwen3.8-flash` | 68.0% | 65.7% | 69.5% | 19 | 66.7% |
-| `minimax/minimax-m4` | 67.5% | 50.0% | 73.6% | 14 | 77.8% |
-| `openai/gpt-6.2-sol` | 66.6% | 62.9% | 68.3% | 20 | 77.8% |
-| `openai/gpt-6-luna` | 63.8% | 42.9% | 75.0% | 10 | 77.8% |
-| `thinkingmachines/inkling-small` | 56.6% | 51.4% | 72.5% | 14 | 66.7% |
-| `google/gemma-4-26b-a4b-it` | 55.3% | 64.3% | 64.2% | 24 | 66.7% |
+| `google/gemini-4-carbon` | 100.0% | $3.17 | 100.0% | 100.0% | 0 |
+| `google/gemini-4-neon` | 100.0% | $2.94 † | 100.0% | 100.0% | 0 |
+| `meta/muse-ember` | 98.0% | $0.086 † | 100.0% | 100.0% | 0 |
+| `anthropic/claude-fable-5.2` | 95.2% | $6.85 | 100.0% | 94.1% | 2 |
+| `anthropic/claude-sonnet-5.5` | 93.8% | $1.47 | 93.8% | 93.8% | 2 |
+| `anthropic/claude-opus-5.5` | 92.3% | $2.90 | 100.0% | 91.2% | 3 |
+| `moonshotai/kimi-k3.1-pro` | 88.9% | $0.77 | 100.0% | 86.5% | 5 |
+| `anthropic/claude-haiku-5.5` | 88.8% | $0.077 † | 84.4% | 90.0% | 3 |
+| `z-ai/glm-5.4` | 87.5% | $1.38 | 90.6% | 87.5% | 4 |
+| `openai/gpt-6-luna` | 86.5% | $0.048 † | 84.4% | 87.1% | 4 |
+| `deepseek/deepseek-v4.1-flash-1214` | 85.3% | $0.076 | 90.6% | 90.0% | 3 |
+| `qwen/qwen4-max` | 83.3% | $1.26 | 100.0% | 80.0% | 8 |
+| `amazon/ergo-1.0` | 81.7% | $0.88 | 100.0% | 80.0% | 8 |
+| `anthropic/claude-sonnet-5` | 79.9% | $2.57 | 71.9% | 82.1% | 5 |
+| `anthropic/claude-opus-5` | 77.5% | $4.74 | 96.9% | 73.8% | 11 |
+| `thinkingmachines/inkling-2-small` | 70.5% | $0.45 | 81.2% | 74.3% | 9 |
+| `anthropic/claude-opus-4.6` | 68.5% | $2.76 | 71.9% | 67.6% | 11 |
+| `anthropic/claude-opus-4.8` | 53.2% | $3.52 | 62.5% | 51.3% | 19 |
+| `anthropic/claude-sonnet-4.6` | 48.9% | $1.66 | 56.2% | 47.4% | 20 |
+| `openai/gpt-6.2-sol` | 48.8% | $0.95 | 100.0% | 43.2% | 42 |
+| `openai/gpt-6.3-astra` | 39.8% | $4.80 | 87.5% | 35.0% | 52 |
 
-Clean pass is the share of the nine clean changes on which the model returned
-no findings. Inkling 2 Small has recall close to the top, but about 10% of its
-lenses returned nothing, which pulled its score down.
+All of these runs used lgtmaybe 4.1.0. The 4.1.1 fix does not affect this suite,
+because its cases contain no spec.
 
-### Large Diffs: Long Horizon
-
-| Model | Score | Recall | Precision | False positives |
-|---|---:|---:|---:|---:|
-| `anthropic/claude-sonnet-4.6` | **84.7%** | 65.6% | 91.3% | 2 |
-| `anthropic/claude-opus-4.6` | 76.9% | 75.0% | 77.4% | 7 |
-| `us.anthropic.claude-sonnet-5-5` | 76.7% | 84.4% | 75.0% | 9 |
-| `anthropic/claude-opus-4.8` | 73.9% | 81.2% | 71.8% | 11 |
-| `google/gemini-4-neon` | 70.5% | 96.9% | 66.0% | 16 |
-| `anthropic/claude-haiku-5.5` | 69.4% | 68.8% | 67.6% | 12 |
-| `anthropic/claude-opus-4.7` | 69.1% | 81.2% | 66.7% | 13 |
-| `anthropic/claude-sonnet-5` | 68.6% | 87.5% | 65.1% | 15 |
-| `google/gemma-4-26b-a4b-it` | 67.3% | 46.9% | 77.8% | 4 |
-| `us.anthropic.claude-opus-5-5` | 66.3% | 81.2% | 63.4% | 15 |
-| `z-ai/glm-5.4` | 66.3% | 84.4% | 63.4% | 15 |
-| `qwen/qwen3.8-flash` | 62.5% | 71.9% | 61.1% | 14 |
-| `deepseek/deepseek-v4.1-flash-1017` | 61.3% | 84.4% | 57.8% | 19 |
-| `RadixArk/Qwen4-35B-A3B-NVFP4` | 61.1% | 68.8% | 61.1% | 14 |
-| `thinkingmachines/inkling-2-small` | 59.1% | 84.4% | 61.4% | 17 |
-| `anthropic/claude-opus-5` | 56.8% | 81.2% | 53.2% | 22 |
-| `ukisai/Swift-Qwen4-35B-A3B` (int8 KV) | 56.6% | 75.0% | 53.3% | 21 |
-| `google/gemma-4-31b-it` | 55.9% | 68.8% | 56.7% | 13 |
-| `us.amazon.ergo-1.0` | 55.8% | 90.6% | 50.9% | 28 |
-| `z-ai/glm-5.3-flash` | 55.0% | 75.0% | 52.4% | 20 |
-| `thinkingmachines/inkling-small` | 55.0% | 81.2% | 52.4% | 20 |
-| `qwen/qwen3.8-27b` | 52.6% | 78.1% | 49.0% | 25 |
-| `qwen/qwen4-max` | 52.5% | 87.5% | 47.5% | 32 |
-| `thinkingmachines/inkling-2-mini` | 48.0% | 75.0% | 46.3% | 29 |
-| `openai/gpt-6-luna` | 45.9% | 56.2% | 43.9% | 23 |
-| `anthropic/claude-fable-5.2` | 44.4% | 84.4% | 39.7% | 41 |
-| `openai/gpt-6.3-astra` | 36.4% | 50.0% | 34.0% | 31 |
-| `minimax/minimax-m4` | 38.9% | 71.9% | 34.8% | 43 |
-| `amazon/ergo-1.0` (OpenRouter) | 37.6% | 65.6% | 41.2% | 30 |
-| `moonshotai/kimi-k3.1-pro` | 37.5% | 65.6% | 33.9% | 41 |
-| `openai/gpt-6.2-sol` | 27.2% | 46.9% | 24.6% | 46 |
-
-Sonnet 5.5, Opus 5.5, Ergo on Bedrock, GPT-6 Luna, Kimi and GPT-6.2 Sol were
-measured once, before the suite moved to three repeats, so their scores are noisier.
-Two runs of the same model can differ by more than ten points. Treat models
-within a few points of each other as tied.
-
-Newer Claude models do not score higher on large diffs. Sonnet 4.6 reports
-fewer bugs than most but almost never a wrong one, so it leads this suite.
-Fable 5.2 and Opus 5 find as many bugs as the best but add far more false
-positives.
-
-Most models below 50% fail on precision, not recall. Kimi, MiniMax, and GPT-6.2
-Sol each added more than 40 false positives. Inkling 2 Mini also loops: many of
-its review calls run until they reach the output cap.
-
-Of the smaller models measured on lgtmaybe 3.1.8, Qwen3.8 27B scores best on
-small changes. Gemma 4 26B A4B scores best on large diffs, ahead of several
-cloud models, because it rarely reports a wrong bug. Inkling Small and
-Gemma 4 26B lose points on small changes because some of their review calls
-reach the 16,384-token output cap. Gemma 4 31B and Meta Muse Glimmer 30B have no
-small-change score: their review calls repeat output until they reach the cap,
-even at 32,768 tokens. Muse Glimmer also fails on large diffs.
-
-Ergo scored much lower through OpenRouter than through Bedrock. About 44% of
-its OpenRouter review calls reached the output cap, against none on Bedrock.
-Use Ergo through Bedrock.
-
-Gemini Neon was measured through `~google/gemini-neon-latest`, which pointed to
-`google/gemini-4-neon` on 7 December 2026. Use the fixed name so that a newer
-release does not change your reviews without notice.
+**This suite no longer separates the strongest models.** Several score close to
+100%, so small gaps at the top mean little. Use the breadth score and the cost to
+choose between them.
 
 ## Local Models
 
-Both measured local models are Qwen4 35B-A3B in NVFP4, so they need an NVIDIA
-Blackwell GPU. Both were benchmarked on a 48 GB card; smaller cards work with
-a shorter context window.
+A model is listed here if its weights are open and it fits in 128 GB of memory at
+2 bits per weight or more. Some were measured through OpenRouter, so a compressed
+copy on your own machine may score lower.
 
-| | `ukisai/Swift-Qwen4-35B-A3B` | `RadixArk/Qwen4-35B-A3B-NVFP4` |
-|---|---|---|
-| Server | Basalt, `--kv nvfp4` | vLLM |
-| Small changes | 70.4% | 71.4% |
-| Large diffs | 59.9% | 61.1% |
-| Speed, 1 review / 8 reviews | **607 / 1,310 tok/s** | 221 / 896 tok/s |
-| Calls that hit the output cap | none | about 30% on large diffs |
-| Smallest GPU | 16 GB (experts move to RAM) | 48 GB measured; smaller untested |
+### Small Changes on Local Models
 
-**Start with Swift on Basalt.** It scores the same as RadixArk on both suites,
-runs about twice as fast, and never loops. Run it with Basalt's NVFP4 KV cache
-(`--kv nvfp4`): Swift was trained for NVFP4, and with the int8 cache it scored
-56.6% on large diffs, against 59.9% with NVFP4. Small changes score the same on either cache.
+| Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass | lgtmaybe |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `ukisai/Swift-Qwen4-35B-A3B` | 65.5% | $0.0024 † | 86.7% | 61.7% | 46 | 41.2% | 4.1.1 |
+| `z-ai/glm-5.3-flash` | 63.7% | $0.0017 † | 72.3% | 63.3% | 36 | 47.1% | 4.1.0 |
+| `qwen/qwen3.8-27b` | 61.9% | $0.026 | 69.9% | 63.9% | 33 | 64.7% | 4.1.0 |
+| `thinkingmachines/inkling-2-mini` | 56.1% | $0.0042 | 75.9% | 52.3% | 61 | 47.1% | 4.1.0 |
+| `qwen/qwen3.5-9b` | 45.7% | $0.013 | 38.6% | 49.3% | 35 | 58.8% | 4.1.0 |
+| `google/gemma-4-26b-a4b-it` | 45.0% | $0.024 | 63.9% | 47.8% | 60 | 58.8% | 4.1.0 |
+| `openai/gpt-oss-120b` | 37.7% | $0.0038 | 50.6% | 35.5% | 80 | 47.1% | 4.1.0 |
+| `mistralai/mistral-small-2603` | 28.0% | $0.016 | 54.2% | 25.5% | 140 | 11.8% | 4.1.0 |
+| `openai/gpt-oss-20b` | 27.3% | $0.00090 † | 27.7% | 37.9% | 42 | 70.6% | 4.1.0 |
 
-Point lgtmaybe at either server's OpenAI-compatible endpoint:
+### Larger Diffs on Local Models
+
+| Model | Score | Est. cost / 1k lines | Recall | Precision | False positives |
+|---|---:|---:|---:|---:|---:|
+| `ukisai/Swift-Qwen4-35B-A3B` | 83.3% | $0.025 † | 100.0% | 80.0% | 8 |
+| `z-ai/glm-5.3-flash` | 67.3% | $0.044 | 93.8% | 63.6% | 16 |
+| `thinkingmachines/inkling-2-mini` | 46.1% | $0.15 | 90.6% | 42.0% | 40 |
+| `qwen/qwen3.8-27b` | 45.1% | $0.35 | 75.0% | 40.6% | 38 |
+| `qwen/qwen3.6-35b-a3b` | 43.8% | $0.19 | 25.0% | 61.5% | 5 |
+| `openai/gpt-oss-120b` | 41.7% | $0.055 | 50.0% | 40.0% | 24 |
+| `google/gemma-4-31b-it` | 32.3% | $0.14 | 28.1% | 37.5% | 14 |
+| `google/gemma-4-26b-a4b-it` | 17.9% | $0.039 | 9.4% | 18.5% | 14 |
+| `mistralai/mistral-small-2603` | 4.3% | $0.098 | 28.1% | 3.5% | 272 |
+| `qwen/qwen3.5-9b` | 1.0% | $0.054 | 6.2% | 0.9% | 231 |
+
+**Start with Swift-Qwen4.** It scores highest of the local models on both suites.
+It was measured on one 48 GB NVIDIA card. Run it on Basalt with the NVFP4 KV
+cache (`--kv nvfp4`), which needs an NVIDIA Blackwell GPU.
+
+Point lgtmaybe at the server's OpenAI-compatible endpoint:
 
 ```bash
 OPENAI_COMPATIBLE_API_KEY=<key> lgtmaybe review \
@@ -700,36 +704,55 @@ OPENAI_COMPATIBLE_API_KEY=<key> lgtmaybe review \
   --api-base http://127.0.0.1:8000/v1
 ```
 
-Basalt requires the API key on any address beyond localhost; vLLM needs it only
-if you started it with `--api-key`.
+Basalt requires the API key on any address beyond localhost.
 
-Settings:
+Three models are missing a score:
 
-- **Reasoning effort.** It does not change Swift's scores: `low`, `high` and
-  `xhigh` all land within a few points, and `low` takes half the time. On
-  RadixArk, `low` was the only setting that reduced looping.
-- **Speculative decoding.** Use Basalt's default DFlash 2 drafter, or vLLM's
-  multi-token prediction with three tokens (Qwen's 7 December 2026 MTP
-  weights). Neither changes the findings.
-
-On these suites the local models score close to Claude Sonnet 4.6 on small
-changes (74.8%) and to DeepSeek V4.1 Flash on large diffs (61.3%).
+- **Gemma 4 31B** failed on small changes because its calls kept reaching the
+  output cap.
+- **GPT-OSS 20B** failed on larger diffs because it returned invalid JSON.
+- **Qwen3.6 35B** has no small-change score because its run was stopped early.
 
 See [Run locally](run-locally.md) for hardware guidance and for ollama,
-llama.cpp and vLLM setup.
+llama.cpp and vLLM setup. The
+[archive](../reference/model-benchmark-archive.md#local-models-on-lgtmaybe-3x)
+compares servers, speed and settings for Qwen4.
+
+## Why a Bigger Model Can Score Lower
+
+A bigger model often finds more bugs, but it can also report more that is not a
+planted bug. These pairs show it on small changes:
+
+| Model | Score | Recall | False positives |
+|---|---:|---:|---:|
+| `anthropic/claude-sonnet-5.5` | 77.0% | 78.3% | 21 |
+| `anthropic/claude-opus-5.5` | 74.8% | 94.0% | 31 |
+| `openai/gpt-6-luna` | 62.7% | 56.6% | 28 |
+| `openai/gpt-6.2-sol` | 45.3% | 79.5% | 99 |
+
+Reviewing code rewards knowing what not to flag. The score weights precision
+twice as heavily as recall, so extra false positives cost more than extra bugs
+gain. If you would rather catch everything and skip some noise, compare recall as
+well as the score.
+
+The benchmark shows this pattern but not why the models behave this way.
 
 ## Source and Limits
 
-These results come from lgtmaybe 3.1.3 to 3.1.7 runs between 2 and
-12 December 2026. The [benchmark repository][bench] holds the live leaderboard,
-[complete results][results], reproducible commands, and the raw results. The
-[model benchmark archive](../reference/model-benchmark-archive.md) keeps the
-older lgtmaybe 2.8.5 results.
+These results come from lgtmaybe 4.1.0 and 4.1.1 runs on 15 December 2026. The
+[benchmark repository][bench] holds the live leaderboard,
+[complete results][results], reproducible commands, and the raw results.
 
-The corpus is synthetic. It does not measure price, availability, data
-handling, or how a model performs on your codebase.
+The suites changed for 4.x, with harder cases and different scoring. Do not
+compare these scores with older ones. The
+[model benchmark archive](../reference/model-benchmark-archive.md) keeps the
+lgtmaybe 3.x and 2.8.5 results.
+
+The corpus is synthetic. It does not measure availability, data handling, or how
+a model performs on your codebase.
 
 [bench]: https://github.com/MattJColes/lgtmaybe-benchmarks
+[cost]: https://github.com/MattJColes/lgtmaybe-benchmarks#how-the-cost-is-estimated
 [results]: https://github.com/MattJColes/lgtmaybe-benchmarks/blob/main/RESULTS.md
 
 ---
@@ -3555,7 +3578,8 @@ and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
 With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead. Run
 `ukisai/Swift-Qwen4-35B-A3B` on Basalt with `--kv nvfp4`: it scores best
 locally and runs on cards down to 16 GB. It is about twice as fast as
-`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM. [Choose a review model](choose-a-review-model.md#local-models)
+`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM. The
+[benchmark archive](../reference/model-benchmark-archive.md#local-models-on-lgtmaybe-3x)
 compares them.
 
 Smaller models work too, but accuracy falls off. You will miss subtler
@@ -10077,16 +10101,187 @@ a service account without a key file. See
 
 # Model Benchmark Archive
 
-These results are archived. They come from the 24 September 2026 benchmark on
-lgtmaybe 2.8.5, which used the original breadth and long horizon suites. Current
-guidance uses the validated suites on lgtmaybe 3.x and lives in
+These results are archived. Current guidance uses lgtmaybe 4.x and lives in
 [Choose a review model](../how-to/choose-a-review-model.md).
 
-Do not compare these scores with the 3.x results. The suites, the scoring and
-the lgtmaybe version all differ. Completeness here counts review calls, not
+Do not compare scores between lgtmaybe 4.x, 3.x and 2.8.5. The suites, the
+scoring and the lgtmaybe version all differ.
+
+## lgtmaybe 3.x Results
+
+These results come from lgtmaybe 3.1.3 to 3.1.8 runs between 2 and
+12 December 2026. They used the first validated suites.
+
+- **Breadth (small changes):** 32 runnable changes across seven programming
+  languages, GitHub Actions, and Terraform. Nine of them are clean.
+- **Long horizon (large diffs):** Four Python changes of increasing size with
+  the same eight planted bugs, plus one large clean change.
+
+Each model reviews each suite three times, and the tables show the median.
+Compare scores within a suite, never across suites.
+
+The score is F0.5, which weights precision above recall, multiplied by
+completeness. Completeness is the share of review
+[lenses](../reference/glossary.md#lens) that returned parseable findings after
+lgtmaybe's retries. A finding that matches no planted bug counts as a false
+positive, even if it might help on real code.
+
+### Small Changes on lgtmaybe 3.x
+
+| Model | Score | Recall | Precision | False positives | Clean pass |
+|---|---:|---:|---:|---:|---:|
+| `us.anthropic.claude-sonnet-5-5` | **90.8%** | 91.4% | 91.4% | 6 | 77.8% |
+| `anthropic/claude-fable-5.2` | 89.2% | 92.9% | 89.2% | 8 | 77.8% |
+| `anthropic/claude-opus-4.7` | 89.1% | 90.0% | 88.9% | 8 | 77.8% |
+| `us.anthropic.claude-opus-5-5` | 85.9% | 91.4% | 84.6% | 12 | 66.7% |
+| `anthropic/claude-opus-4.8` | 84.2% | 90.0% | 83.1% | 13 | 77.8% |
+| `anthropic/claude-opus-4.6` | 83.5% | 74.3% | 84.8% | 10 | 66.7% |
+| `anthropic/claude-opus-5` | 83.3% | 88.6% | 82.1% | 14 | 55.6% |
+| `google/gemini-4-neon` | 82.2% | 85.7% | 81.3% | 14 | 77.8% |
+| `z-ai/glm-5.4` | 81.2% | 78.6% | 82.6% | 12 | 66.7% |
+| `anthropic/claude-sonnet-5` | 80.9% | 81.4% | 80.8% | 14 | 77.8% |
+| `thinkingmachines/inkling-2-mini` | 80.2% | 85.7% | 79.5% | 16 | 77.8% |
+| `us.amazon.ergo-1.0` | 77.6% | 78.6% | 79.1% | 15 | 88.9% |
+| `qwen/qwen4-max` | 77.3% | 78.6% | 77.0% | 17 | 55.6% |
+| `deepseek/deepseek-v4.1-flash-1017` | 77.3% | 75.7% | 77.3% | 17 | 66.7% |
+| `z-ai/glm-5.3-flash` | 76.7% | 72.9% | 80.6% | 12 | 77.8% |
+| `anthropic/claude-haiku-5.5` | 75.4% | 67.1% | 77.3% | 15 | 77.8% |
+| `moonshotai/kimi-k3.1-pro` | 75.1% | 72.9% | 75.7% | 17 | 77.8% |
+| `anthropic/claude-sonnet-4.6` | 74.8% | 65.7% | 77.4% | 14 | 66.7% |
+| `thinkingmachines/inkling-2-small` | 74.7% | 87.1% | 80.8% | 15 | 77.8% |
+| `qwen/qwen3.8-27b` | 72.1% | 64.3% | 75.8% | 15 | 66.7% |
+| `ukisai/Swift-Qwen4-35B-A3B` | 71.5% | 70.0% | 71.8% | 20 | 66.7% |
+| `RadixArk/Qwen4-35B-A3B-NVFP4` | 71.4% | 74.3% | 71.1% | 22 | 66.7% |
+| `local-inference-lab/Qwen4-35B-A3B-NVFP4` | 69.7% | 78.6% | 70.0% | 24 | 66.7% |
+| `openai/gpt-6.3-astra` | 68.2% | 68.6% | 69.4% | 22 | 88.9% |
+| `qwen/qwen3.8-flash` | 68.0% | 65.7% | 69.5% | 19 | 66.7% |
+| `minimax/minimax-m4` | 67.5% | 50.0% | 73.6% | 14 | 77.8% |
+| `openai/gpt-6.2-sol` | 66.6% | 62.9% | 68.3% | 20 | 77.8% |
+| `openai/gpt-6-luna` | 63.8% | 42.9% | 75.0% | 10 | 77.8% |
+| `thinkingmachines/inkling-small` | 56.6% | 51.4% | 72.5% | 14 | 66.7% |
+| `google/gemma-4-26b-a4b-it` | 55.3% | 64.3% | 64.2% | 24 | 66.7% |
+
+Clean pass is the share of the nine clean changes on which the model returned
+no findings. Inkling 2 Small has recall close to the top, but about 10% of its
+lenses returned nothing, which pulled its score down.
+
+### Large Diffs on lgtmaybe 3.x
+
+| Model | Score | Recall | Precision | False positives |
+|---|---:|---:|---:|---:|
+| `anthropic/claude-sonnet-4.6` | **84.7%** | 65.6% | 91.3% | 2 |
+| `anthropic/claude-opus-4.6` | 76.9% | 75.0% | 77.4% | 7 |
+| `us.anthropic.claude-sonnet-5-5` | 76.7% | 84.4% | 75.0% | 9 |
+| `anthropic/claude-opus-4.8` | 73.9% | 81.2% | 71.8% | 11 |
+| `google/gemini-4-neon` | 70.5% | 96.9% | 66.0% | 16 |
+| `anthropic/claude-haiku-5.5` | 69.4% | 68.8% | 67.6% | 12 |
+| `anthropic/claude-opus-4.7` | 69.1% | 81.2% | 66.7% | 13 |
+| `anthropic/claude-sonnet-5` | 68.6% | 87.5% | 65.1% | 15 |
+| `google/gemma-4-26b-a4b-it` | 67.3% | 46.9% | 77.8% | 4 |
+| `us.anthropic.claude-opus-5-5` | 66.3% | 81.2% | 63.4% | 15 |
+| `z-ai/glm-5.4` | 66.3% | 84.4% | 63.4% | 15 |
+| `qwen/qwen3.8-flash` | 62.5% | 71.9% | 61.1% | 14 |
+| `deepseek/deepseek-v4.1-flash-1017` | 61.3% | 84.4% | 57.8% | 19 |
+| `RadixArk/Qwen4-35B-A3B-NVFP4` | 61.1% | 68.8% | 61.1% | 14 |
+| `thinkingmachines/inkling-2-small` | 59.1% | 84.4% | 61.4% | 17 |
+| `anthropic/claude-opus-5` | 56.8% | 81.2% | 53.2% | 22 |
+| `ukisai/Swift-Qwen4-35B-A3B` (int8 KV) | 56.6% | 75.0% | 53.3% | 21 |
+| `google/gemma-4-31b-it` | 55.9% | 68.8% | 56.7% | 13 |
+| `us.amazon.ergo-1.0` | 55.8% | 90.6% | 50.9% | 28 |
+| `z-ai/glm-5.3-flash` | 55.0% | 75.0% | 52.4% | 20 |
+| `thinkingmachines/inkling-small` | 55.0% | 81.2% | 52.4% | 20 |
+| `qwen/qwen3.8-27b` | 52.6% | 78.1% | 49.0% | 25 |
+| `qwen/qwen4-max` | 52.5% | 87.5% | 47.5% | 32 |
+| `thinkingmachines/inkling-2-mini` | 48.0% | 75.0% | 46.3% | 29 |
+| `openai/gpt-6-luna` | 45.9% | 56.2% | 43.9% | 23 |
+| `anthropic/claude-fable-5.2` | 44.4% | 84.4% | 39.7% | 41 |
+| `openai/gpt-6.3-astra` | 36.4% | 50.0% | 34.0% | 31 |
+| `minimax/minimax-m4` | 38.9% | 71.9% | 34.8% | 43 |
+| `amazon/ergo-1.0` (OpenRouter) | 37.6% | 65.6% | 41.2% | 30 |
+| `moonshotai/kimi-k3.1-pro` | 37.5% | 65.6% | 33.9% | 41 |
+| `openai/gpt-6.2-sol` | 27.2% | 46.9% | 24.6% | 46 |
+
+Sonnet 5.5, Opus 5.5, Ergo on Bedrock, GPT-6 Luna, Kimi and GPT-6.2 Sol were
+measured once, before the suite moved to three repeats, so their scores are noisier.
+Two runs of the same model can differ by more than ten points. Treat models
+within a few points of each other as tied.
+
+Newer Claude models do not score higher on large diffs. Sonnet 4.6 reports
+fewer bugs than most but almost never a wrong one, so it leads this suite.
+Fable 5.2 and Opus 5 find as many bugs as the best but add far more false
+positives.
+
+Most models below 50% fail on precision, not recall. Kimi, MiniMax, and GPT-6.2
+Sol each added more than 40 false positives. Inkling 2 Mini also loops: many of
+its review calls run until they reach the output cap.
+
+Of the smaller models measured on lgtmaybe 3.1.8, Qwen3.8 27B scores best on
+small changes. Gemma 4 26B A4B scores best on large diffs, ahead of several
+cloud models, because it rarely reports a wrong bug. Inkling Small and
+Gemma 4 26B lose points on small changes because some of their review calls
+reach the 16,384-token output cap. Gemma 4 31B and Meta Muse Glimmer 30B have no
+small-change score: their review calls repeat output until they reach the cap,
+even at 32,768 tokens. Muse Glimmer also fails on large diffs.
+
+Ergo scored much lower through OpenRouter than through Bedrock. About 44% of
+its OpenRouter review calls reached the output cap, against none on Bedrock.
+Use Ergo through Bedrock.
+
+Gemini Neon was measured through `~google/gemini-neon-latest`, which pointed to
+`google/gemini-4-neon` on 7 December 2026. Use the fixed name so that a newer
+release does not change your reviews without notice.
+
+### Local Models on lgtmaybe 3.x
+
+Both measured local models are Qwen4 35B-A3B in NVFP4, so they need an NVIDIA
+Blackwell GPU. Both were benchmarked on a 48 GB card; smaller cards work with
+a shorter context window.
+
+| | `ukisai/Swift-Qwen4-35B-A3B` | `RadixArk/Qwen4-35B-A3B-NVFP4` |
+|---|---|---|
+| Server | Basalt, `--kv nvfp4` | vLLM |
+| Small changes | 70.4% | 71.4% |
+| Large diffs | 59.9% | 61.1% |
+| Speed, 1 review / 8 reviews | **607 / 1,310 tok/s** | 221 / 896 tok/s |
+| Calls that hit the output cap | none | about 30% on large diffs |
+| Smallest GPU | 16 GB (experts move to RAM) | 48 GB measured; smaller untested |
+
+**Start with Swift on Basalt.** It scores the same as RadixArk on both suites,
+runs about twice as fast, and never loops. Run it with Basalt's NVFP4 KV cache
+(`--kv nvfp4`): Swift was trained for NVFP4, and with the int8 cache it scored
+56.6% on large diffs, against 59.9% with NVFP4. Small changes score the same on either cache.
+
+Point lgtmaybe at either server's OpenAI-compatible endpoint:
+
+```bash
+OPENAI_COMPATIBLE_API_KEY=<key> lgtmaybe review \
+  --provider openai-compatible \
+  --model ukisai/Swift-Qwen4-35B-A3B \
+  --api-base http://127.0.0.1:8000/v1
+```
+
+Basalt requires the API key on any address beyond localhost; vLLM needs it only
+if you started it with `--api-key`.
+
+Settings:
+
+- **Reasoning effort.** It does not change Swift's scores: `low`, `high` and
+  `xhigh` all land within a few points, and `low` takes half the time. On
+  RadixArk, `low` was the only setting that reduced looping.
+- **Speculative decoding.** Use Basalt's default DFlash 2 drafter, or vLLM's
+  multi-token prediction with three tokens (Qwen's 7 December 2026 MTP
+  weights). Neither changes the findings.
+
+On these suites the local models score close to Claude Sonnet 4.6 on small
+changes (74.8%) and to DeepSeek V4.1 Flash on large diffs (61.3%).
+
+## lgtmaybe 2.8.5 Results
+
+These results come from the 24 September 2026 benchmark, which used the original
+breadth and long horizon suites. Completeness here counts review calls, not
 recovered review [lenses](glossary.md#lens).
 
-## Small Changes: Breadth
+### Small Changes on lgtmaybe 2.8.5
 
 | Model | Score | Recall | Precision | False positives | Clean pass |
 |---|---:|---:|---:|---:|---:|
@@ -10107,7 +10302,7 @@ the share of nine clean changes on which the model returned no findings. Opus's
 perfect precision and clean pass came from finding almost none of the planted
 bugs. Astra's score was limited in part by 45.3% completeness.
 
-## Large Diffs: Long Horizon
+### Large Diffs on lgtmaybe 2.8.5
 
 | Model | Score | Recall | Precision | False positives |
 |---|---:|---:|---:|---:|
