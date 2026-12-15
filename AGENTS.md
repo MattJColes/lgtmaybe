@@ -203,7 +203,7 @@ and what we look for in the PR.
   everywhere they flow; on a fork PR they are attacker-chosen.
 - **Injection defence** (`engine/injection.py`): each untrusted block gets its
   own marker family (`_FAMILIES`: DIFF, INTENT, HINTS, CONTEXT, SPEC,
-  VALIDATION, HIDDEN, SIGNALS, STACK, TESTS, EARLIER) via its `wrap_*` helper, and forged
+  VALIDATION, HIDDEN, SIGNALS, STACK, TESTS, EARLIER, SITES) via its `wrap_*` helper, and forged
   markers of every family are neutralised in every block. Other untrusted text
   goes through `injection.neutralise`. A new untrusted block gets its own family
   and a test.
@@ -372,6 +372,18 @@ docstrings.
   checkout or the local worktree only, **never the PR head**; one TESTS block
   on the tests call's own uncached block (and reflection's tests evidence),
   **never the shared prefix**; zero bytes when off or no corpus; best-effort.
+- **Feature completeness** (`engine/feature_completeness.py`,
+  `feature_completeness`, default **on**, evidence-gated under every preset):
+  ast-grep finds a member the diff adds to a set of three or more, then a
+  bounded walk of the base checkout or local worktree (**never the PR head**)
+  finds unchanged files naming most siblings but not the member. Its own call,
+  only on batches holding the member's file, with one redacted SITES block on
+  the uncached block (and reflection's, only beside such a finding). No site
+  means no call and zero bytes. `gate_findings` keeps a finding only when its
+  path is a shown site and its anchor a shown excerpt line; it posts in the
+  body, `medium` at most, confidence 7+ after reflection, three per review
+  with the cut named. Not in `PRECEDENCE` or `OPPOSED`. No corpus off GitHub,
+  so other forges never run it.
 
 **Calls and filtering**
 
@@ -599,7 +611,8 @@ Where a check lives depends on whether it can be deterministic.
   (staying silent), `spec-delivery`, `cross-file-fp` and `unshown-code-fp` (codebase humility),
   `mid-file-grounding` (reflection excerpts at a tight budget),
   `cross-file-recall` (`--mid-review-retrieval`), `happy-path-tests` (tests
-  lens weak patterns), `related-tests` (`--related-tests`). A/B sweeps: `python -m
+  lens weak patterns), `related-tests` (`--related-tests`), `incomplete-feature` and
+  `complete-feature` (feature completeness). A/B sweeps: `python -m
   evals.ab --sweep key=a,b`. Real-spend hosted e2e is label-gated in
   `action-e2e.yml`.
 

@@ -32,6 +32,10 @@ class ExpectedFinding(BaseModel):
     line: int
     keywords: list[str]  # matches if ANY appears (case-insensitive) in title+body
     severity_at_least: Severity | None = None
+    # The file the finding must sit on. None (most fixtures) matches any file;
+    # a feature-completeness entry names its sibling site, because that finding
+    # is about an unchanged file, and two files can share a line number.
+    path: str | None = None
 
 
 class Fixture(BaseModel):
@@ -159,11 +163,16 @@ def _near(finding: ReviewFinding, catalogued: list[ExpectedFinding]) -> bool:
     spot the fixture knows about — and so is *adjudicable* for precision — not
     whether it's a correct match.
     """
-    return any(abs(finding.line - c.line) <= _LINE_TOLERANCE for c in catalogued)
+    return any(
+        abs(finding.line - c.line) <= _LINE_TOLERANCE and c.path in (None, finding.path)
+        for c in catalogued
+    )
 
 
 def _matches(finding: ReviewFinding, expected: ExpectedFinding) -> bool:
-    """True if *finding* plausibly reports *expected* (line + keyword + severity)."""
+    """True if *finding* plausibly reports *expected* (path + line + keyword + severity)."""
+    if expected.path is not None and finding.path != expected.path:
+        return False
     if abs(finding.line - expected.line) > _LINE_TOLERANCE:
         return False
     haystack = f"{finding.title} {finding.body}".lower()

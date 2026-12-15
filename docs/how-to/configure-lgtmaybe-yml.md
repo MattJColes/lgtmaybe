@@ -34,6 +34,7 @@ your CI secrets.
   - [min_confidence](#min_confidence)
   - [mid_review_retrieval](#mid_review_retrieval)
   - [related_tests](#related_tests)
+  - [feature_completeness](#feature_completeness)
   - [incremental](#incremental)
   - [static_analysis](#static_analysis)
   - [triage_model](#triage_model)
@@ -246,8 +247,10 @@ categories in five calls, one per concern:
 | architecture | architecture |
 
 The same five run on every provider. Worker count only changes whether they
-overlap. A sixth `spec` call runs when the repository commits a specification
-that matches the PR (see [categories](#categories)).
+overlap. A `spec` call is added when the repository commits a specification
+that matches the PR (see [categories](#categories)). A `feature-completeness`
+call is added when the PR adds a member to a set that another file lists (see
+[feature_completeness](#feature_completeness)).
 
 `full` runs one focused call per category, for release branches and deep
 audits.
@@ -267,7 +270,8 @@ findings. Fewer categories means fewer calls and fewer tokens, at the cost of
 coverage.
 
 Choose from `security`, `correctness`, `deprecation`, `tests`, `documentation`,
-`performance`, `complexity`, `intent`, `ponytail`, `architecture` and `spec`.
+`performance`, `complexity`, `intent`, `ponytail`, `architecture`, `spec` and
+`feature-completeness`.
 
 ```yaml
 categories:
@@ -275,7 +279,7 @@ categories:
   - correctness
 ```
 
-Default: all eleven. Two of them only run when there is something to check:
+Default: all twelve. Three of them only run when there is something to check:
 
 - `intent` checks the diff against the PR's stated intent: title, description
   and commit names on GitHub, or your `git log` commit names on the CLI. With
@@ -284,6 +288,10 @@ Default: all eleven. Two of them only run when there is something to check:
 - [`spec`](../reference/glossary.md#spec-lens) checks the diff against a committed specification
   (OpenSpec, GitHub Spec Kit or Kiro). With no matching spec it is skipped. Turn it off with
   `spec_review: false`, `--no-spec`, or the Action input `spec_review`.
+- `feature-completeness` checks the files a new set member should reach. With
+  no [sibling site](../reference/glossary.md#sibling-site) it is skipped. Turn
+  it off with `feature_completeness: false` (see
+  [feature_completeness](#feature_completeness)).
 
 The PR title, description and commit names reach the provider only through the
 `intent` lens and the [change overview](../reference/glossary.md#change-overview) (`auto_diagram`). To keep that text from
@@ -503,6 +511,29 @@ test text rides every tests-lens call. The bounds are fixed:
 GitLab, Gitea and Azure DevOps have no base clone, so they skip it with no
 change to the prompt. Any search failure does the same. CLI: `--related-tests`;
 Action input: `related_tests`.
+
+### feature_completeness
+
+Finds the places a feature forgot to update. Say the diff adds a member to a
+set, such as a value to an enum or a key to a mapping. lgtmaybe then searches the
+trusted tree for unchanged files that name most of the other members but not the
+new one. Each is a [sibling site](../reference/glossary.md#sibling-site). One
+focused call then judges whether each site needs the new member.
+
+```yaml
+feature_completeness: false   # on by default
+```
+
+Default: `true`. It costs nothing on a pull request that adds no member, or
+whose member no other file lists: no call and no prompt bytes. When a site is
+found, it costs one more call on the batch holding the member. On GitHub that
+also means a shallow clone of the base branch, made only then.
+
+Its findings post in the review body, at most `medium` and at most three per
+review. Listing `categories` without `feature-completeness` turns it off too.
+GitLab, Gitea and Azure DevOps have no base clone, so they skip it. See
+[Feature completeness](../explanation/feature-completeness.md). CLI:
+`--no-feature-completeness`; Action input: `feature_completeness`.
 
 ### incremental
 

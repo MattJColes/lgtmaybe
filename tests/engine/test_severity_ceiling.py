@@ -82,12 +82,15 @@ def test_a_custom_lens_is_not_capped() -> None:
 
 
 def test_the_ceilings_cover_every_advisory_category_and_nothing_else() -> None:
+    """Feature completeness is the one non-advisory entry: a missing entry in an
+    unchanged file is a gap to fill, capped at `medium` to stay conservative."""
     assert set(CATEGORY_SEVERITY_CEILING) == {
         ReviewCategory.complexity,
         ReviewCategory.ponytail,
         ReviewCategory.architecture,
         ReviewCategory.documentation,
         ReviewCategory.tests,
+        ReviewCategory.feature_completeness,
     }
 
 

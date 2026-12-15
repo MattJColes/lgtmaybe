@@ -61,6 +61,7 @@ _SIGNATURE = {
     ReviewCategory.ponytail: "yagni",
     ReviewCategory.architecture: "change scenario",
     ReviewCategory.spec: "committed-specification",
+    ReviewCategory.feature_completeness: "sibling site",
 }
 
 
@@ -1314,3 +1315,36 @@ def test_restoring_the_architecture_lens_leaves_the_shared_preamble_alone() -> N
     preamble = build_shared_preamble().lower()
     assert "architecture" not in preamble
     assert "change scenario" not in preamble
+
+
+# ---------------------------------------------------------------------------
+# Feature completeness: a conservative bar, judged only on shown sibling sites
+# ---------------------------------------------------------------------------
+
+
+def test_feature_completeness_reports_only_shown_sites_on_a_conservative_bar() -> None:
+    block = build_lens_block(ReviewCategory.feature_completeness).lower()
+    # Only the sites it was shown, anchored on an excerpt line.
+    assert "never report a file you were not shown" in block
+    assert "copy `anchor` verbatim from one of its excerpt lines" in block
+    # The bar: handled one by one, and the member would fail or be missing.
+    assert "one by one" in block
+    assert "wrong default" in block
+    # Silence on a correct default, a subset, history, or doubt.
+    for quiet in ("default branch that is right", "deliberate subset", "history", "cannot tell"):
+        assert quiet in block
+    # Grading and evidence.
+    assert "runtime failure `medium`" in block
+    assert "`low`" in block
+    assert "always fill `failure_scenario`" in block
+    assert (
+        "an empty answer\nis the expected one" in block or "empty answer is the expected" in block
+    )
+
+
+def test_feature_completeness_example_points_at_a_site_not_the_diff() -> None:
+    block = build_lens_block(ReviewCategory.feature_completeness)
+    assert "@@ -7,3 +7,4 @@" in block
+    assert '"path": "src/app/factory.py"' in block
+    assert '"severity": "medium"' in block
+    assert '"failure_scenario": "A user sets provider zai' in block

@@ -82,6 +82,14 @@ class _LangSpec(NamedTuple):
     decorators: tuple[str, ...] = ()
     #: Comment kinds that may sit between a decorator and its definition.
     comments: tuple[str, ...] = ("comment",)
+    #: The node kinds that hold a set's members (an enum body, a constant group,
+    #: a literal mapping), for feature-completeness member detection. Empty where
+    #: the language has no member rule.
+    containers: tuple[str, ...] = ()
+    #: The body of the ast-grep rule matching ONE member of a container, with
+    #: its name captured as ``$NAME``. Each branch pins the member's direct
+    #: parent, so a nested value is never mistaken for a member.
+    members: str = ""
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -104,6 +112,34 @@ _CONTAINER_KINDS = frozenset(
     {"class_definition", "class_declaration", "impl_item", "trait_item", "class", "module"}
 )
 
+# Feature-completeness member rules (see ``_LangSpec.members``), verified against
+# ast-grep 0.51 with a test per language. A Python member is a class-level
+# assignment (an ``Enum`` value, a constant, an annotated field) or a dict
+# literal's string key; a TypeScript one an enum member or an object literal's
+# key (JavaScript has no enums, so only the object branch).
+_PY_MEMBERS = """\
+any:
+  - kind: assignment
+    has: {field: left, kind: identifier, pattern: $NAME}
+    inside: {kind: expression_statement, inside: {kind: block, inside: {kind: class_definition}}}
+  - kind: pair
+    has: {field: key, kind: string, pattern: $NAME}
+    inside: {kind: dictionary}
+"""
+_OBJECT_KEY = """\
+  - kind: pair
+    has: {field: key, any: [{kind: property_identifier}, {kind: string}], pattern: $NAME}
+    inside: {kind: object}
+"""
+_JS_MEMBERS = "any:\n" + _OBJECT_KEY
+_TS_MEMBERS = (
+    "any:\n"
+    "  - {kind: property_identifier, pattern: $NAME, inside: {kind: enum_body}}\n"
+    "  - kind: enum_assignment\n"
+    "    has: {field: name, pattern: $NAME}\n"
+    "    inside: {kind: enum_body}\n" + _OBJECT_KEY
+)
+
 # ast-grep language name -> its file extensions and the tree-sitter definition
 # node kinds whose ``name`` field we match. Validated against ast-grep 0.44. C/C++
 # are intentionally omitted: their function names nest inside declarators that
@@ -113,7 +149,11 @@ _CONTAINER_KINDS = frozenset(
 # selection lines up.
 _LANGS: dict[str, _LangSpec] = {
     "python": _LangSpec(
-        (".py",), ("function_definition", "class_definition"), decorators=("decorator",)
+        (".py",),
+        ("function_definition", "class_definition"),
+        decorators=("decorator",),
+        containers=("class_definition", "dictionary"),
+        members=_PY_MEMBERS,
     ),
     "javascript": _LangSpec(
         (".js", ".jsx", ".mjs", ".cjs"),
@@ -121,6 +161,8 @@ _LANGS: dict[str, _LangSpec] = {
         ("variable_declarator",),
         ("identifier", "property_identifier"),
         ("decorator",),
+        containers=("object",),
+        members=_JS_MEMBERS,
     ),
     "typescript": _LangSpec(
         (".ts", ".mts", ".cts"),
@@ -133,6 +175,8 @@ _LANGS: dict[str, _LangSpec] = {
         ),
         ("identifier", "property_identifier"),
         ("decorator",),
+        containers=("enum_body", "object"),
+        members=_TS_MEMBERS,
     ),
     "tsx": _LangSpec(
         (".tsx",),
@@ -145,17 +189,29 @@ _LANGS: dict[str, _LangSpec] = {
         ),
         ("identifier", "property_identifier"),
         ("decorator",),
+        containers=("enum_body", "object"),
+        members=_TS_MEMBERS,
     ),
     "go": _LangSpec(
         (".go",),
         ("function_declaration", "method_declaration"),
         ("type_spec", "const_spec"),
         ("identifier", "field_identifier"),
+        containers=("const_declaration",),
+        members=(
+            "kind: const_spec\n"
+            "has: {field: name, pattern: $NAME}\n"
+            "inside: {kind: const_declaration}\n"
+        ),
     ),
     "java": _LangSpec(
         (".java",),
         ("method_declaration", "class_declaration"),
         ("interface_declaration", "enum_declaration", "record_declaration"),
+        containers=("enum_body",),
+        members=(
+            "kind: enum_constant\nhas: {field: name, pattern: $NAME}\ninside: {kind: enum_body}\n"
+        ),
     ),
     "rust": _LangSpec(
         (".rs",),
@@ -172,8 +228,26 @@ _LANGS: dict[str, _LangSpec] = {
         ("identifier", "field_identifier"),
         ("attribute_item",),
         ("line_comment", "block_comment"),
+        containers=("enum_variant_list",),
+        members=(
+            "kind: enum_variant\n"
+            "has: {field: name, pattern: $NAME}\n"
+            "inside: {kind: enum_variant_list}\n"
+        ),
     ),
-    "ruby": _LangSpec((".rb",), ("method", "singleton_method", "class", "module")),
+    "ruby": _LangSpec(
+        (".rb",),
+        ("method", "singleton_method", "class", "module"),
+        containers=("hash",),
+        members=(
+            "kind: pair\n"
+            "has:\n"
+            "  field: key\n"
+            "  any: [{kind: hash_key_symbol}, {kind: simple_symbol}, {kind: string}]\n"
+            "  pattern: $NAME\n"
+            "inside: {kind: hash}\n"
+        ),
+    ),
 }
 
 # Extension -> (language, block kinds), the lookup boundary detection needs.
@@ -298,6 +372,30 @@ def definition_names_rule(language: str, kinds: Sequence[str]) -> str:
         "rule:\n"
         f"  any: [{kinds_flow}]\n"
         "  has: {field: name, pattern: $NAME}\n"
+    )
+
+
+def member_rule(path: str) -> str | None:
+    """Two rules for *path*'s language: every set member, and every container.
+
+    ``lgtmaybe-members`` matches one member with its name as ``$NAME``;
+    ``lgtmaybe-containers`` matches each container kind, so a member is grouped
+    with the innermost container whose range holds it. None for a language with
+    no member rule (or an unsupported extension).
+    """
+    by_ext = _BY_EXT.get(Path(path).suffix.lower())
+    if by_ext is None:
+        return None
+    language = by_ext[0]
+    spec = _LANGS[language]
+    if not spec.containers or not spec.members:
+        return None
+    boxes = ", ".join(f"{{kind: {k}}}" for k in spec.containers)
+    body = "".join(f"  {line}\n" for line in spec.members.splitlines())
+    return (
+        f"id: lgtmaybe-members\nlanguage: {language}\nrule:\n{body}"
+        "---\n"
+        f"id: lgtmaybe-containers\nlanguage: {language}\nrule: {{any: [{boxes}]}}\n"
     )
 
 

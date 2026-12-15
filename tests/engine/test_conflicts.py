@@ -152,3 +152,14 @@ def test_a_cut_across_a_boundary_the_architecture_lens_flags_loses() -> None:
     cut = _finding(ReviewCategory.ponytail, line=13)
 
     assert resolve_conflicts([cut, keep]) == [keep]
+
+
+def test_feature_completeness_is_never_arbitrated() -> None:
+    """6.4: it advises adding a member to an unchanged file, never cutting code,
+    so it sits on no ladder and opposes no lens; nothing it posts is dropped."""
+    fc = ReviewCategory.feature_completeness
+    assert fc not in PRECEDENCE
+    assert all(fc not in pair for pair in OPPOSED)
+    findings = [_finding(fc.value), _finding(ReviewCategory.ponytail.value)]
+
+    assert resolve_conflicts(findings) == findings

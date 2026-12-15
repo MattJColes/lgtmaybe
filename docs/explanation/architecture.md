@@ -250,7 +250,10 @@ the PR) and any custom lenses join the same fan-out.
     - artefacts: tests, documentation;
     - architecture.
 
-    `full` runs one call per category. Every (batch, lens) task shares **one
+    `full` runs one call per category. Under either preset, a matched spec
+    adds a call, and so does
+    [feature completeness](feature-completeness.md) when it finds a
+    [sibling site](../reference/glossary.md#sibling-site). Every (batch, lens) task shares **one
     `ThreadPoolExecutor`** over the synchronous provider port. It is sized by
     `max_concurrency` (default 6 for every provider, local included), so
     batches never wait on each other.

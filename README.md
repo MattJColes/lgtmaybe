@@ -57,7 +57,10 @@ categories in five model calls:
 - architecture
 
 `--preset full` runs each category separately for a deeper audit. A committed
-spec that matches the change adds one spec-review call. All calls share one
+spec that matches the change adds one spec-review call. A change that adds a
+member to a set, such as an enum value, adds one
+[feature-completeness](docs/explanation/feature-completeness.md) call when
+another file lists the set but not the new member. All calls share one
 concurrency limit. Providers that support
 [prompt caching](docs/reference/glossary.md#prompt-cache) reuse the diff prefix.
 Add `--profile` to see time and token use.

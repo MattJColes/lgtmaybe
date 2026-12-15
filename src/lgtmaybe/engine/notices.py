@@ -16,6 +16,7 @@ from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import PRStack, ReviewConfig, RiskAssessment
 from lgtmaybe.core.version import package_version
 
+from .feature_completeness import MAX_FEATURE_COMPLETENESS_FINDINGS
 from .lenses import _Lens
 from .risk import risk_marker, risk_segment
 from .run import _BUDGET_SKIP_REASON
@@ -89,6 +90,8 @@ class _NoticeState:
     spec_reviewed: bool = False
     # The reflection audit's diff had to be trimmed to fit max_input_tokens.
     reflection_trimmed: bool = False
+    # The sites of feature-completeness findings past the per-review cap.
+    completeness_cut: list[str] = field(default_factory=list)
 
 
 def _build_notices(state: _NoticeState) -> list[str]:
@@ -130,6 +133,14 @@ def _build_notices(state: _NoticeState) -> list[str]:
             f"{_plural(count, 'its', 'their')} files fit the spec budget ({budget} tokens, "
             f"an eighth of `max_input_tokens`), so {outcome}. Raise `max_input_tokens` "
             "or split the spec into smaller files to review against it."
+        )
+    if state.completeness_cut:
+        count = len(state.completeness_cut)
+        listed = ", ".join(code_span(path) for path in state.completeness_cut)
+        notices.append(
+            f"🧩 {count} more feature-completeness finding{_plural(count)} not posted "
+            f"({listed}): a review posts at most {MAX_FEATURE_COMPLETENESS_FINDINGS}, "
+            "most severe first. Fix those and re-run to see the rest."
         )
     budget_skips = state.errors.count(_BUDGET_SKIP_REASON)
     if budget_skips:

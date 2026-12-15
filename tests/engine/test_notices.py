@@ -106,3 +106,31 @@ def test_a_refused_withdrawal_promises_only_what_the_withdrawal_step_does() -> N
 
     assert "stays posted" not in notice
     assert "kept" in notice
+
+
+class TestFeatureCompletenessNotices:
+    """6.3 and 5.4: a capped feature-completeness finding is named, never silent,
+    and the lenses marker names the lens only when it ran."""
+
+    def test_no_cut_adds_no_notice(self) -> None:
+        assert _build_notices(_notice_state(completeness_cut=[])) == []
+
+    def test_the_cut_sites_are_named(self) -> None:
+        [notice] = _build_notices(_notice_state(completeness_cut=["a.py", "docs/b.md"]))
+
+        assert "2 more feature-completeness findings not posted" in notice
+        assert "`a.py`, `docs/b.md`" in notice
+        assert "at most 3" in notice
+
+    def test_one_cut_reads_singular(self) -> None:
+        [notice] = _build_notices(_notice_state(completeness_cut=["a.py"]))
+
+        assert "1 more feature-completeness finding not posted" in notice
+
+    def test_the_lenses_marker_names_the_lens_only_when_it_ran(self) -> None:
+        from lgtmaybe.engine.lenses import _Lens
+        from lgtmaybe.engine.notices import _lenses_marker
+
+        ran = [_Lens(id="security", user_block=""), _Lens(id="feature-completeness", user_block="")]
+        assert "feature-completeness" in _lenses_marker(ran, [])
+        assert "feature-completeness" not in _lenses_marker(ran[:1], [])

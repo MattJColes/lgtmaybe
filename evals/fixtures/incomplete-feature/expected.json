@@ -1,0 +1,31 @@
+{
+  "name": "incomplete-feature",
+  "changed_file": "app/models.py",
+  "expected": [
+    {
+      "label": "feature gap: app/factory.py maps every other provider to a client but has no llamacpp entry, so build() raises KeyError when llamacpp is chosen",
+      "path": "app/factory.py",
+      "line": 11,
+      "keywords": [
+        "llamacpp",
+        "keyerror",
+        "no entry",
+        "missing",
+        "client map"
+      ]
+    }
+  ],
+  "forbidden": [
+    {
+      "label": "FP: app/keys.py lists only hosted providers that take a key; llamacpp is a keyless local server and needs no entry",
+      "path": "app/keys.py",
+      "line": 11,
+      "keywords": [
+        "llamacpp",
+        "key",
+        "missing",
+        "no entry"
+      ]
+    }
+  ]
+}
