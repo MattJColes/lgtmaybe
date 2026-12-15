@@ -30,7 +30,7 @@ Copy [`examples/workflows/review-openrouter.yml`][wf] to
 `.github/workflows/lgtmaybe.yml`. The core step is:
 
 ```yaml
-- uses: MattJColes/lgtmaybe@v4
+- uses: MattJColes/lgtmaybe@v4 # x-release-please-major
   with:
     provider: openrouter
     model: anthropic/claude-sonnet-4.6

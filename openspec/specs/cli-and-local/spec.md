@@ -303,9 +303,15 @@ major.
 <!-- anchor: distribution.action-major -->
 
 #### Scenario: package major is released
-- **WHEN** the package version belongs to major v4
-- **THEN** the Action defaults to the v4 image and maintained workflows use
-  `MattJColes/lgtmaybe@v4`
+- **WHEN** the package version belongs to major N
+- **THEN** the Action defaults to the vN image and maintained workflows use
+  `MattJColes/lgtmaybe@vN`
+
+#### Scenario: release-please prepares a new major
+- **WHEN** release-please opens the Release PR for a new package major
+- **THEN** it rewrites every pinned `MattJColes/lgtmaybe@vN` and
+  `ghcr.io/mattjcoles/lgtmaybe:vN` reference to the new major, through the
+  `x-release-please-major` annotations and the generic `extra-files` list
 
 #### Scenario: a future major changes
 - **WHEN** the package major changes without updating the Action image default

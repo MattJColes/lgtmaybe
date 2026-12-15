@@ -6,7 +6,129 @@
       "package-name": "lgtmaybe",
       "changelog-path": "CHANGELOG.md",
       "include-v-in-tag": true,
-      "bump-minor-pre-major": true
+      "bump-minor-pre-major": true,
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "README.md"
+        },
+        {
+          "type": "generic",
+          "path": "action.yml"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/generate-a-change-diagram.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/post-as-a-github-app.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-on-azure-devops.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-with-anthropic.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-with-azure.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-with-bedrock-oidc.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-with-openai.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-with-openrouter.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-with-vertex-wif.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/review-with-zai.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/how-to/use-as-github-action.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/llms-full.txt"
+        },
+        {
+          "type": "generic",
+          "path": "examples/azure-devops/lgtmaybe-review.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/forgejo/lgtmaybe-bedrock.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/forgejo/lgtmaybe.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/gitea/lgtmaybe.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/gitlab/.gitlab-ci.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-anthropic.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-azure.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-bedrock.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-github-app.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-openai-compatible.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-openai.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-openrouter.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-self-managed-github-app.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-vertex.yml"
+        },
+        {
+          "type": "generic",
+          "path": "examples/workflows/review-zai.yml"
+        },
+        {
+          "type": "generic",
+          "path": "tests/forgejo/uat/compose.yml"
+        }
+      ]
     }
   }
 }
