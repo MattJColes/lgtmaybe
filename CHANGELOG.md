@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.1.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.0.1...lgtmaybe-v4.1.0) (2026-12-15)
+
+
+### Features
+
+* **engine:** drop broad findings and default min_confidence to 5 ([#955](https://github.com/MattJColes/lgtmaybe/issues/955)) ([5910d85](https://github.com/MattJColes/lgtmaybe/commit/5910d85c51e81bade97d342fc8d9cd353692b96f))
+
 ## [4.0.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.0.0...lgtmaybe-v4.0.1) (2026-12-15)
 
 
