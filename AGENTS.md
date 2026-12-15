@@ -303,13 +303,15 @@ docstrings.
 - **Intent lens:** intent is sent **only on the intent call**; none stated skips
   it.
 - **Spec lens** (`engine/specs.py`, default on, detection-gated; `--spec`):
-  at most `MAX_SELECTED` = 2 specs, only on the spec call. Spec files the PR
+  at most `MAX_SELECTED` = 2 specs, on no other lens call. Spec files the PR
   changes are read from head text, the rest from the base workspace. A
   requirement delivered in a file the batch can't see is "not shown, not
   undelivered". A matched spec that did not fit is named in the summary, never
   skipped silently. Reflection's
   gap carve-out must name spec mismatches, or the auditor prunes them as
-  cross-file absence claims.
+  cross-file absence claims. Spec findings are audited in **their own call**, the
+  only audit that carries the spec block (`reflect._spec_evidence_block`): beside
+  it, weaker models dropped unrelated security findings.
 - **Not-shown manifest** (`engine.files_not_visible`): nothing hidden adds zero
   bytes; the cap `_MAX_LISTED_NOT_VISIBLE` is applied in one place.
 - **Ponytail** (`info`/`medium`): "should this exist at all?". It **never

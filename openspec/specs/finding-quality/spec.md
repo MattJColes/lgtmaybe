@@ -47,6 +47,25 @@ about unshown code like any other. An unparseable audit keeps everything.
 - **WHEN** reflection defers a finding and the full PR diff leaves no room for fetched code
 - **THEN** the recheck retains patches for deferred findings and requested files, excluding unrelated patches so retrieved evidence reaches the auditor
 
+### Requirement: A spec finding is audited against the specification
+
+Spec findings SHALL be audited in their own call, which shows the committed
+specification, redacted and wrapped. No other audit carries it: the PR may
+change that text, and it must not sway the verdict on any other finding.
+<!-- anchor: quality.reflect-spec -->
+
+#### Scenario: a spec finding is audited
+- **WHEN** a finding says the diff falls short of a committed requirement
+- **THEN** the audit prompt holds that requirement and names the changed files the diff leaves out
+
+#### Scenario: a spec finding reports a defect the specification never mentions
+- **WHEN** the spec lens's copy of a missing authorization check is the one dedupe kept
+- **THEN** it is judged on the code, not dropped for lacking a requirement
+
+#### Scenario: no spec finding is audited
+- **WHEN** a spec matched but no finding is a spec finding
+- **THEN** one audit runs, byte-identical to one without a spec
+
 ### Requirement: The auditor sees the code around each finding
 
 The audit SHALL show a flagged file whole when it is small, when a finding's
