@@ -303,9 +303,9 @@ major.
 <!-- anchor: distribution.action-major -->
 
 #### Scenario: package major is released
-- **WHEN** the package version belongs to major v2
-- **THEN** the Action defaults to the v2 image and maintained workflows use
-  `MattJColes/lgtmaybe@v3`
+- **WHEN** the package version belongs to major v4
+- **THEN** the Action defaults to the v4 image and maintained workflows use
+  `MattJColes/lgtmaybe@v4`
 
 #### Scenario: a future major changes
 - **WHEN** the package major changes without updating the Action image default
