@@ -524,6 +524,14 @@ local_diff_options = _stack(
     "tests-lens call)",
 )
 @click.option(
+    "--feature-completeness/--no-feature-completeness",
+    default=None,
+    help="When the diff adds a member to a set (an enum value, a constant, a mapping "
+    "key), look in your worktree for unchanged files that list the other members but "
+    "not the new one, and ask one focused call whether each needs it (on by default; "
+    "costs a call only when such a file is found)",
+)
+@click.option(
     "--symbol-resolution/--no-symbol-resolution",
     default=None,
     help="During reflection, use ast-grep to resolve a deferred finding's "

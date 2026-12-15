@@ -42,6 +42,9 @@ CATEGORY_SEVERITY_CEILING: dict[str, Severity] = {
     ReviewCategory.architecture: Severity.medium,
     ReviewCategory.documentation: Severity.medium,
     ReviewCategory.tests: Severity.medium,
+    # A missing entry in another file is a gap to fill, never an outage the PR
+    # causes on its own: conservative by design (add-completeness-lens D8).
+    ReviewCategory.feature_completeness: Severity.medium,
 }
 
 

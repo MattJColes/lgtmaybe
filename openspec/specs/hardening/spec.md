@@ -63,6 +63,23 @@ so neither may close the block early or forge another family's markers.
 - **WHEN** a related test file's text contains `===TESTS_END===` or a `DIFF_START`
 - **THEN** both are neutralised, and the block still closes exactly once
 
+### Requirement: Sibling-site evidence is its own untrusted block
+
+Sibling-site evidence SHALL enter a lens or audit call only inside a wrapped
+SITES block with its own neutralised marker family: the member and sibling names
+come from the diff (attacker-chosen on a fork PR) and the excerpts from
+repository text, so neither may close the block early or forge another family's
+markers. Excerpts SHALL be redacted before they are wrapped.
+<!-- anchor: hardening.wrap-sibling-sites -->
+
+#### Scenario: an excerpt forges a closer
+- **WHEN** a site excerpt contains `===SITES_END===` or a `DIFF_START`
+- **THEN** both are neutralised, and the block still closes exactly once
+
+#### Scenario: a site holds a secret
+- **WHEN** a site excerpt contains an AWS access key
+- **THEN** the key is redacted before the block is sent
+
 ### Requirement: A retrieval re-run's earlier findings are their own untrusted block
 
 The first call's findings shown to a retrieval re-run SHALL enter it only

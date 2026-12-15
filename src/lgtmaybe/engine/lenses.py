@@ -18,6 +18,7 @@ from lgtmaybe.core.models import (
     ToolMode,
 )
 
+from .feature_completeness import SiteEvidence, lens_block
 from .prompt import (
     FAST_GROUPS,
     build_correctness_block,
@@ -51,9 +52,18 @@ class _Lens:
     # and falls back to the lens id otherwise; None (a focused lens) means the
     # lens id is always stamped — the model's value is ignored, as before.
     allowed_categories: frozenset[str] | None = None
+    # The batches this lens runs on: only those holding one of these paths.
+    # None (every lens but feature completeness) runs on every batch.
+    only_paths: frozenset[str] | None = None
 
 
-def _build_lenses(cfg: ReviewConfig, *, has_intent: bool, has_spec: bool = False) -> list[_Lens]:
+def _build_lenses(
+    cfg: ReviewConfig,
+    *,
+    has_intent: bool,
+    has_spec: bool = False,
+    sites: SiteEvidence | None = None,
+) -> list[_Lens]:
     """All lenses to run: built-ins (grouped per the preset), then user lenses.
 
     The fast preset runs the ten everyday built-ins as FIVE distinct lenses —
@@ -73,6 +83,10 @@ def _build_lenses(cfg: ReviewConfig, *, has_intent: bool, has_spec: bool = False
     both on one call degrades it. So a matched spec adds a SIXTH call — paid only
     in repositories that commit a spec the PR is delivering.
 
+    Feature completeness is gated the same way, under every preset: it runs only
+    when discovery found sibling sites (*sites*), as one more call on just the
+    batches that add a member (``only_paths``). Its evidence rides its own
+    uncached block, so a PR that adds no member pays nothing.
     """
     # Whether the model should still be asked for dependency-advisory claims.
     # Config-derived on purpose: keying this on whether the binary happens to be
@@ -133,6 +147,8 @@ def _build_lenses(cfg: ReviewConfig, *, has_intent: bool, has_spec: bool = False
                 carries_spec=category is ReviewCategory.spec,
             )
             for category in cfg.categories
+            # Added below with its evidence, or not at all.
+            if category is not ReviewCategory.feature_completeness
         ]
         if not has_intent and any(lens.carries_intent for lens in lenses):
             lenses = [lens for lens in lenses if not lens.carries_intent]
@@ -140,6 +156,8 @@ def _build_lenses(cfg: ReviewConfig, *, has_intent: bool, has_spec: bool = False
         if not has_spec and any(lens.carries_spec for lens in lenses):
             lenses = [lens for lens in lenses if not lens.carries_spec]
             _log.info("spec lens skipped — no committed specification matches this PR")
+    if sites is not None and feature_completeness_wanted(cfg):
+        lenses.append(feature_completeness_lens(sites))
     lenses += [
         _Lens(
             id=lens.id,
@@ -148,6 +166,24 @@ def _build_lenses(cfg: ReviewConfig, *, has_intent: bool, has_spec: bool = False
         for lens in cfg.extra_lenses
     ]
     return lenses
+
+
+def feature_completeness_wanted(cfg: ReviewConfig) -> bool:
+    """Whether the config asks for the feature-completeness lens at all.
+
+    On by default: the switch is on and ``categories`` defaults to every
+    category. An explicit ``categories`` list without it turns it off too.
+    """
+    return cfg.feature_completeness and ReviewCategory.feature_completeness in cfg.categories
+
+
+def feature_completeness_lens(sites: SiteEvidence) -> _Lens:
+    """The feature-completeness lens with its evidence, on the member batches only."""
+    return _Lens(
+        id=ReviewCategory.feature_completeness.value,
+        user_block=lens_block(sites, build_lens_block(ReviewCategory.feature_completeness)),
+        only_paths=sites.member_paths,
+    )
 
 
 def _spec_lens() -> _Lens:

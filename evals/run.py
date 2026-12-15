@@ -24,6 +24,7 @@ from lgtmaybe.engine import (
     LLMReviewEngine,
     ReviewIncompleteError,
     build_reference_corpus,
+    build_site_corpus,
     build_symbol_resolver,
 )
 from lgtmaybe.engine.profiling import profiler
@@ -192,6 +193,7 @@ def _review(
     fetch_file = None
     resolve_symbol = None
     corpus = None
+    sibling_sites = None
     if manifest.corpus_root is not None:
         fetch_file = local_file_reader(manifest.corpus_root)
         root = manifest.corpus_root
@@ -200,6 +202,10 @@ def _review(
         if related_tests:
             # The corpus stands in for the base checkout the Action clones.
             corpus = build_reference_corpus(lambda: root)
+        if cfg.feature_completeness:
+            # On by default, as in production: the corpus is the base tree the
+            # Action walks for files listing a set's members.
+            sibling_sites = build_site_corpus(lambda: root)
     engine = LLMReviewEngine(
         build_provider(
             provider,
@@ -213,6 +219,7 @@ def _review(
         fetch_file=fetch_file,
         resolve_symbol=resolve_symbol,
         related_tests=corpus,
+        sibling_sites=sibling_sites,
         # Root the workspace at the fixture's corpus, not the process cwd, so a
         # fixture that commits a spec (or directory-rule context files) is read
         # from ITS tree — and so a run started inside a repo that happens to have

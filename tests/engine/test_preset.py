@@ -17,6 +17,8 @@ from lgtmaybe.core.models import (
     Severity,
 )
 from lgtmaybe.engine import LLMReviewEngine
+from lgtmaybe.engine.feature_completeness import SiteEvidence
+from lgtmaybe.engine.injection import wrap_sibling_sites
 from lgtmaybe.engine.lenses import _build_lenses
 from lgtmaybe.providers.factory import cheaper_reflect_sibling
 from tests.conftest import make_cfg
@@ -31,6 +33,11 @@ _CTX = PRContext(
     pr_number=1,
 )
 _CTX_WITH_INTENT = _CTX.model_copy(update={"title": "Fix pagination"})
+_SITES = SiteEvidence(
+    block=wrap_sibling_sites("New member `zai` ...\n--- src/factory.py ---\n4 | openai"),
+    shown={"src/factory.py": {4: "openai"}},
+    member_paths=frozenset({"src/models.py"}),
+)
 
 
 class TestFastLensGrouping:
@@ -62,7 +69,7 @@ class TestFastLensGrouping:
         used to be reviewed silently stops being reviewed. Spec is the eleventh and
         the exception: it has its own call, and only when a spec matches the PR,
         so it is passed here as present for the coverage claim to mean anything."""
-        lenses = _build_lenses(make_cfg(), has_intent=True, has_spec=True)
+        lenses = _build_lenses(make_cfg(), has_intent=True, has_spec=True, sites=_SITES)
         covered: set[str] = set()
         for lens in lenses:
             covered.add(lens.id)
@@ -90,7 +97,9 @@ class TestFastLensGrouping:
         assert "stated intent" not in plain["correctness"].user_block
 
     def test_full_preset_builds_one_lens_per_category(self) -> None:
-        lenses = _build_lenses(make_cfg(preset="full"), has_intent=True, has_spec=True)
+        lenses = _build_lenses(
+            make_cfg(preset="full"), has_intent=True, has_spec=True, sites=_SITES
+        )
         assert [lens.id for lens in lenses] == [c.value for c in ReviewCategory]
         assert {"tests", "documentation"} <= {lens.id for lens in lenses}
 
@@ -110,6 +119,47 @@ class TestFastLensGrouping:
         fake = FakeProvider()
         LLMReviewEngine(fake).review(_CTX, make_cfg(provider=provider))
         assert len(fake.calls) == 5
+
+
+class TestFeatureCompletenessGating:
+    """5.2: a default lens, gated on evidence under every preset."""
+
+    def test_fast_without_evidence_is_unchanged(self) -> None:
+        lenses = _build_lenses(make_cfg(), has_intent=False)
+        assert "feature-completeness" not in [lens.id for lens in lenses]
+
+    def test_fast_with_evidence_adds_one_call_on_the_member_batches(self) -> None:
+        lenses = _build_lenses(make_cfg(), has_intent=False, sites=_SITES)
+        assert [lens.id for lens in lenses] == [*TestFastLensGrouping._FIVE, "feature-completeness"]
+        lens = lenses[-1]
+        assert lens.only_paths == frozenset({"src/models.py"})
+        assert _SITES.block in lens.user_block
+        assert lens.user_block.index(_SITES.block) < lens.user_block.index(
+            "## Feature completeness"
+        )
+        # Every other lens runs on every batch.
+        assert all(other.only_paths is None for other in lenses[:-1])
+
+    def test_full_without_evidence_skips_it(self) -> None:
+        lenses = _build_lenses(make_cfg(preset="full"), has_intent=True, has_spec=True)
+        assert "feature-completeness" not in [lens.id for lens in lenses]
+
+    def test_the_switch_turns_it_off(self) -> None:
+        for preset in ("fast", "full"):
+            cfg = make_cfg(preset=preset, feature_completeness=False)
+            lenses = _build_lenses(cfg, has_intent=False, sites=_SITES)
+            assert "feature-completeness" not in [lens.id for lens in lenses]
+
+    def test_an_explicit_list_runs_it_only_when_listed(self) -> None:
+        without = make_cfg(categories=[ReviewCategory.security])
+        assert [lens.id for lens in _build_lenses(without, has_intent=False, sites=_SITES)] == [
+            "security"
+        ]
+        listed = make_cfg(categories=[ReviewCategory.security, ReviewCategory.feature_completeness])
+        assert [lens.id for lens in _build_lenses(listed, has_intent=False, sites=_SITES)] == [
+            "security",
+            "feature-completeness",
+        ]
 
 
 class TestMergedCategoryStamping:

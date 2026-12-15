@@ -50,6 +50,7 @@
 ## Explanation
 
 - [What gets reviewed](https://lgtmaybe.coles.codes/explanation/what-gets-reviewed/): What lgtmaybe reviews and how it bounds the work - only changed lines, padded with surrounding context, never your whole repo.
+- [Feature completeness](https://lgtmaybe.coles.codes/explanation/feature-completeness/): How the feature-completeness lens finds the places a pull request forgot to update when it adds a member to a set, and why it stays quiet unless it can show you the file.
 - [Risk of change](https://lgtmaybe.coles.codes/explanation/risk-of-change/): How lgtmaybe sizes a pull request's risk of change - low, medium, high or critical - from blast radius, sensitive paths, size and tests, with no model call.
 - [Architecture](https://lgtmaybe.coles.codes/explanation/architecture/): lgtmaybe's hexagonal ports-and-adapters architecture, the review pipeline stages, and the per-lens fan-out.
 - [Recovery evidence](https://lgtmaybe.coles.codes/explanation/recovery-evidence/): The incidents and measurements behind lgtmaybe's recovery rules - the concurrency default, the reflection reserve, the rescue wave and the truncation ladder.

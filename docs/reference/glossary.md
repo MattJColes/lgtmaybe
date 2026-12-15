@@ -235,6 +235,14 @@ scanning results. `--format sarif` writes findings in it, so GitHub code
 scanning can show them. See
 [Upload findings as SARIF](../how-to/upload-findings-as-sarif.md).
 
+## Sibling Site
+
+An unchanged file that names most of the other members of a set a pull request
+adds to, but never the new member. A factory map that lists every provider
+except the new one is a sibling site. The feature-completeness [lens](#lens)
+judges only these files. See
+[Feature completeness](../explanation/feature-completeness.md).
+
 ## Severity
 
 How much a finding matters: `info`, `low`, `medium`, `high` or `critical`.

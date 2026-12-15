@@ -947,3 +947,88 @@ def test_mid_file_grounding_deferrals_get_what_fits_and_the_finding_survives(nee
         assert f"def {need}(" in recheck
     assert f"{finding.line} |" in recheck
     assert len(survivors) == 1
+
+
+# ---------------------------------------------------------------------------
+# incomplete-feature and complete-feature fixtures (the feature-completeness lens)
+# ---------------------------------------------------------------------------
+
+_FEATURE_FIXTURES = ["incomplete-feature", "complete-feature"]
+
+
+@pytest.mark.parametrize("name", _FEATURE_FIXTURES)
+def test_feature_fixtures_anchor_every_entry_on_a_corpus_site(name: str) -> None:
+    """Each entry names the unchanged sibling site it is about and a line of it:
+    the lens reports on that file, never the changed one. head/ matches the diff,
+    and the sites live only in the corpus."""
+    diff, manifest = _fixture(name)
+
+    assert manifest.corpus_root is not None and manifest.head_root is not None
+    head = (manifest.head_root / manifest.changed_file).read_text(encoding="utf-8")
+    added = [line[1:] for line in diff.splitlines() if line.startswith("+") and "+++" not in line]
+    assert all(line in head.splitlines() for line in added), "head/ must match the diff"
+    assert manifest.forbidden
+    for entry in [*manifest.expected, *manifest.forbidden]:
+        assert entry.path is not None and entry.path != manifest.changed_file, entry.label
+        assert entry.path not in diff, f"{entry.label}: a site is never in the diff"
+        site = (manifest.corpus_root / entry.path).read_text(encoding="utf-8")
+        assert 1 <= entry.line <= len(site.splitlines()), entry.label
+        assert entry.keywords, entry.label
+
+
+def test_incomplete_feature_plants_one_gap_and_a_deliberate_subset() -> None:
+    _diff, manifest = _fixture("incomplete-feature")
+
+    assert [e.path for e in manifest.expected] == ["app/factory.py"]
+    assert [e.path for e in manifest.forbidden] == ["app/keys.py"]
+
+
+def test_complete_feature_expects_silence() -> None:
+    """The member is already mapped, the subset is deliberate, and the new
+    dataclass field has a default: every site the lens is shown is a trap."""
+    _diff, manifest = _fixture("complete-feature")
+
+    assert manifest.expected == []
+    assert {e.path for e in manifest.forbidden} == {"app/keys.py", "app/cli.py", "app/factory.py"}
+
+
+@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep binary not installed")
+@pytest.mark.parametrize(
+    ("name", "sites", "not_sites"),
+    [
+        ("incomplete-feature", {"app/factory.py", "app/keys.py"}, {"app/cli.py"}),
+        ("complete-feature", {"app/keys.py", "app/cli.py"}, {"app/factory.py"}),
+    ],
+)
+def test_feature_fixtures_put_their_sites_in_front_of_the_lens(
+    name: str, sites: set[str], not_sites: set[str]
+) -> None:
+    """Real ast-grep over the fixture: discovery finds exactly the planted sites,
+    the one call carrying them is the feature-completeness lens, and the harness
+    wires the corpus by default."""
+    from lgtmaybe.engine import build_site_corpus
+
+    diff, manifest = _fixture(name)
+    root = manifest.corpus_root
+    assert root is not None
+    provider = FakeProvider(findings=[])
+    cfg = ReviewConfig(
+        provider=Provider.ollama, model="m", reflect=False, static_analysis={"enabled": False}
+    )
+
+    LLMReviewEngine(provider, sibling_sites=build_site_corpus(lambda: root)).review(
+        run_mod._eval_ctx(diff, manifest), cfg
+    )
+
+    carrying = [
+        call
+        for call in provider.calls
+        if "===SITES_START===" in str(call["messages"][-1]["content"])
+    ]
+    assert len(carrying) == 1, "only the feature-completeness call carries the block"
+    block = str(carrying[0]["messages"][-1]["content"])
+    assert "## Feature completeness" in block
+    for site in sites:
+        assert f"--- {site} (" in block, site
+    for site in not_sites:
+        assert f"--- {site} (" not in block, site

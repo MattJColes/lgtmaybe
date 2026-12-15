@@ -430,7 +430,7 @@
       "type": "object"
     },
     "ReviewCategory": {
-      "description": "A single review lens. The engine asks for each one in its own LLM call.\n\n``intent`` checks the diff against the PR's stated intent (title, description,\ncommit messages); it only runs when the context carries some stated intent.\n``ponytail`` is the \"lazy senior dev\" lens \u2014 the best code is the code you\nnever wrote \u2014 flagging code that needn't exist at all (YAGNI, reach for the\nstandard library, do it in fewer lines).\n``architecture`` flags design decisions the diff introduces that are\nexpensive to reverse, and only those the diff can prove: a dependency\npointing outward across a boundary the repository already has, code\nreaching across such a boundary, or an implementation breaking a shown\nbase contract. Each is tied to a one-sentence change scenario.\n``spec`` checks the diff against a specification the repository commits\n(OpenSpec, GitHub Spec Kit, Kiro); like ``intent`` it only runs when there is\nsomething to check against \u2014 here, a detected spec that matches the PR.",
+      "description": "A single review lens. The engine asks for each one in its own LLM call.\n\n``intent`` checks the diff against the PR's stated intent (title, description,\ncommit messages); it only runs when the context carries some stated intent.\n``ponytail`` is the \"lazy senior dev\" lens \u2014 the best code is the code you\nnever wrote \u2014 flagging code that needn't exist at all (YAGNI, reach for the\nstandard library, do it in fewer lines).\n``architecture`` flags design decisions the diff introduces that are\nexpensive to reverse, and only those the diff can prove: a dependency\npointing outward across a boundary the repository already has, code\nreaching across such a boundary, or an implementation breaking a shown\nbase contract. Each is tied to a one-sentence change scenario.\n``spec`` checks the diff against a specification the repository commits\n(OpenSpec, GitHub Spec Kit, Kiro); like ``intent`` it only runs when there is\nsomething to check against \u2014 here, a detected spec that matches the PR.\n``feature-completeness`` finds the side changes a feature needs but the PR\nnever made: an unchanged file that lists a set's members one by one but not\nthe member the PR adds. It only runs when discovery finds such a file.",
       "enum": [
         "security",
         "correctness",
@@ -442,7 +442,8 @@
         "intent",
         "ponytail",
         "architecture",
-        "spec"
+        "spec",
+        "feature-completeness"
       ],
       "title": "ReviewCategory",
       "type": "string"
@@ -564,7 +565,7 @@
       "type": "object"
     },
     "ReviewPreset": {
-      "description": "How many model calls a review spends: the everyday path or the deep audit.\n\n``fast`` (the default) covers all ten everyday categories in FIVE calls,\none per concern: security, correctness (with stated intent folded in), code\nhealth, artefacts (tests + documentation), and architecture. The same five\nrun on every provider \u2014 worker count changes the schedule, not the call\ncount. A matched spec adds a sixth.\n``full`` runs each category as its own call for release\nbranches and deep audits. An explicit ``categories`` list always wins over\nthe preset.",
+      "description": "How many model calls a review spends: the everyday path or the deep audit.\n\n``fast`` (the default) covers all ten everyday categories in FIVE calls,\none per concern: security, correctness (with stated intent folded in), code\nhealth, artefacts (tests + documentation), and architecture. The same five\nrun on every provider \u2014 worker count changes the schedule, not the call\ncount. A matched spec adds a call, and so does feature completeness when\ndiscovery finds a sibling site.\n``full`` runs each category as its own call for release\nbranches and deep audits. An explicit ``categories`` list always wins over\nthe preset.",
       "enum": [
         "fast",
         "full"
@@ -757,7 +758,8 @@
         "intent",
         "ponytail",
         "architecture",
-        "spec"
+        "spec",
+        "feature-completeness"
       ],
       "items": {
         "$ref": "#/$defs/ReviewCategory"
@@ -808,6 +810,11 @@
       ],
       "default": null,
       "title": "Fallback Model"
+    },
+    "feature_completeness": {
+      "default": true,
+      "title": "Feature Completeness",
+      "type": "boolean"
     },
     "finding_rules": {
       "items": {

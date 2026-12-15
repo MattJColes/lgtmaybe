@@ -1,0 +1,9 @@
+diff --git a/app/models.py b/app/models.py
+index 1111111..2222222 100644
+--- a/app/models.py
++++ b/app/models.py
+@@ -10,3 +10,4 @@ class Provider(StrEnum):
+     vertex = "vertex"
+     azure = "azure"
+     ollama = "ollama"
++    llamacpp = "llamacpp"

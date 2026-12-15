@@ -28,6 +28,12 @@ hardening.wrap-related-tests:
     has: { field: name, regex: '^wrap_related_tests$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+hardening.wrap-sibling-sites:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^wrap_sibling_sites$' }
+  files: [src/lgtmaybe/engine/**/*.py]
+
 hardening.wrap-earlier:
   rule:
     kind: function_definition

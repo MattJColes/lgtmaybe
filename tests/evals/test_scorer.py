@@ -207,3 +207,29 @@ def test_committed_badcode_fixture_manifest_is_valid() -> None:
     assert manifest.changed_file == "badcode.py"
     assert len(manifest.expected) >= 5
     assert all(e.keywords for e in manifest.expected)
+
+
+def test_an_entry_with_a_path_matches_only_findings_on_that_file() -> None:
+    """A feature-completeness finding sits on a sibling site, not the changed
+    file, and two sites can share a line number: the entry names its file."""
+    site = ExpectedFinding(label="site", path="app/factory.py", line=10, keywords=["missing"])
+    on_site = ReviewFinding(
+        path="app/factory.py", line=10, severity=Severity.medium, title="missing entry", body=""
+    )
+    elsewhere = on_site.model_copy(update={"path": "app/keys.py"})
+
+    assert score_fixture("f", [on_site], [site]).matched_count == 1
+    assert score_fixture("f", [elsewhere], [site]).matched_count == 0
+    # Without a path, any file still matches, as before.
+    assert score_fixture("f", [elsewhere], [_expected(10, ["missing"])]).matched_count == 1
+
+
+def test_a_forbidden_entry_with_a_path_is_judged_on_that_file_only() -> None:
+    trap = ExpectedFinding(label="trap", path="app/keys.py", line=10, keywords=["missing"])
+    on_trap = ReviewFinding(
+        path="app/keys.py", line=10, severity=Severity.medium, title="missing entry", body=""
+    )
+
+    assert score_fixture("f", [on_trap], [], forbidden=[trap]).false_positives == ["trap"]
+    on_other = on_trap.model_copy(update={"path": "app/factory.py"})
+    assert score_fixture("f", [on_other], [], forbidden=[trap]).false_positives == []

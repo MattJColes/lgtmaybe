@@ -56,8 +56,9 @@ from .compress import (
     trailing_context_lines,
 )
 from .directory import build_directory_block, load_context_files, rules_for
+from .feature_completeness import SiteCorpus, SiteEvidence, discover_sibling_sites
 from .injection import wrap_hints, wrap_intent, wrap_spec
-from .lenses import _Lens
+from .lenses import _Lens, feature_completeness_lens, feature_completeness_wanted
 from .profiling import profiler
 from .prompt import build_shared_preamble, project_context
 from .redact import redact
@@ -657,6 +658,47 @@ def related_tests_context(
         for lens in lenses
     ]
     return carried, block
+
+
+# The sibling-site evidence's share of the input budget, as related tests and spec.
+_FEATURE_COMPLETENESS_BUDGET_DIVISOR = 8
+
+
+def feature_completeness_context(
+    file_patches: Sequence[_Patch],
+    ctx: PRContext,
+    cfg: ReviewConfig,
+    lenses: list[_Lens],
+    corpus: SiteCorpus | None,
+) -> tuple[list[_Lens], SiteEvidence | None]:
+    """Stage 3f: discover sibling sites, and add the lens that judges them.
+
+    Returns the lenses (plus the feature-completeness lens, on the member batches
+    only, when discovery found a site that fits) and the evidence the gate and
+    reflection check against. ``(lenses, None)`` when the lens is off, no corpus
+    is wired (a forge with no base checkout), the diff adds no member or no site
+    qualifies: every prompt is then byte-identical. Sites are never a file the
+    WHOLE PR changes (``ctx.changed_files`` stays whole-PR under incremental
+    review) nor one ``exclude_paths`` skips. Run before batching, so the batch
+    budget reserves room for the block.
+    """
+    if not (feature_completeness_wanted(cfg) and corpus is not None and file_patches):
+        return lenses, None
+    exclude = cfg.batching.exclude_paths
+    with profiler.stage("feature_completeness"):
+        evidence = discover_sibling_sites(
+            "\n".join(patch for _, patch in file_patches),
+            ctx.file_contents,
+            corpus,
+            changed_files=ctx.changed_files,
+            budget_tokens=max(
+                0, cfg.batching.max_input_tokens // _FEATURE_COMPLETENESS_BUDGET_DIVISOR
+            ),
+            skip=lambda path: not passes_path_filters(path, include=[], exclude=exclude),
+        )
+    if evidence is None:
+        return lenses, None
+    return [*lenses, feature_completeness_lens(evidence)], evidence
 
 
 def batch_patches(

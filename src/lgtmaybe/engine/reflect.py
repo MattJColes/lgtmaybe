@@ -30,6 +30,7 @@ from .astgrep import SymbolResolver, block_kinds_for_path, is_identifier
 from .boundaries import named_definitions
 from .compress import count_tokens, take_lines
 from .conflicts import PRECEDENCE
+from .feature_completeness import FEATURE_COMPLETENESS_MIN_CONFIDENCE
 from .grounding import (
     ELIDED_MARK,
     MAX_SPAN_LINES,
@@ -245,6 +246,7 @@ def reflect_findings(
     fetched: Mapping[str, str] | None = None,
     scan_hints: Sequence[ToolFinding] = (),
     related_tests: str = "",
+    sibling_sites: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder | None = None,
     requested: Mapping[str, tuple[str, ...]] | None = None,
@@ -295,6 +297,11 @@ def reflect_findings(
     finding, so a coverage gap judged against shown tests is not pruned as an
     absence claim about unseen code.
 
+    ``sibling_sites`` is the wrapped SITES block the feature-completeness lens
+    was shown (``engine/feature_completeness.py``), or "". It goes to the auditor
+    only beside a feature-completeness finding, which must then also clear
+    :data:`FEATURE_COMPLETENESS_MIN_CONFIDENCE` whatever ``min_confidence`` is.
+
     ``notices``, when supplied, collects one entry per pass whose diff had to
     be trimmed to fit the input budget. Callers read only whether it grew (the
     summary wording lives in the engine); it stays a list, not a flag, so the
@@ -318,6 +325,7 @@ def reflect_findings(
             fetched=fetched or {},
             scan_hints=scan_hints,
             related_tests=related_tests,
+            sibling_sites=sibling_sites,
             notices=notices,
             find_definitions=find_definitions or named_definitions,
             requested=requested or {},
@@ -345,11 +353,10 @@ def reflect_findings(
             deferred.append(finding)
             deferred_needs.extend(verdict.needs)
         elif verdict.keep:
-            if (
-                cfg.min_confidence > 0
-                and verdict.confidence is not None
-                and verdict.confidence < cfg.min_confidence
-            ):
+            floor = cfg.min_confidence
+            if finding.category == ReviewCategory.feature_completeness:
+                floor = max(floor, FEATURE_COMPLETENESS_MIN_CONFIDENCE)
+            if floor > 0 and verdict.confidence is not None and verdict.confidence < floor:
                 # Kept but scored below the configured floor. An UNSCORED kept
                 # finding always survives — never drop for a missing score.
                 _log.info(
@@ -358,7 +365,7 @@ def reflect_findings(
                         "path": finding.path,
                         "title": finding.title,
                         "confidence": verdict.confidence,
-                        "min_confidence": cfg.min_confidence,
+                        "min_confidence": floor,
                     },
                 )
                 continue
@@ -458,6 +465,7 @@ def reflect_findings(
                     fetched=newly_fetched,
                     scan_hints=scan_hints,
                     related_tests=related_tests,
+                    sibling_sites=sibling_sites,
                     notices=notices,
                     find_definitions=find,
                     requested=in_view,
@@ -484,6 +492,7 @@ def _audit(
     fetched: Mapping[str, str],
     scan_hints: Sequence[ToolFinding] = (),
     related_tests: str = "",
+    sibling_sites: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder = named_definitions,
     requested: Mapping[str, tuple[str, ...]] | None = None,
@@ -519,8 +528,10 @@ def _audit(
     # and the scan-hint block all count against the budget too: the hint block
     # rides the audit's own message, so leaving it out would spend hint tokens
     # on top of a prompt sized to exactly fill the budget.
-    hint_block = _scan_hint_block(findings, scan_hints) + _related_tests_block(
-        findings, related_tests
+    hint_block = (
+        _scan_hint_block(findings, scan_hints)
+        + _related_tests_block(findings, related_tests)
+        + _sibling_sites_block(findings, sibling_sites)
     )
     scaffold_tokens = sum(count_tokens(part) for part in _PROMPT_SCAFFOLD)
     overhead = (
@@ -659,6 +670,32 @@ def _related_tests_block(findings: list[ReviewFinding], related_tests: str) -> s
     if not related_tests or not any(f.category == ReviewCategory.tests for f in findings):
         return ""
     return f"{_RELATED_TESTS_LEAD}{related_tests}\n\n"
+
+
+# Rides the audit's own block, and only when a feature-completeness finding is
+# being judged, so every other audit adds zero bytes and the cached system
+# prompt never changes. These findings point at a file the diff does not touch
+# by design; the rule here, not the gap carve-out, decides them.
+_SIBLING_SITES_LEAD = (
+    "Sibling-site evidence follows: unchanged files that name most of a set's "
+    "existing members but never the member this change adds. A feature-completeness "
+    "finding names one of these files and quotes a line of its excerpt; it is not a "
+    "claim about unseen code, and it is not about a changed line, because the "
+    "reviewer saw the excerpt. Keep it only when the excerpt shows the file handles "
+    "each existing member explicitly and the new member is required there to work or "
+    "to be documented. Drop it when the file may be a deliberate subset, has a default "
+    "branch that is right for the new member, is history or an example, or when the "
+    "excerpt does not settle it. Score it as strictly as any other finding.\n"
+)
+
+
+def _sibling_sites_block(findings: list[ReviewFinding], sibling_sites: str) -> str:
+    """The sibling-site evidence when a finding is a feature-completeness one, else ""."""
+    if not sibling_sites or not any(
+        f.category == ReviewCategory.feature_completeness for f in findings
+    ):
+        return ""
+    return f"{_SIBLING_SITES_LEAD}{sibling_sites}\n\n"
 
 
 def _grounding_block(

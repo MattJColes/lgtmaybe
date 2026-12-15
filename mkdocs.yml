@@ -137,6 +137,7 @@ nav:
       - Changelog: changelog.md
   - Explanation:
       - What gets reviewed: explanation/what-gets-reviewed.md
+      - Feature completeness: explanation/feature-completeness.md
       - Risk of change: explanation/risk-of-change.md
       - Architecture: explanation/architecture.md
       - Recovery evidence: explanation/recovery-evidence.md
