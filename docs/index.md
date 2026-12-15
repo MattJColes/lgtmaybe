@@ -101,5 +101,9 @@ so it runs on a trigger. Each tool edits only its own comments, and both use
 the same finding shape and severity scale. feature-complete is in development:
 its design is settled and its code is being written now.
 
+feature-complete has no release yet. It will ship as release binaries, a
+container image, a Homebrew formula in the same `MattJColes/tap`, a GitHub
+Action and a GitLab CI template.
+
 - [Relation to lgtmaybe](https://feature-complete.coles.codes/explanation/relation-to-lgtmaybe/): what each tool catches that the other cannot.
 - [Run alongside lgtmaybe](https://feature-complete.coles.codes/how-to/run-alongside-lgtmaybe/): both tools on one repository without clashing.
