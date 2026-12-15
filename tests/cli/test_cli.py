@@ -269,6 +269,25 @@ class TestReviewCommandLocal:
         assert result.exit_code == 0, result.output
         assert seen == {"max_file_diff_lines": 500}
 
+    @pytest.mark.parametrize(("flag", "expected"), [([], True), (["--keep-broad-findings"], False)])
+    def test_broad_findings_flag_reaches_the_config(self, monkeypatch, flag, expected):
+        """Broad findings are dropped by default; `--keep-broad-findings` keeps them."""
+        seen: dict[str, object] = {}
+
+        class _CapturingEngine(FakeEngine):
+            def review(self, ctx, cfg):
+                seen["drop_broad_findings"] = cfg.drop_broad_findings
+                return super().review(ctx, cfg)
+
+        _patch_local(monkeypatch, engine=_CapturingEngine(FakeProvider()))
+
+        result = CliRunner().invoke(
+            main, ["review", "--provider", "ollama", "--model", "llama3", *flag]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert seen == {"drop_broad_findings": expected}
+
     def test_review_forwards_named_options_without_a_manual_signature(self, monkeypatch):
         seen: dict[str, object] = {}
 

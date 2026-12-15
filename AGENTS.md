@@ -423,8 +423,12 @@ docstrings.
   can fetch a partly shown one; deferral-fetched text never overwrites head
   text. A deferral the fetch budget cannot meet still gets what fits, and an
   over-budget excerpt shrinks towards its finding lines, never cut at both
-  ends. `min_confidence`
-  default 0 (off); unscored findings survive. It drops cross-file false
+  ends. `min_confidence` default 5 (0 is off); unscored findings survive.
+  `drop_broad_findings` (default on, `engine._drop_broad_findings`) drops
+  findings reflection marks `broad`, except intent, spec and
+  feature-completeness, counted per lens in the summary, never silent. Both
+  defaults come from the Dec 2026 re-score of 3.1.x benchmark runs (broad
+  findings 9% precise on large diffs). Reflection drops cross-file false
   positives but carves out gap findings (performance, complexity, intent,
   spec). The test/doc carve-out is conditional: a "no test/doc" finding is
   protected only when that file is shown, because a test in an untouched file

@@ -32,6 +32,7 @@ your CI secrets.
   - [structured_output](#structured_output)
   - [reflect](#reflect)
   - [min_confidence](#min_confidence)
+  - [drop_broad_findings](#drop_broad_findings)
   - [mid_review_retrieval](#mid_review_retrieval)
   - [related_tests](#related_tests)
   - [feature_completeness](#feature_completeness)
@@ -432,11 +433,37 @@ the threshold. Its comment leaves out the percentage, as every comment does with
 `reflect: false`.
 
 ```yaml
-min_confidence: 5   # drop findings the auditor scores 0-4
+min_confidence: 7   # stricter: drop findings the auditor scores 0-6
 ```
 
-Default: `0`, no numeric filtering. Reflection then prunes only through its
-keep/drop verdicts. CLI: `--min-confidence`.
+Default: `5`, which drops findings scored 0 to 4. In benchmark runs on
+lgtmaybe 3.1, those findings were wrong more often than right: 43% were real on
+small changes and 6% on large diffs. Set `0` to turn numeric filtering off.
+Reflection then prunes only through its keep/drop verdicts. With
+`reflect: false` nothing is scored, so nothing is dropped. CLI:
+`--min-confidence`.
+
+### drop_broad_findings
+
+During reflection, the auditor also marks a kept finding as broad when the fix
+is more than a local edit. Examples are a redesign, an infrastructure or
+contract change, or a check the diff cannot show. With this switch on,
+lgtmaybe drops broad findings before posting. Intent, spec and
+feature-completeness findings are always kept: their real findings are often
+broad. The summary counts every drop by lens, so a drop is never silent.
+
+```yaml
+drop_broad_findings: false   # post broad findings under "Broader observations"
+```
+
+In our benchmark runs, only 9% of broad findings on large diffs were real.
+Dropping them raised precision and the share of clean changes left clean, for
+under one point of recall. Those runs used lgtmaybe 3.1.3 to 3.1.7, before the
+3.2.0 changes to how reflection reads the code. A re-run on 4.x should confirm
+the numbers.
+
+Default: `true`. With `reflect: false` nothing is marked broad, so nothing is
+dropped. CLI: `--keep-broad-findings`.
 
 ### mid_review_retrieval
 

@@ -781,6 +781,11 @@
       "title": "Directory Rules",
       "type": "array"
     },
+    "drop_broad_findings": {
+      "default": true,
+      "title": "Drop Broad Findings",
+      "type": "boolean"
+    },
     "extra_lenses": {
       "items": {
         "$ref": "#/$defs/CustomLens"
@@ -879,7 +884,7 @@
       "type": "boolean"
     },
     "min_confidence": {
-      "default": 0,
+      "default": 5,
       "maximum": 10,
       "minimum": 0,
       "title": "Min Confidence",

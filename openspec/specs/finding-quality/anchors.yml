@@ -97,3 +97,9 @@ quality.worth-the-churn:
     kind: assignment
     has: { field: left, regex: '^_REFLECT_SYSTEM$' }
   files: [src/lgtmaybe/engine/reflect.py]
+
+quality.broad-drop:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^_drop_broad_findings$' }
+  files: [src/lgtmaybe/engine/**/*.py]

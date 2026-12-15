@@ -484,7 +484,15 @@ local_diff_options = _stack(
     default=None,
     type=click.IntRange(0, 10),
     help="Drop findings the reflection auditor scores below this confidence "
-    "(0-10; default 0 = no numeric filtering, unscored findings always survive)",
+    "(0-10; default 5; 0 = no numeric filtering; unscored findings always survive)",
+)
+@click.option(
+    "--drop-broad-findings/--keep-broad-findings",
+    default=None,
+    help="Drop findings the reflection auditor marks broad (the fix needs a redesign, "
+    "an infrastructure or contract change, or checks the diff cannot show), except "
+    "intent, spec and feature-completeness findings; the summary names every drop "
+    "(on by default; --keep-broad-findings posts them as broader observations)",
 )
 @click.option(
     "--recursive/--no-recursive",

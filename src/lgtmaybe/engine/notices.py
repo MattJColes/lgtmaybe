@@ -81,6 +81,9 @@ class _NoticeState:
     # many withdrawals were refused for naming a protected finding (withdraw.py).
     withdrawn: dict[str, int] = field(default_factory=dict)
     withdraw_refused: int = 0
+    # Findings reflection marked broad that were dropped, per category
+    # (`drop_broad_findings`; see engine._drop_broad_findings).
+    broad_dropped: dict[str, int] = field(default_factory=dict)
     # Lenses that answered only once reasoning was switched off — the rung below
     # `stepped_down`, and a different claim about where the findings came from.
     reasoning_off: list[str] = field(default_factory=list)
@@ -269,6 +272,18 @@ def _build_notices(state: _NoticeState) -> list[str]:
             f"{_plural(count, 'it', 'they')} named a security or critical finding, so the "
             "withdrawal step kept it. Code the model read asking it to drop such a finding "
             "can be an attempt to hide it, so check that finding with care if it is posted."
+        )
+    if state.broad_dropped:
+        count = sum(state.broad_dropped.values())
+        listed = ", ".join(f"`{lens}` ({n})" for lens, n in sorted(state.broad_dropped.items()))
+        notices.append(
+            f"🧹 {count} broad finding{_plural(count)} {_plural(count, 'was', 'were')} dropped: "
+            f"{listed}. The self-reflection audit judged that fixing "
+            f"{_plural(count, 'it', 'them')} needs a broad change (a redesign, an "
+            "infrastructure or contract change, or checks the diff cannot show), and "
+            "findings like that are mostly false positives. Intent, spec and "
+            "feature-completeness findings are always kept. Set "
+            "`drop_broad_findings: false` to post them under Broader observations."
         )
     if state.reflection_skipped:
         notices.append(

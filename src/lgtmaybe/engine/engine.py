@@ -176,6 +176,21 @@ _FAILURE_SCENARIO_CATEGORIES: frozenset[str] = frozenset(
     }
 )
 
+# Broad findings in these categories survive `drop_broad_findings`. Intent and
+# spec are gap findings whose true positives are mostly broad (a requirement
+# the change never delivers is rarely a one-line fix): the Dec 2026 re-score
+# found dropping every broad finding cost 4.7 points of recall on small
+# changes, nearly all of it intent and spec. Feature-completeness postdates
+# those runs, has its own confidence floor and cap, and its finding is a change
+# to another file by construction, so it is spared until a run measures it.
+_BROAD_KEPT_CATEGORIES: frozenset[str] = frozenset(
+    {
+        ReviewCategory.intent.value,
+        ReviewCategory.spec.value,
+        ReviewCategory.feature_completeness.value,
+    }
+)
+
 # Don't warm the cache for a small diff. On wall-clock the primer is roughly
 # neutral — either the primer pays the one uncached pass and the rest read, or
 # a concurrent first wave all pays it in parallel — so the primer's real win
@@ -623,7 +638,15 @@ class LLMReviewEngine:
         with profiler.stage("arbitrate"):
             all_findings = resolve_conflicts(all_findings)
 
-        # 8b. Rejoin the deterministic findings the auditor never saw.
+        # 8b. Drop the findings reflection marked broad, outside the categories
+        #     whose real findings are mostly broad. After arbitration, so a
+        #     dropped broad fix still outranks the opposed advice to cut the
+        #     same lines. Only reflected findings: a scan finding is never broad.
+        broad_dropped: dict[str, int] = {}
+        if cfg.drop_broad_findings:
+            all_findings, broad_dropped = _drop_broad_findings(all_findings)
+
+        # 8c. Rejoin the deterministic findings the auditor never saw.
         all_findings = all_findings + scanned
 
         with profiler.stage("filter"):
@@ -646,6 +669,7 @@ class LLMReviewEngine:
             reflection_trimmed=bool(reflection_notices),
             risk=risk,
             completeness_cut=completeness_cut,
+            broad_dropped=broad_dropped,
         )
 
     def _reflect(
@@ -1418,6 +1442,7 @@ def _summarise(
     reflection_trimmed: bool,
     risk: RiskAssessment | None,
     completeness_cut: Sequence[ReviewFinding] = (),
+    broad_dropped: dict[str, int] | None = None,
 ) -> str:
     """The summary for the *filtered* findings: the summary line, every notice, the markers."""
     cfg = prepared.cfg
@@ -1462,6 +1487,7 @@ def _summarise(
             spec_reviewed=prepared.spec_reviewed,
             reflection_trimmed=reflection_trimmed,
             completeness_cut=[f.path for f in completeness_cut],
+            broad_dropped=dict(broad_dropped or {}),
         )
     )
     return _compose_summary(
@@ -1611,6 +1637,28 @@ def _filter_missing_failure_scenarios(
     if dropped:
         _log.info("findings missing a failure scenario dropped", extra={"count": dropped})
     return kept
+
+
+def _drop_broad_findings(
+    findings: list[ReviewFinding],
+) -> tuple[list[ReviewFinding], dict[str, int]]:
+    """Drop the findings reflection marked broad, outside ``_BROAD_KEPT_CATEGORIES``.
+
+    Returns the kept findings and the drops counted per category, which the
+    summary names: a dropped finding is never silent. Only reflection sets
+    ``broad`` (the model's own value is discarded at parse), so under
+    ``--no-reflect`` this drops nothing.
+    """
+    kept: list[ReviewFinding] = []
+    dropped: Counter[str] = Counter()
+    for finding in findings:
+        if finding.broad and finding.category not in _BROAD_KEPT_CATEGORIES:
+            dropped[finding.category or "uncategorised"] += 1
+        else:
+            kept.append(finding)
+    if dropped:
+        _log.info("broad findings dropped", extra={"by_category": dict(dropped)})
+    return kept, dict(dropped)
 
 
 def _snap_findings(findings: list[ReviewFinding], diff: str) -> list[ReviewFinding]:

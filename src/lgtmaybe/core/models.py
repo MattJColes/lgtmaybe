@@ -1363,10 +1363,20 @@ class ReviewConfig(_Strict):
     # a subtle file; the floor + review-when-unsure prompt bound that risk.
     triage_model: str | None = None
     # Drop findings the reflection auditor scores below this confidence (0-10).
-    # 0 (the default) disables numeric filtering — reflection then prunes only
-    # via its keep/drop verdicts, exactly as before the score existed. Findings
-    # the auditor keeps but doesn't score always survive the threshold.
-    min_confidence: int = Field(default=0, ge=0, le=10)
+    # Default 5: on the Dec 2026 benchmark re-score, findings scored 4 or less
+    # were 43% precise on small changes and 6% on large diffs. 0 disables
+    # numeric filtering — reflection then prunes only via its keep/drop
+    # verdicts. Findings the auditor keeps but doesn't score always survive
+    # the threshold, and `reflect: false` scores nothing, so drops nothing.
+    min_confidence: int = Field(default=5, ge=0, le=10)
+    # Drop findings the reflection auditor marks `broad` (the fix needs a
+    # redesign, an infrastructure or contract change, or verification the diff
+    # cannot give), except intent, spec and feature-completeness findings,
+    # whose true positives are mostly broad by nature. The summary names every
+    # drop. Measured on the Dec 2026 benchmark re-score, broad findings were 9%
+    # precise on large diffs. No-op under `reflect: false` (nothing is marked
+    # broad). Default on; set false to post them in "Broader observations".
+    drop_broad_findings: bool = True
     # Finding fingerprints to permanently suppress — a team dismissing a known-fine
     # pattern. Each entry is a finding_fingerprint(path, title) hex id (surfaced in
     # the inline comment's hidden marker). Findings matching one are dropped before

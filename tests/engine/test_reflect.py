@@ -788,12 +788,32 @@ def test_unscored_verdict_survives_any_threshold() -> None:
     assert kept[0].confidence is None
 
 
-def test_default_min_confidence_keeps_even_a_zero_score() -> None:
-    """min_confidence defaults to 0 = no numeric filtering — current behaviour
-    is preserved byte-for-byte unless a threshold is configured."""
-    provider = _fake_with_text(_scored_envelope([(0, True, 0)]))
+def test_default_min_confidence_drops_a_score_below_five() -> None:
+    """min_confidence defaults to 5: a kept finding scored 0-4 is dropped, one
+    scored 5 survives. Findings at 4 or below were 43% precise on small changes
+    and 6% on large diffs in the Dec 2026 re-score."""
+    provider = _fake_with_text(_scored_envelope([(0, True, 5), (1, True, 4)]))
+
+    kept = reflect_findings([_HIGH, _LOW_CONF], _CTX, _CFG, provider)
+
+    assert [f.title for f in kept] == ["real bug"]
+
+
+def test_default_min_confidence_keeps_an_unscored_finding() -> None:
+    """The default floor never drops for a missing score."""
+    provider = _fake_with_text(_scored_envelope([(0, True, None)]))
 
     kept = reflect_findings([_HIGH], _CTX, _CFG, provider)
+
+    assert len(kept) == 1
+
+
+def test_min_confidence_zero_keeps_even_a_zero_score() -> None:
+    """0 still switches numeric filtering off."""
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3", min_confidence=0)
+    provider = _fake_with_text(_scored_envelope([(0, True, 0)]))
+
+    kept = reflect_findings([_HIGH], _CTX, cfg, provider)
 
     assert len(kept) == 1
 

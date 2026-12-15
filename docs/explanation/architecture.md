@@ -370,8 +370,8 @@ the PR) and any custom lenses join the same fan-out.
 
 8. **reflect**: a self-reflection pass (`engine/reflect.py`) asks the provider
     to audit its own findings. It scores each 0-10 and drops the ones it marks
-    low-confidence, plus any below `min_confidence`. If the verdict can't be
-    parsed, every finding is kept. `--no-reflect` skips the pass. The auditor
+    low-confidence, plus any below `min_confidence` (default 5). If the verdict
+    can't be parsed, every finding is kept. `--no-reflect` skips the pass. The auditor
     also tries to disprove each claimed failure scenario against the diff and
     the grounded file text.
 
@@ -444,6 +444,9 @@ the PR) and any custom lenses join the same fan-out.
     three lines of a higher-ranked one is dropped. Each drop is logged with the
     finding and the lens that outranked it. See
     [When Lenses Disagree](what-gets-reviewed.md#when-lenses-disagree).
+    Next, findings the auditor marked broad are dropped
+    (`drop_broad_findings`, default on). Intent, spec and feature-completeness
+    findings are kept. The summary counts each drop by lens.
 
 10. **filter**: findings below `min_severity` are dropped. Then any
     `finding_rules` apply, which drop or re-grade findings by path, lens, title

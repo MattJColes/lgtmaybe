@@ -4258,6 +4258,7 @@ your CI secrets.
   - [structured_output](#structured_output)
   - [reflect](#reflect)
   - [min_confidence](#min_confidence)
+  - [drop_broad_findings](#drop_broad_findings)
   - [mid_review_retrieval](#mid_review_retrieval)
   - [related_tests](#related_tests)
   - [feature_completeness](#feature_completeness)
@@ -4658,11 +4659,37 @@ the threshold. Its comment leaves out the percentage, as every comment does with
 `reflect: false`.
 
 ```yaml
-min_confidence: 5   # drop findings the auditor scores 0-4
+min_confidence: 7   # stricter: drop findings the auditor scores 0-6
 ```
 
-Default: `0`, no numeric filtering. Reflection then prunes only through its
-keep/drop verdicts. CLI: `--min-confidence`.
+Default: `5`, which drops findings scored 0 to 4. In benchmark runs on
+lgtmaybe 3.1, those findings were wrong more often than right: 43% were real on
+small changes and 6% on large diffs. Set `0` to turn numeric filtering off.
+Reflection then prunes only through its keep/drop verdicts. With
+`reflect: false` nothing is scored, so nothing is dropped. CLI:
+`--min-confidence`.
+
+### drop_broad_findings
+
+During reflection, the auditor also marks a kept finding as broad when the fix
+is more than a local edit. Examples are a redesign, an infrastructure or
+contract change, or a check the diff cannot show. With this switch on,
+lgtmaybe drops broad findings before posting. Intent, spec and
+feature-completeness findings are always kept: their real findings are often
+broad. The summary counts every drop by lens, so a drop is never silent.
+
+```yaml
+drop_broad_findings: false   # post broad findings under "Broader observations"
+```
+
+In our benchmark runs, only 9% of broad findings on large diffs were real.
+Dropping them raised precision and the share of clean changes left clean, for
+under one point of recall. Those runs used lgtmaybe 3.1.3 to 3.1.7, before the
+3.2.0 changes to how reflection reads the code. A re-run on 4.x should confirm
+the numbers.
+
+Default: `true`. With `reflect: false` nothing is marked broad, so nothing is
+dropped. CLI: `--keep-broad-findings`.
 
 ### mid_review_retrieval
 
@@ -7749,6 +7776,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `categories` | list[`architecture` / `complexity` / `correctness` / `deprecation` / `documentation` / `feature-completeness` / `intent` / `performance` / `ponytail` / `security` / `spec` / `tests`] | No | `['security', 'correctness', 'deprecation', 'tests', 'documentation', 'performance', 'complexity', 'intent', 'ponytail', 'architecture', 'spec', 'feature-completeness']` | Categories |
 | `co_change` | list[CoChangeRule] | No | `[]` | Co Change |
 | `directory_rules` | list[DirectoryRule] | No | `[]` | Directory Rules |
+| `drop_broad_findings` | boolean | No | `True` | Drop Broad Findings |
 | `extra_lenses` | list[CustomLens] | No | `[]` | Extra Lenses |
 | `fail_on` | `critical` / `high` / `info` / `low` / `medium` / null | No | `null` |  |
 | `fallback_model` | string / null | No | `null` | Fallback Model |
@@ -7761,7 +7789,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `learn_feedback` | boolean | No | `True` | Learn Feedback |
 | `limits` | LimitsConfig | No | `{'max_review_seconds': 3600, 'max_review_tokens': 0, 'max_findings_per_lens': 50, 'max_concurrency': None}` |  |
 | `mid_review_retrieval` | boolean | No | `False` | Mid Review Retrieval |
-| `min_confidence` | integer | No | `0` | Min Confidence |
+| `min_confidence` | integer | No | `5` | Min Confidence |
 | `min_severity` | `critical` / `high` / `info` / `low` / `medium` | No | `low` |  |
 | `model` | string | Yes | — | Model |
 | `pr_labels` | boolean | No | `False` | Pr Labels |
@@ -8707,6 +8735,11 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "title": "Directory Rules",
       "type": "array"
     },
+    "drop_broad_findings": {
+      "default": true,
+      "title": "Drop Broad Findings",
+      "type": "boolean"
+    },
     "extra_lenses": {
       "items": {
         "$ref": "#/$defs/CustomLens"
@@ -8805,7 +8838,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "type": "boolean"
     },
     "min_confidence": {
-      "default": 0,
+      "default": 5,
       "maximum": 10,
       "minimum": 0,
       "title": "Min Confidence",
@@ -9806,8 +9839,8 @@ the review in a container. See
 ## Confidence
 
 A score from 0 to 10 that [reflection](#reflection) gives each finding it keeps.
-Higher means the check could not find a reason the finding is wrong. Set
-`min_confidence` to drop findings below a score.
+Higher means the check could not find a reason the finding is wrong.
+Findings below `min_confidence` (default 5) are dropped.
 
 ## Diff
 
@@ -10760,7 +10793,7 @@ Each finding has:
 | `suggestion` | Optional suggested replacement code |
 | `anchor` | The flagged line, verbatim, used to place the comment on the right line |
 | `anchored` | Whether `anchor` matched a changed line; an unanchored finding moves to the review body |
-| `broad` | Set by reflection when the fix needs a broad change (redesign, infra, API contract) rather than a local edit; broad findings go to a collapsed "Broader observations" section |
+| `broad` | Set by reflection when the fix needs a broad change (redesign, infra, API contract) rather than a local edit. Broad findings are dropped and counted in the summary, except intent, spec and feature-completeness ones; with `drop_broad_findings: false` they go to a collapsed "Broader observations" section |
 | `category` | The lens that raised it |
 | `confidence` | The self-reflection auditor's 0-10 score (absent when reflection is off) |
 
@@ -10846,8 +10879,8 @@ A comment's title line carries the finding's provenance in its brackets:
   seeing and don't want tells you exactly which rule to write.
 - **`80%`** is the self-reflection auditor's confidence that the finding is
   real, reached by trying to disprove it. It is the auditor's 0-10 score shown
-  as a percentage, so `min_confidence: 5` is the same floor as `50%`. Set that
-  floor to drop everything below a score you choose.
+  as a percentage, so `min_confidence: 5` (the default) is the same floor as
+  `50%`. Set that floor to drop everything below a score you choose.
 
 Each part drops away when it isn't there: with `reflect: false` there is no
 score, and the badge is the lens alone.
@@ -11604,8 +11637,8 @@ the PR) and any custom lenses join the same fan-out.
 
 8. **reflect**: a self-reflection pass (`engine/reflect.py`) asks the provider
     to audit its own findings. It scores each 0-10 and drops the ones it marks
-    low-confidence, plus any below `min_confidence`. If the verdict can't be
-    parsed, every finding is kept. `--no-reflect` skips the pass. The auditor
+    low-confidence, plus any below `min_confidence` (default 5). If the verdict
+    can't be parsed, every finding is kept. `--no-reflect` skips the pass. The auditor
     also tries to disprove each claimed failure scenario against the diff and
     the grounded file text.
 
@@ -11678,6 +11711,9 @@ the PR) and any custom lenses join the same fan-out.
     three lines of a higher-ranked one is dropped. Each drop is logged with the
     finding and the lens that outranked it. See
     [When Lenses Disagree](what-gets-reviewed.md#when-lenses-disagree).
+    Next, findings the auditor marked broad are dropped
+    (`drop_broad_findings`, default on). Intent, spec and feature-completeness
+    findings are kept. The summary counts each drop by lens.
 
 10. **filter**: findings below `min_severity` are dropped. Then any
     `finding_rules` apply, which drop or re-grade findings by path, lens, title
