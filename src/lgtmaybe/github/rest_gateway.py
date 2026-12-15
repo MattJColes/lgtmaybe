@@ -51,6 +51,7 @@ from lgtmaybe.core.diff import (
     is_reviewable,
     is_scannable_manifest,
 )
+from lgtmaybe.core.head_texts import fetch_head_texts
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
     EFFORT_PREFIX,
@@ -331,22 +332,12 @@ class RestGitHubGateway:
             stack = pool.submit(self._fetch_stack, meta)
             commits = pool.submit(self._fetch_commit_subjects)
 
-            def fetch(path: str) -> tuple[str, str | None]:
-                return path, self._get_file_content(path, head_sha)
+            def fetch(path: str) -> str | None:
+                return self._get_file_content(path, head_sha)
 
-            # A reviewable manifest belongs to both corpora, but needs only one read.
-            fetched = dict(pool.map(fetch, dict.fromkeys([*scannable, *reviewable])))
-            shared = set(scannable) & set(reviewable)
-            # Previously both roles attempted the read. Keep a second attempt only
-            # for shared paths that could not be read on the first attempt.
-            retry = [path for path in fetched if path in shared and fetched[path] is None]
-            fetched.update(pool.map(fetch, retry))
-            scan_contents = {
-                path: text for path in scannable if (text := fetched[path]) is not None
-            }
-            file_contents = {
-                path: text for path in reviewable if (text := fetched[path]) is not None
-            }
+            # One read per path across both corpora, submitted after the
+            # metadata futures above so the fetches stay one wave with them.
+            scan_contents, file_contents = fetch_head_texts(pool, fetch, scannable, reviewable)
             open_finding_threads = open_threads.result()
             pr_stack = stack.result()
             commit_messages = commits.result()
