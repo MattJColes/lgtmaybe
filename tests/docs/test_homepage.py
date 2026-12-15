@@ -46,3 +46,12 @@ def test_model_selection_guide_is_linked_from_readme_and_docs_nav() -> None:
     assert "## Local Models" in guide_text
     assert f"docs/{guide}" in readme
     assert f"Choose a review model: {guide}" in mkdocs
+
+
+def test_docs_footer_links_the_feature_complete_sister_project() -> None:
+    mkdocs = (_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    social = mkdocs.split("\nextra:\n", 1)[1].split("\n\n", 1)[0]
+
+    assert "  social:\n" in social
+    assert "link: https://feature-complete.coles.codes/" in social
+    assert "link: https://github.com/MattJColes/lgtmaybe" in social
