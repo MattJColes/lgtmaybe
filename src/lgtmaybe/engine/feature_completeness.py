@@ -85,7 +85,11 @@ MAX_FEATURE_COMPLETENESS_FINDINGS = 3
 FEATURE_COMPLETENESS_MIN_CONFIDENCE = 7
 
 # Changelog-like files list every member ever added, which is history, not a site.
-_CHANGELOG_PREFIXES = ("changelog", "history", "news", "release_notes", "release-notes")
+# A changelog is a file whose name, before any extension, is one of these words:
+# `HISTORY.rst` is one, `history_service.py` is not.
+_CHANGELOG_STEMS = frozenset(
+    {"changelog", "changes", "history", "news", "release_notes", "release-notes", "releases"}
+)
 # A name boundary: a spelling matches only with none of these on either side.
 _EDGE_BEFORE = r"(?<![A-Za-z0-9_])"
 _EDGE_AFTER = r"(?![A-Za-z0-9_])"
@@ -313,7 +317,7 @@ def new_members(
 
 
 def _is_changelog(path: str) -> bool:
-    return PurePosixPath(path).name.lower().startswith(_CHANGELOG_PREFIXES)
+    return PurePosixPath(path).name.lower().split(".", 1)[0] in _CHANGELOG_STEMS
 
 
 def _walk(
@@ -395,7 +399,11 @@ def find_sites(
     changed = set(changed_files) | {m.path for m in members}
     probes = []
     for member in members:
-        sibling_of = {s: i for i, sib in enumerate(member.siblings) for s in spellings(*sib)}
+        # Two siblings can share a spelling (`fooBar`, `foo_bar`): a hit names both.
+        sibling_of: dict[str, set[int]] = {}
+        for i, sib in enumerate(member.siblings):
+            for s in spellings(*sib):
+                sibling_of.setdefault(s, set()).add(i)
         own = spellings(*member.member)
         probes.append((member, _alternation(set(sibling_of) | own), sibling_of, own))
     qualifying: dict[int, list[Site]] = {i: [] for i in range(len(members))}
@@ -411,7 +419,7 @@ def find_sites(
             hits = set(pattern.findall(text))
             if not hits or hits & own:
                 continue
-            named = sorted({sibling_of[h] for h in hits if h in sibling_of})
+            named = sorted({i for h in hits for i in sibling_of.get(h, ())})
             if len(named) >= _threshold(len(member.siblings)):
                 qualifying[index].append(
                     Site(member, rel, tuple(member.siblings[i].name for i in named), text)

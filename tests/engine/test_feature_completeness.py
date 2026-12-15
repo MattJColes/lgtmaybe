@@ -390,6 +390,38 @@ def test_changed_files_tests_changelogs_and_skipped_files_are_never_sites(tmp_pa
     assert sites == []
 
 
+def test_a_file_whose_name_only_starts_like_a_changelog_can_be_a_site(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {
+            "src/app/history_service.py": _FACTORY,
+            "src/app/newsletter.py": _FACTORY,
+            "NEWS": _FACTORY,
+            "docs/release-notes.md": _FACTORY,
+        },
+    )
+
+    assert sorted(s.path for s in _sites(tmp_path)) == [
+        "src/app/history_service.py",
+        "src/app/newsletter.py",
+    ]
+
+
+def test_siblings_sharing_a_spelling_each_count_as_named(tmp_path: Path) -> None:
+    # `fooBar` and `foo_bar` share every spelling, so naming one names both.
+    member = NewMember(
+        member=Member("quux"),
+        path="src/keys.py",
+        line=6,
+        siblings=tuple(Member(n) for n in ("fooBar", "foo_bar", "alpha", "beta")),
+    )
+    _tree(tmp_path, {"src/use.py": "foo_bar alpha beta\n"})
+
+    sites = find_sites([member], tmp_path, changed_files=("src/keys.py",))
+
+    assert [(s.path, len(s.named)) for s in sites] == [("src/use.py", 4)]
+
+
 def test_a_site_fixed_in_an_earlier_commit_is_a_changed_file(tmp_path: Path) -> None:
     """3.4: the whole PR's changed files are excluded, so an incremental run that
     reviews only the commit adding the member never flags a site an earlier
