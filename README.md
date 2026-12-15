@@ -388,6 +388,10 @@ author identity. See [Post as lgtmaybe[bot]](docs/how-to/post-as-a-github-app.md
 - **CLI (WinGet, Windows x64):** `winget install --id MattJColes.lgtmaybe --exact`
   ([details](docs/how-to/install-the-cli.md#install-on-windows-winget))
 - **GitHub Action:** `uses: MattJColes/lgtmaybe@v3`
+- **Sister project:** [feature-complete](https://feature-complete.coles.codes/)
+  has no release yet. It will ship as release binaries, a container image, a
+  Homebrew formula in the same `MattJColes/tap`, a GitHub Action and a GitLab CI
+  template.
 
 ## Sister Project: feature-complete
 
