@@ -4258,6 +4258,7 @@ your CI secrets.
   - [structured_output](#structured_output)
   - [reflect](#reflect)
   - [min_confidence](#min_confidence)
+  - [drop_broad_findings](#drop_broad_findings)
   - [mid_review_retrieval](#mid_review_retrieval)
   - [related_tests](#related_tests)
   - [feature_completeness](#feature_completeness)
@@ -4663,6 +4664,28 @@ min_confidence: 5   # drop findings the auditor scores 0-4
 
 Default: `0`, no numeric filtering. Reflection then prunes only through its
 keep/drop verdicts. CLI: `--min-confidence`.
+
+### drop_broad_findings
+
+During reflection, the auditor also marks a kept finding as broad when the fix
+is more than a local edit. Examples are a redesign, an infrastructure or
+contract change, or a check the diff cannot show. With this switch on,
+lgtmaybe drops broad findings before posting. Intent, spec and
+feature-completeness findings are always kept: their real findings are often
+broad. The summary counts every drop by lens, so a drop is never silent.
+
+```yaml
+drop_broad_findings: false   # post broad findings under "Broader observations"
+```
+
+In our benchmark runs, only 9% of broad findings on large diffs were real.
+Dropping them raised precision and the share of clean changes left clean, for
+under one point of recall. Those runs used lgtmaybe 3.1.3 to 3.1.7, before the
+3.2.0 changes to how reflection reads the code. A re-run on 4.x should confirm
+the numbers.
+
+Default: `true`. With `reflect: false` nothing is marked broad, so nothing is
+dropped. CLI: `--keep-broad-findings`.
 
 ### mid_review_retrieval
 
@@ -7749,6 +7772,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `categories` | list[`architecture` / `complexity` / `correctness` / `deprecation` / `documentation` / `feature-completeness` / `intent` / `performance` / `ponytail` / `security` / `spec` / `tests`] | No | `['security', 'correctness', 'deprecation', 'tests', 'documentation', 'performance', 'complexity', 'intent', 'ponytail', 'architecture', 'spec', 'feature-completeness']` | Categories |
 | `co_change` | list[CoChangeRule] | No | `[]` | Co Change |
 | `directory_rules` | list[DirectoryRule] | No | `[]` | Directory Rules |
+| `drop_broad_findings` | boolean | No | `True` | Drop Broad Findings |
 | `extra_lenses` | list[CustomLens] | No | `[]` | Extra Lenses |
 | `fail_on` | `critical` / `high` / `info` / `low` / `medium` / null | No | `null` |  |
 | `fallback_model` | string / null | No | `null` | Fallback Model |
@@ -8706,6 +8730,11 @@ The canonical machine-readable schemas. These are the source of truth for provid
       },
       "title": "Directory Rules",
       "type": "array"
+    },
+    "drop_broad_findings": {
+      "default": true,
+      "title": "Drop Broad Findings",
+      "type": "boolean"
     },
     "extra_lenses": {
       "items": {
@@ -10760,7 +10789,7 @@ Each finding has:
 | `suggestion` | Optional suggested replacement code |
 | `anchor` | The flagged line, verbatim, used to place the comment on the right line |
 | `anchored` | Whether `anchor` matched a changed line; an unanchored finding moves to the review body |
-| `broad` | Set by reflection when the fix needs a broad change (redesign, infra, API contract) rather than a local edit; broad findings go to a collapsed "Broader observations" section |
+| `broad` | Set by reflection when the fix needs a broad change (redesign, infra, API contract) rather than a local edit. Broad findings are dropped and counted in the summary, except intent, spec and feature-completeness ones; with `drop_broad_findings: false` they go to a collapsed "Broader observations" section |
 | `category` | The lens that raised it |
 | `confidence` | The self-reflection auditor's 0-10 score (absent when reflection is off) |
 
@@ -11678,6 +11707,9 @@ the PR) and any custom lenses join the same fan-out.
     three lines of a higher-ranked one is dropped. Each drop is logged with the
     finding and the lens that outranked it. See
     [When Lenses Disagree](what-gets-reviewed.md#when-lenses-disagree).
+    Next, findings the auditor marked broad are dropped
+    (`drop_broad_findings`, default on). Intent, spec and feature-completeness
+    findings are kept. The summary counts each drop by lens.
 
 10. **filter**: findings below `min_severity` are dropped. Then any
     `finding_rules` apply, which drop or re-grade findings by path, lens, title

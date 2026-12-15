@@ -108,6 +108,30 @@ def test_a_refused_withdrawal_promises_only_what_the_withdrawal_step_does() -> N
     assert "kept" in notice
 
 
+class TestBroadDroppedNotice:
+    """Broad findings dropped after reflection are counted per category in the
+    summary, like self-talk drops and withdrawals, never silent."""
+
+    def test_no_drop_adds_no_notice(self) -> None:
+        assert _build_notices(_notice_state(broad_dropped={})) == []
+
+    def test_drops_are_counted_per_category(self) -> None:
+        [notice] = _build_notices(_notice_state(broad_dropped={"security": 1, "correctness": 2}))
+
+        assert "3 broad findings were dropped" in notice
+        assert "`correctness` (2), `security` (1)" in notice
+
+    def test_one_drop_reads_singular(self) -> None:
+        [notice] = _build_notices(_notice_state(broad_dropped={"correctness": 1}))
+
+        assert "1 broad finding was dropped" in notice
+
+    def test_the_notice_names_the_switch_that_keeps_them(self) -> None:
+        [notice] = _build_notices(_notice_state(broad_dropped={"correctness": 1}))
+
+        assert "`drop_broad_findings: false`" in notice
+
+
 class TestFeatureCompletenessNotices:
     """6.3 and 5.4: a capped feature-completeness finding is named, never silent,
     and the lenses marker names the lens only when it ran."""

@@ -781,6 +781,11 @@
       "title": "Directory Rules",
       "type": "array"
     },
+    "drop_broad_findings": {
+      "default": true,
+      "title": "Drop Broad Findings",
+      "type": "boolean"
+    },
     "extra_lenses": {
       "items": {
         "$ref": "#/$defs/CustomLens"

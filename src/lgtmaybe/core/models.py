@@ -1367,6 +1367,14 @@ class ReviewConfig(_Strict):
     # via its keep/drop verdicts, exactly as before the score existed. Findings
     # the auditor keeps but doesn't score always survive the threshold.
     min_confidence: int = Field(default=0, ge=0, le=10)
+    # Drop findings the reflection auditor marks `broad` (the fix needs a
+    # redesign, an infrastructure or contract change, or verification the diff
+    # cannot give), except intent, spec and feature-completeness findings,
+    # whose true positives are mostly broad by nature. The summary names every
+    # drop. Measured on the Dec 2026 benchmark re-score, broad findings were 9%
+    # precise on large diffs. No-op under `reflect: false` (nothing is marked
+    # broad). Default on; set false to post them in "Broader observations".
+    drop_broad_findings: bool = True
     # Finding fingerprints to permanently suppress — a team dismissing a known-fine
     # pattern. Each entry is a finding_fingerprint(path, title) hex id (surfaced in
     # the inline comment's hidden marker). Findings matching one are dropped before

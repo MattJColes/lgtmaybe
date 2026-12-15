@@ -487,6 +487,14 @@ local_diff_options = _stack(
     "(0-10; default 0 = no numeric filtering, unscored findings always survive)",
 )
 @click.option(
+    "--drop-broad-findings/--keep-broad-findings",
+    default=None,
+    help="Drop findings the reflection auditor marks broad (the fix needs a redesign, "
+    "an infrastructure or contract change, or checks the diff cannot show), except "
+    "intent, spec and feature-completeness findings; the summary names every drop "
+    "(on by default; --keep-broad-findings posts them as broader observations)",
+)
+@click.option(
     "--recursive/--no-recursive",
     default=None,
     help="Walk a file whose diff exceeds the token budget hunk-by-hunk (RLM-style) "

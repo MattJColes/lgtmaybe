@@ -363,3 +363,25 @@ finding on this rule when the finding shows an observable defect.
 #### Scenario: a low-severity finding shows a real defect
 - **WHEN** a `low` correctness finding carries a failure scenario the diff supports
 - **THEN** this rule does not drop it
+
+### Requirement: Broad findings are dropped outside intent and spec
+
+When `drop_broad_findings` is on (the default), the engine SHALL drop, after
+reflection and arbitration, every finding the auditor marked `broad`, except
+intent, spec and feature-completeness findings, whose real findings are mostly
+broad. The drops SHALL be counted per lens and named in the summary, never
+silent. Scan findings skip reflection, so they are never broad; with
+`--no-reflect` nothing is marked broad and nothing is dropped.
+<!-- anchor: quality.broad-drop -->
+
+#### Scenario: a broad correctness finding
+- **WHEN** reflection keeps a correctness finding and marks it broad
+- **THEN** it is not posted, and the summary names `correctness` and the count
+
+#### Scenario: a broad intent finding
+- **WHEN** reflection keeps an intent finding and marks it broad
+- **THEN** it posts under the broader observations
+
+#### Scenario: the switch is off
+- **WHEN** `drop_broad_findings` is false
+- **THEN** every broad finding posts under the broader observations

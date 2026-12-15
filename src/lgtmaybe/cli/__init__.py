@@ -1003,6 +1003,7 @@ _ACTION_CONFIG_EXCLUSIONS = frozenset(
         "co_change",
         "context_lines",
         "directory_rules",
+        "drop_broad_findings",
         "exclude_paths",
         "extra_lenses",
         "finding_rules",

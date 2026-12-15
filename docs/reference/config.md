@@ -23,6 +23,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `categories` | list[`architecture` / `complexity` / `correctness` / `deprecation` / `documentation` / `feature-completeness` / `intent` / `performance` / `ponytail` / `security` / `spec` / `tests`] | No | `['security', 'correctness', 'deprecation', 'tests', 'documentation', 'performance', 'complexity', 'intent', 'ponytail', 'architecture', 'spec', 'feature-completeness']` | Categories |
 | `co_change` | list[CoChangeRule] | No | `[]` | Co Change |
 | `directory_rules` | list[DirectoryRule] | No | `[]` | Directory Rules |
+| `drop_broad_findings` | boolean | No | `True` | Drop Broad Findings |
 | `extra_lenses` | list[CustomLens] | No | `[]` | Extra Lenses |
 | `fail_on` | `critical` / `high` / `info` / `low` / `medium` / null | No | `null` |  |
 | `fallback_model` | string / null | No | `null` | Fallback Model |
@@ -980,6 +981,11 @@ The canonical machine-readable schemas. These are the source of truth for provid
       },
       "title": "Directory Rules",
       "type": "array"
+    },
+    "drop_broad_findings": {
+      "default": true,
+      "title": "Drop Broad Findings",
+      "type": "boolean"
     },
     "extra_lenses": {
       "items": {

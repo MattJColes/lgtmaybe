@@ -4338,3 +4338,119 @@ def test_a_stack_whose_ends_were_not_found_claims_no_position() -> None:
 
     assert "in a stack of at least 3" in summary
     assert "layer 2 of 3" not in summary
+
+
+# ---------------------------------------------------------------------------
+# broad findings: dropped after reflection unless intent or spec
+# ---------------------------------------------------------------------------
+
+
+def _broad_provider(findings: list[ReviewFinding], *, broad: bool) -> FakeProvider:
+    """Return *findings* from every lens call, and a reflection verdict that keeps
+    each one (confidence 9) and marks it ``broad``."""
+    findings_text = json.dumps([f.model_dump(mode="json") for f in findings])
+    verdict_text = json.dumps(
+        {
+            "verdicts": [
+                {"index": i, "keep": True, "confidence": 9, "broad": broad}
+                for i in range(len(findings))
+            ]
+        }
+    )
+
+    class _Provider(FakeProvider):
+        def complete(self, messages, model, **opts):  # type: ignore[override]
+            self.calls.append({"messages": messages, "model": model, "opts": opts})
+            if _REFLECT_MARKER in messages[0]["content"]:
+                return ProviderResult(text=verdict_text, input_tokens=5, output_tokens=5)
+            return ProviderResult(text=findings_text, input_tokens=10, output_tokens=20)
+
+    return _Provider()
+
+
+def _correctness_cfg(**overrides: object) -> ReviewConfig:
+    base: dict[str, object] = {
+        "provider": Provider.ollama,
+        "model": "llama3",
+        "categories": [ReviewCategory.correctness],
+    }
+    base.update(overrides)
+    return ReviewConfig(**base)  # type: ignore[arg-type]
+
+
+class TestBroadFindingsAreDropped:
+    """Broad findings outside intent and spec were 9% precise on large diffs in
+    the Dec 2026 re-score; dropping them raised precision and clean-pass for a
+    fraction of a point of recall. Every drop is named in the summary."""
+
+    def test_a_broad_correctness_finding_is_dropped_and_named(self) -> None:
+        engine = LLMReviewEngine(_broad_provider([_HIGH], broad=True))
+
+        findings, summary = engine.review(_CTX, _correctness_cfg())
+
+        assert findings == []
+        assert "1 broad finding was dropped" in summary
+        assert "`correctness` (1)" in summary
+        assert "LGTM" not in summary  # a drop is never a silent LGTM
+
+    def test_a_non_broad_finding_is_kept(self) -> None:
+        engine = LLMReviewEngine(_broad_provider([_HIGH], broad=False))
+
+        findings, summary = engine.review(_CTX, _correctness_cfg())
+
+        assert [f.title for f in findings] == ["real bug"]
+        assert "broad finding" not in summary
+
+    def test_a_broad_intent_finding_is_kept(self) -> None:
+        engine = LLMReviewEngine(_broad_provider([_HIGH], broad=True))
+        cfg = _correctness_cfg(categories=[ReviewCategory.intent])
+
+        findings, summary = engine.review(_CTX_WITH_INTENT, cfg)
+
+        assert [(f.title, f.category, f.broad) for f in findings] == [("real bug", "intent", True)]
+        assert "broad finding" not in summary
+
+    def test_the_switch_keeps_broad_findings(self) -> None:
+        engine = LLMReviewEngine(_broad_provider([_HIGH], broad=True))
+
+        findings, summary = engine.review(_CTX, _correctness_cfg(drop_broad_findings=False))
+
+        assert [(f.title, f.broad) for f in findings] == [("real bug", True)]
+        assert "broad finding" not in summary
+
+    def test_no_reflect_marks_nothing_broad_so_nothing_is_dropped(self) -> None:
+        provider = _broad_provider([_HIGH], broad=True)
+        engine = LLMReviewEngine(provider)
+
+        findings, summary = engine.review(_CTX, _correctness_cfg(reflect=False))
+
+        assert [f.title for f in findings] == ["real bug"]
+        assert _reflection_calls(provider) == []
+        assert "broad finding" not in summary
+
+
+def test_drop_broad_findings_spares_intent_spec_and_feature_completeness() -> None:
+    from lgtmaybe.engine.engine import _drop_broad_findings
+
+    def finding(category: str, *, broad: bool) -> ReviewFinding:
+        return _HIGH.model_copy(update={"category": category, "broad": broad, "title": category})
+
+    findings = [
+        finding("correctness", broad=True),
+        finding("security", broad=True),
+        finding("security", broad=False),
+        finding("intent", broad=True),
+        finding("spec", broad=True),
+        finding("feature-completeness", broad=True),
+        finding("my-custom-lens", broad=True),
+    ]
+
+    kept, dropped = _drop_broad_findings(findings)
+
+    assert [(f.title, f.broad) for f in kept] == [
+        ("security", False),
+        ("intent", True),
+        ("spec", True),
+        ("feature-completeness", True),
+    ]
+    assert dropped == {"correctness": 1, "security": 1, "my-custom-lens": 1}

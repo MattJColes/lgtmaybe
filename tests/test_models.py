@@ -406,6 +406,18 @@ def test_review_config_accepts_resolve_fixed_false() -> None:
     assert cfg.resolve_fixed is False
 
 
+def test_review_config_drops_broad_findings_by_default() -> None:
+    """Broad findings outside intent and spec were 9% precise on large diffs in
+    the Dec 2026 re-score, so dropping them is the default."""
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3")
+    assert cfg.drop_broad_findings is True
+
+
+def test_review_config_accepts_drop_broad_findings_false() -> None:
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3", drop_broad_findings=False)
+    assert cfg.drop_broad_findings is False
+
+
 def test_pr_context_intent_fields_default_empty() -> None:
     """Stated-intent fields (title/description/commit messages) are optional so
     existing gateways and fixtures keep working; empty intent skips the lens."""

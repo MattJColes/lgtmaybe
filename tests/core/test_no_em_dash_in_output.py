@@ -140,12 +140,13 @@ def test_every_summary_notice() -> None:
             self_talk={"security": 1},
             withdrawn={"correctness": 2},
             withdraw_refused=1,
+            broad_dropped={"correctness": 1},
             reasoning_off=["correctness"],
             spec_unfit=["openspec/changes/x"],
             spec_reviewed=False,
         )
     )
-    assert len(notices) >= 15
+    assert len(notices) >= 16
     for notice in notices:
         _assert_no_dash(notice)
     for reason in (_BUDGET_SKIP_REASON, _INTERRUPT_SKIP_REASON, _SCHEMA_DROP_NOTE):
