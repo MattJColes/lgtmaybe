@@ -549,6 +549,14 @@ Maintainer setup: `docs/how-to/releasing.md`.
   regenerate after any docs edit.
 - **Benchmark scores in docs:** one score per model per suite, the median of
   its latest canonical run. Never show min–max ranges or spreads across runs.
+- **Local versus cloud models:** a model is local only when its weights are
+  open source and a quantisation of 2 bits per weight or more fits in 128 GB of
+  RAM (roughly 500B total parameters or fewer). Every other model is a cloud
+  model: any closed model, and any open-source model too big to fit, which is
+  not a local option. Classify by the model, not by how a benchmark reached it,
+  so a small open model measured through OpenRouter is still local. Docs that
+  recommend models, such as `docs/how-to/choose-a-review-model.md`, group them
+  this way.
 - **Docs prose** follows `docs/how-to/write-docs.md`: written for an engineer
   new to the project, short sentences, project terms linked to
   `docs/reference/glossary.md` (acronym tooltips in
