@@ -433,11 +433,15 @@ the threshold. Its comment leaves out the percentage, as every comment does with
 `reflect: false`.
 
 ```yaml
-min_confidence: 5   # drop findings the auditor scores 0-4
+min_confidence: 7   # stricter: drop findings the auditor scores 0-6
 ```
 
-Default: `0`, no numeric filtering. Reflection then prunes only through its
-keep/drop verdicts. CLI: `--min-confidence`.
+Default: `5`, which drops findings scored 0 to 4. In benchmark runs on
+lgtmaybe 3.1, those findings were wrong more often than right: 43% were real on
+small changes and 6% on large diffs. Set `0` to turn numeric filtering off.
+Reflection then prunes only through its keep/drop verdicts. With
+`reflect: false` nothing is scored, so nothing is dropped. CLI:
+`--min-confidence`.
 
 ### drop_broad_findings
 

@@ -126,13 +126,18 @@ is lost with it.
 ### Requirement: Verdicts are lenient to read, strict to act on
 
 Each kept verdict SHALL carry a 0-10 confidence score (the auditor tries to
-disprove the finding to reach it); `min_confidence` drops findings scored
-below it, and an unscored kept finding survives any threshold.
+disprove the finding to reach it); `min_confidence` (default 5, 0 is off)
+drops findings scored below it, and an unscored kept finding survives any
+threshold.
 <!-- anchor: quality.verdicts -->
 
 #### Scenario: kept finding has no score
 - **WHEN** a verdict keeps a finding but omits `confidence`
 - **THEN** the finding survives even a `min_confidence` of 10
+
+#### Scenario: the default floor
+- **WHEN** no `min_confidence` is configured and a verdict keeps a finding at 4
+- **THEN** the finding is dropped; one kept at 5 survives
 
 ### Requirement: Suppressions apply before reflection
 

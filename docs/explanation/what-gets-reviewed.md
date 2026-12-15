@@ -747,8 +747,8 @@ A comment's title line carries the finding's provenance in its brackets:
   seeing and don't want tells you exactly which rule to write.
 - **`80%`** is the self-reflection auditor's confidence that the finding is
   real, reached by trying to disprove it. It is the auditor's 0-10 score shown
-  as a percentage, so `min_confidence: 5` is the same floor as `50%`. Set that
-  floor to drop everything below a score you choose.
+  as a percentage, so `min_confidence: 5` (the default) is the same floor as
+  `50%`. Set that floor to drop everything below a score you choose.
 
 Each part drops away when it isn't there: with `reflect: false` there is no
 score, and the badge is the lens alone.

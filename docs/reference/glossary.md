@@ -66,8 +66,8 @@ the review in a container. See
 ## Confidence
 
 A score from 0 to 10 that [reflection](#reflection) gives each finding it keeps.
-Higher means the check could not find a reason the finding is wrong. Set
-`min_confidence` to drop findings below a score.
+Higher means the check could not find a reason the finding is wrong.
+Findings below `min_confidence` (default 5) are dropped.
 
 ## Diff
 

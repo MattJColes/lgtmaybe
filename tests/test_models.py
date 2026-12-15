@@ -418,6 +418,18 @@ def test_review_config_accepts_drop_broad_findings_false() -> None:
     assert cfg.drop_broad_findings is False
 
 
+def test_review_config_min_confidence_defaults_to_five() -> None:
+    """Findings the auditor scores 0-4 are dropped unless a team lowers the floor."""
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3")
+    assert cfg.min_confidence == 5
+
+
+def test_a_prototype_stage_leaves_the_min_confidence_default_alone() -> None:
+    """`stage` moves only `min_severity`; the confidence floor is independent of it."""
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3", project={"stage": "prototype"})
+    assert cfg.min_confidence == 5
+
+
 def test_pr_context_intent_fields_default_empty() -> None:
     """Stated-intent fields (title/description/commit messages) are optional so
     existing gateways and fixtures keep working; empty intent skips the lens."""

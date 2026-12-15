@@ -1363,10 +1363,12 @@ class ReviewConfig(_Strict):
     # a subtle file; the floor + review-when-unsure prompt bound that risk.
     triage_model: str | None = None
     # Drop findings the reflection auditor scores below this confidence (0-10).
-    # 0 (the default) disables numeric filtering — reflection then prunes only
-    # via its keep/drop verdicts, exactly as before the score existed. Findings
-    # the auditor keeps but doesn't score always survive the threshold.
-    min_confidence: int = Field(default=0, ge=0, le=10)
+    # Default 5: on the Dec 2026 benchmark re-score, findings scored 4 or less
+    # were 43% precise on small changes and 6% on large diffs. 0 disables
+    # numeric filtering — reflection then prunes only via its keep/drop
+    # verdicts. Findings the auditor keeps but doesn't score always survive
+    # the threshold, and `reflect: false` scores nothing, so drops nothing.
+    min_confidence: int = Field(default=5, ge=0, le=10)
     # Drop findings the reflection auditor marks `broad` (the fix needs a
     # redesign, an infrastructure or contract change, or verification the diff
     # cannot give), except intent, spec and feature-completeness findings,

@@ -370,8 +370,8 @@ the PR) and any custom lenses join the same fan-out.
 
 8. **reflect**: a self-reflection pass (`engine/reflect.py`) asks the provider
     to audit its own findings. It scores each 0-10 and drops the ones it marks
-    low-confidence, plus any below `min_confidence`. If the verdict can't be
-    parsed, every finding is kept. `--no-reflect` skips the pass. The auditor
+    low-confidence, plus any below `min_confidence` (default 5). If the verdict
+    can't be parsed, every finding is kept. `--no-reflect` skips the pass. The auditor
     also tries to disprove each claimed failure scenario against the diff and
     the grounded file text.
 

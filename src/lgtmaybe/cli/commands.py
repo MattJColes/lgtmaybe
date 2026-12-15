@@ -484,7 +484,7 @@ local_diff_options = _stack(
     default=None,
     type=click.IntRange(0, 10),
     help="Drop findings the reflection auditor scores below this confidence "
-    "(0-10; default 0 = no numeric filtering, unscored findings always survive)",
+    "(0-10; default 5; 0 = no numeric filtering; unscored findings always survive)",
 )
 @click.option(
     "--drop-broad-findings/--keep-broad-findings",

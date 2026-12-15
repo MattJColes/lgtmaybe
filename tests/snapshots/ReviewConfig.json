@@ -884,7 +884,7 @@
       "type": "boolean"
     },
     "min_confidence": {
-      "default": 0,
+      "default": 5,
       "maximum": 10,
       "minimum": 0,
       "title": "Min Confidence",

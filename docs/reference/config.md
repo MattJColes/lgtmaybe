@@ -36,7 +36,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `learn_feedback` | boolean | No | `True` | Learn Feedback |
 | `limits` | LimitsConfig | No | `{'max_review_seconds': 3600, 'max_review_tokens': 0, 'max_findings_per_lens': 50, 'max_concurrency': None}` |  |
 | `mid_review_retrieval` | boolean | No | `False` | Mid Review Retrieval |
-| `min_confidence` | integer | No | `0` | Min Confidence |
+| `min_confidence` | integer | No | `5` | Min Confidence |
 | `min_severity` | `critical` / `high` / `info` / `low` / `medium` | No | `low` |  |
 | `model` | string | Yes | — | Model |
 | `pr_labels` | boolean | No | `False` | Pr Labels |
@@ -1085,7 +1085,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "type": "boolean"
     },
     "min_confidence": {
-      "default": 0,
+      "default": 5,
       "maximum": 10,
       "minimum": 0,
       "title": "Min Confidence",

@@ -332,7 +332,7 @@ deadline (`max_review_seconds`) that degrades an overrunning run to partial
 results with an explicit notice (a SIGINT/SIGTERM from a cancelled or
 timed-out CI job winds the run down the same way), a self-reflection pass to cut
 false positives (toggle with `--no-reflect`; its verdicts carry a 0–10
-confidence score, filtered by `min_confidence`; broad verdicts
+confidence score, filtered by `min_confidence`, default 5; broad verdicts
 outside intent, spec and feature-completeness are dropped and counted,
 `drop_broad_findings`), and loud failure surfacing (a
 "review failed" comment + non-zero exit) rather than silent passes. Every
