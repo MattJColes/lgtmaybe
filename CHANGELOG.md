@@ -1,5 +1,35 @@
 # Changelog
 
+## [4.0.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.2.0...lgtmaybe-v4.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **engine:** `fast` now makes five calls per batch instead of four, and `architecture` in `categories` selects the lens again instead of being ignored with a warning. A custom lens with id `architecture` now fails validation as a collision with the built-in category.
+
+### Features
+
+* **engine:** add the feature-completeness lens ([#947](https://github.com/MattJColes/lgtmaybe/issues/947)) ([3a6d1ca](https://github.com/MattJColes/lgtmaybe/commit/3a6d1ca959b517ee052faf7b6bae324a50d41809))
+* **engine:** restore a narrower architecture lens in the fast preset ([#941](https://github.com/MattJColes/lgtmaybe/issues/941)) ([af77568](https://github.com/MattJColes/lgtmaybe/commit/af77568de5c94f142c2e4f9c4505477191cefb1f))
+
+
+### Performance Improvements
+
+* **forge:** reuse head text for reviewable manifests ([#943](https://github.com/MattJColes/lgtmaybe/issues/943)) ([98e259f](https://github.com/MattJColes/lgtmaybe/commit/98e259f1ede8c98e4df10b223cbaff075bf0d5d9))
+* **gitlab:** skip head reads for deleted files ([#944](https://github.com/MattJColes/lgtmaybe/issues/944)) ([b94f921](https://github.com/MattJColes/lgtmaybe/commit/b94f921a0bb2833181d6706eafe186d0a52b61f9))
+
+
+### Documentation
+
+* drop leftover mentions of the removed architecture lens ([#939](https://github.com/MattJColes/lgtmaybe/issues/939)) ([0c4a7dd](https://github.com/MattJColes/lgtmaybe/commit/0c4a7dd9ebfbccf9ee75d300397251cf1b1f8cc7))
+* link feature-complete from the docs site footer ([#950](https://github.com/MattJColes/lgtmaybe/issues/950)) ([d42ef8a](https://github.com/MattJColes/lgtmaybe/commit/d42ef8a19d7a67ad719dd7267d0534eb4dc94d63))
+* list feature-complete in the README distribution section ([#951](https://github.com/MattJColes/lgtmaybe/issues/951)) ([f2f20c7](https://github.com/MattJColes/lgtmaybe/commit/f2f20c751a78e26dbadd8708181dd5fbf296228f))
+* **openspec:** archive the architecture lens changes ([#942](https://github.com/MattJColes/lgtmaybe/issues/942)) ([7468a13](https://github.com/MattJColes/lgtmaybe/commit/7468a13b7cc0f34dd4ad0f02257974752a637bc1))
+* **openspec:** archive the feature-completeness lens change ([#948](https://github.com/MattJColes/lgtmaybe/issues/948)) ([876e72a](https://github.com/MattJColes/lgtmaybe/commit/876e72ad048ae25ad1950e5547db7edb3c2962f7))
+* **openspec:** propose a conservative feature-completeness lens ([#937](https://github.com/MattJColes/lgtmaybe/issues/937)) ([40de9c4](https://github.com/MattJColes/lgtmaybe/commit/40de9c49436a413691a16c44dab4a97fc41739ee))
+* **openspec:** propose restoring a lighter architecture lens ([#938](https://github.com/MattJColes/lgtmaybe/issues/938)) ([7ea37e9](https://github.com/MattJColes/lgtmaybe/commit/7ea37e94399bc1e373ac0ed098e8d1455bc831a0))
+* reference feature-complete as a sister project ([#949](https://github.com/MattJColes/lgtmaybe/issues/949)) ([40f353e](https://github.com/MattJColes/lgtmaybe/commit/40f353ea4434fe80af9dda0160386ad0a90b753a))
+
 ## [3.2.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.1.9...lgtmaybe-v3.2.0) (2026-12-14)
 
 
