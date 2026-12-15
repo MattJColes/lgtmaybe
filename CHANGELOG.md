@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.0.0...lgtmaybe-v4.0.1) (2026-12-15)
+
+
+### Performance Improvements
+
+* **gitea:** skip head reads for deleted files ([#953](https://github.com/MattJColes/lgtmaybe/issues/953)) ([f27741f](https://github.com/MattJColes/lgtmaybe/commit/f27741f0a7319cf4e5bbd99c02e6d74bff6a7690))
+
 ## [4.0.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v3.2.0...lgtmaybe-v4.0.0) (2026-12-15)
 
 
