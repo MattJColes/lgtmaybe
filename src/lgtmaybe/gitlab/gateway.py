@@ -180,17 +180,25 @@ class GitLabGateway:
 
         diff = self._fetch_mr_diff()
         diff_items = list(self._paginate(f"{self._mr_api}/diffs"))
-        changed_files = [item.get("new_path") or item.get("old_path") or "" for item in diff_items]
-        changed_files = [path for path in changed_files if path]
+        changed_files: list[str] = []
+        present: list[str] = []
+        for item in diff_items:
+            path = item.get("new_path") or item.get("old_path") or ""
+            if not path:
+                continue
+            changed_files.append(path)
+            # Deleted files remain in changed_files but have no head text.
+            if item.get("deleted_file") is not True:
+                present.append(path)
         self._old_paths = {
             item["new_path"]: item["old_path"]
             for item in diff_items
             if item.get("new_path") and item.get("old_path")
         }
 
-        reviewable = [path for path in changed_files if is_reviewable(path)]
+        reviewable = [path for path in present if is_reviewable(path)]
         scannable = (
-            [path for path in changed_files if is_scannable_manifest(path)]
+            [path for path in present if is_scannable_manifest(path)]
             if self._scan_manifests
             else []
         )
