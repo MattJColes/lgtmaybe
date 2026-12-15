@@ -85,3 +85,21 @@ flowchart LR
 | `azure` | Resource endpoint, plus `AZURE_API_KEY` or keyless Entra (Azure AD) creds via GitHub OIDC |
 | `ollama` | None: local only, zero cost |
 | `openai-compatible` | `--api-base` to any OpenAI `/v1` endpoint; key optional (placeholder for keyless local servers) |
+
+## Sister Project
+
+lgtmaybe reads the diff.
+[feature-complete](https://feature-complete.coles.codes/) runs it. It restates
+what a pull request claims as numbered Given, When, Then criteria, boots the
+change in a sandbox with no secrets, and checks each criterion through a real
+browser, HTTP and a shell. Every criterion links to its proof, and a rule
+decides whether that proof is enough, not the model.
+
+The two are built to sit on the same pull request. lgtmaybe runs on every pull
+request because it never runs the code. feature-complete costs more per run,
+so it runs on a trigger. Each tool edits only its own comments, and both use
+the same finding shape and severity scale. feature-complete is in development:
+its design is settled and its code is being written now.
+
+- [Relation to lgtmaybe](https://feature-complete.coles.codes/explanation/relation-to-lgtmaybe/): what each tool catches that the other cannot.
+- [Run alongside lgtmaybe](https://feature-complete.coles.codes/how-to/run-alongside-lgtmaybe/): both tools on one repository without clashing.
