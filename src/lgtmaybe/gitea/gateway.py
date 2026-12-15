@@ -152,14 +152,18 @@ class GiteaGateway:
         self._head_sha = head_sha
 
         diff = self._fetch_pr_diff()
-        changed_files = [item["filename"] for item in self._paginate(f"{self._pr_api}/files")]
+        files = self._paginate(f"{self._pr_api}/files")
+        changed_files = [item["filename"] for item in files]
+        # Deleted files stay in changed_files but have no head text to read.
+        # Gitea and Forgejo say "deleted" here, not GitHub's "removed".
+        present = [item["filename"] for item in files if item.get("status") != "deleted"]
 
         # Head-revision text so the engine can pad hunks with surrounding
         # context. Read-only API fetch — never a checkout (fork-safe) — and the
         # engine redacts it before it leaves the process.
-        reviewable = [path for path in changed_files if is_reviewable(path)]
+        reviewable = [path for path in present if is_reviewable(path)]
         scannable = (
-            [path for path in changed_files if is_scannable_manifest(path)]
+            [path for path in present if is_scannable_manifest(path)]
             if self._scan_manifests
             else []
         )
