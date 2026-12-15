@@ -58,6 +58,7 @@ from lgtmaybe.core.diff import (
 )
 from lgtmaybe.core.diffbuild import has_unsafe_path_chars, patch_from_hunks
 from lgtmaybe.core.diffparse import parse_hunk_header, walk_diff
+from lgtmaybe.core.head_texts import fetch_head_texts
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import ActiveFinding, PRContext, ReviewFinding, ReviewSubmission
 from lgtmaybe.core.paginate import paginate_pages
@@ -193,15 +194,10 @@ class GitLabGateway:
             if self._scan_manifests
             else []
         )
-        file_contents: dict[str, str] = {}
-        scan_contents: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=_CONTENT_FETCH_WORKERS) as pool:
-            if scannable:
-                fetched = pool.map(lambda p: (p, self._get_file_content(p, head_sha)), scannable)
-                scan_contents = {path: text for path, text in fetched if text is not None}
-            if reviewable:
-                fetched = pool.map(lambda p: (p, self._get_file_content(p, head_sha)), reviewable)
-                file_contents = {path: text for path, text in fetched if text is not None}
+            scan_contents, file_contents = fetch_head_texts(
+                pool, lambda p: self._get_file_content(p, head_sha), scannable, reviewable
+            )
 
         return PRContext(
             diff=diff,
