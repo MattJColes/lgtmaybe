@@ -533,6 +533,24 @@ this exist?"; architecture asks "what will this make hard to change?". For
 review of structure and taste, the opt-in `pack:design` adds Ousterhout-style
 checks such as shallow modules and information leakage.
 
+## Feature Completeness: What Else Had to Change?
+
+A change can be right line by line and still not deliver its feature. When a
+pull request adds a member to a set, such as a value to an enum or a key to a
+mapping, other files often list every member by name. A factory map, a
+`match`, a docs table or an Action input's options all need the new one too.
+
+This lens is on by default. Before any model call, lgtmaybe finds the member and
+searches the base branch for unchanged files that name most of its siblings but
+never the new member. Each is a
+[sibling site](../reference/glossary.md#sibling-site). Only when one exists does
+one more call run, with numbered excerpts of each site.
+
+It is built to stay quiet. A finding must name a site it was shown and quote one
+of its lines. It posts in the review body, at most `medium`, and at most three
+per review. See [Feature completeness](feature-completeness.md) for how it
+works and how to turn it off.
+
 ## Why a Review Can Stay Quiet
 
 A reviewer told to look for problems will find some. So lgtmaybe tells every
@@ -611,7 +629,7 @@ configurable in `.lgtmaybe.yml` (see
 | `max_input_tokens` | 100,000 | Batches the diff so each model call stays within budget. Left at the default, it is capped at what the model's context window can take. |
 | `max_concurrency` | 6, every provider | Concurrent model calls across the whole fan-out (all batches share one pool). Local throughput is set on the server (`OLLAMA_NUM_PARALLEL`, llama.cpp `-np`, vLLM batching); set this to `1` for serial. |
 | `max_review_seconds` | 3600 | Soft wall-clock ceiling: past it, queued calls are skipped and the review posts partial results with a notice. `0` disables. |
-| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
+| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches and `feature-completeness` when a sibling site is found). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
 | `context_lines` | 20 | Ceiling on surrounding lines added around each hunk; the budget may use fewer. `0` disables context expansion. |
 | `min_severity` | `low` (`medium` for a [`prototype` project](../how-to/calibrate-reviews-to-your-project.md)) | Drops findings below the floor (`info` → `low` → `medium` → `high` → `critical`). `low` keeps everything except pure-`info` narration. |
 | `include_paths` / `exclude_paths` | none | Glob filters to focus the review. |
@@ -649,8 +667,9 @@ Each finding has:
 
 The ten everyday review categories are security, correctness, deprecation,
 tests, documentation, performance, complexity, intent, ponytail, and
-architecture. `spec` is an eleventh that runs only when a committed spec matches
-the PR. The default `fast` preset covers the ten in five calls, one per concern:
+architecture. `spec` runs only when a committed spec matches the PR, and
+`feature-completeness` only when the PR adds a set member that an unchanged file
+lists. The default `fast` preset covers the ten in five calls, one per concern:
 
 - security;
 - correctness (with stated intent folded in);
@@ -659,7 +678,8 @@ the PR. The default `fast` preset covers the ten in five calls, one per concern:
 - architecture.
 
 The same five run on every provider; worker count changes only how they are
-scheduled. `preset: full` runs each category as its own call, with a worked
+scheduled. `spec` and `feature-completeness` each add one call when they have
+something to check. `preset: full` runs each category as its own call, with a worked
 example of its own finding type.
 
 lgtmaybe drops two kinds of finding:

@@ -83,6 +83,9 @@ class ReviewCategory(StrEnum):
     ``spec`` checks the diff against a specification the repository commits
     (OpenSpec, GitHub Spec Kit, Kiro); like ``intent`` it only runs when there is
     something to check against — here, a detected spec that matches the PR.
+    ``feature-completeness`` finds the side changes a feature needs but the PR
+    never made: an unchanged file that lists a set's members one by one but not
+    the member the PR adds. It only runs when discovery finds such a file.
     """
 
     security = "security"
@@ -96,6 +99,7 @@ class ReviewCategory(StrEnum):
     ponytail = "ponytail"
     architecture = "architecture"
     spec = "spec"
+    feature_completeness = "feature-completeness"
 
 
 class ReviewPreset(StrEnum):
@@ -105,7 +109,8 @@ class ReviewPreset(StrEnum):
     one per concern: security, correctness (with stated intent folded in), code
     health, artefacts (tests + documentation), and architecture. The same five
     run on every provider — worker count changes the schedule, not the call
-    count. A matched spec adds a sixth.
+    count. A matched spec adds a call, and so does feature completeness when
+    discovery finds a sibling site.
     ``full`` runs each category as its own call for release
     branches and deep audits. An explicit ``categories`` list always wins over
     the preset.
@@ -1212,6 +1217,17 @@ class ReviewConfig(_Strict):
     # and tokens on every tests call, and its recall win is unmeasured. A forge
     # with no base checkout (GitLab, Gitea, Azure DevOps) skips it silently.
     related_tests: bool = False
+    # Feature-completeness review: when the diff adds a member to a set (an enum
+    # value, a constant in a group, a key in a literal mapping), find the
+    # unchanged files in the trusted corpus (the base checkout or the local
+    # worktree) that name most of the set's other members but not the new one,
+    # and ask one focused call whether each needs the new member. On by default
+    # and gated on evidence: a PR that adds no member, or whose member no file
+    # lists, makes no call and sends no bytes. Its findings post in the review
+    # body, at most `medium` and at most three per review. A forge with no base
+    # checkout (GitLab, Gitea, Azure DevOps) skips it silently. Listing
+    # `categories` without `feature-completeness` turns it off too.
+    feature_completeness: bool = True
     # Cross-file symbol resolution during reflection: when the auditor defers a
     # finding because it needs to see a SYMBOL (function/class/type) defined outside
     # the diff, ast-grep locates that symbol's file in the corpus (the local

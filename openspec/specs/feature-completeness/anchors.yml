@@ -1,0 +1,37 @@
+# ast-grep anchors for feature-completeness — see "Living specs" in AGENTS.md.
+
+feature-completeness.members:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^new_members$' }
+  files: [src/lgtmaybe/engine/feature_completeness.py]
+
+feature-completeness.sites:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^find_sites$' }
+  files: [src/lgtmaybe/engine/feature_completeness.py]
+
+feature-completeness.bounds:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^discover_sibling_sites$' }
+  files: [src/lgtmaybe/engine/feature_completeness.py]
+
+feature-completeness.lens:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^feature_completeness_lens$' }
+  files: [src/lgtmaybe/engine/lenses.py]
+
+feature-completeness.gate:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^gate_findings$' }
+  files: [src/lgtmaybe/engine/feature_completeness.py]
+
+feature-completeness.reflect:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^_sibling_sites_block$' }
+  files: [src/lgtmaybe/engine/reflect.py]

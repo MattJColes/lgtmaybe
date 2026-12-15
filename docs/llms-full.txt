@@ -1057,6 +1057,7 @@ review question for the model, such as security or correctness. The
 | `static_analysis` | `true` | Run deterministic tools (ruff, bandit, mypy, gitleaks, zizmor, ast-grep, osv-scanner, semgrep) in a sandbox with no network over the changed files. Every tool feeds the model untrusted hints to confirm or discard; set `static_analysis.tool_mode` in `.lgtmaybe.yml` to make a tool post directly. Set `false` to turn it off. The image bundles every tool and an offline vulnerability database |
 | `mid_review_retrieval` | `false` | Let a lens ask once for read-only files outside the diff, then re-run with them, instead of hedging a cross-file finding. Costs at most one extra call per batch and lens |
 | `related_tests` | `false` | Show the tests lens and [reflection](../reference/glossary.md#reflection) up to three existing test files that use the functions the PR changes, found with ast-grep in a read-only shallow clone of the base branch. A coverage finding is then checked against the real tests |
+| `feature_completeness` | `true` | When the PR adds a member to a set (an enum value, a constant, a mapping key), find unchanged files in a read-only shallow clone of the base branch that list the other members but not the new one, and ask one focused call whether each needs it. Findings post in the review body, at most `medium` and three per review. Costs a call only when such a file is found |
 | `symbol_resolution` | `true` | During [reflection](../reference/glossary.md#reflection), use ast-grep in a read-only shallow clone of the base branch to find the definition of a symbol a finding depends on, so cross-file findings are re-judged against the real code |
 | `learn_feedback` | `true` | On a re-run, suppress a finding a human reacted 👎 to on its inline comment. Resolving a thread is not a suppress signal (it means fixed) |
 | `resolve_fixed` | `true` | Resolve a finding's conversation once a re-run no longer reports it and the thread is outdated. Set `false` to resolve by hand |
@@ -4237,6 +4238,7 @@ your CI secrets.
   - [min_confidence](#min_confidence)
   - [mid_review_retrieval](#mid_review_retrieval)
   - [related_tests](#related_tests)
+  - [feature_completeness](#feature_completeness)
   - [incremental](#incremental)
   - [static_analysis](#static_analysis)
   - [triage_model](#triage_model)
@@ -4449,8 +4451,10 @@ categories in five calls, one per concern:
 | architecture | architecture |
 
 The same five run on every provider. Worker count only changes whether they
-overlap. A sixth `spec` call runs when the repository commits a specification
-that matches the PR (see [categories](#categories)).
+overlap. A `spec` call is added when the repository commits a specification
+that matches the PR (see [categories](#categories)). A `feature-completeness`
+call is added when the PR adds a member to a set that another file lists (see
+[feature_completeness](#feature_completeness)).
 
 `full` runs one focused call per category, for release branches and deep
 audits.
@@ -4470,7 +4474,8 @@ findings. Fewer categories means fewer calls and fewer tokens, at the cost of
 coverage.
 
 Choose from `security`, `correctness`, `deprecation`, `tests`, `documentation`,
-`performance`, `complexity`, `intent`, `ponytail`, `architecture` and `spec`.
+`performance`, `complexity`, `intent`, `ponytail`, `architecture`, `spec` and
+`feature-completeness`.
 
 ```yaml
 categories:
@@ -4478,7 +4483,7 @@ categories:
   - correctness
 ```
 
-Default: all eleven. Two of them only run when there is something to check:
+Default: all twelve. Three of them only run when there is something to check:
 
 - `intent` checks the diff against the PR's stated intent: title, description
   and commit names on GitHub, or your `git log` commit names on the CLI. With
@@ -4487,6 +4492,10 @@ Default: all eleven. Two of them only run when there is something to check:
 - [`spec`](../reference/glossary.md#spec-lens) checks the diff against a committed specification
   (OpenSpec, GitHub Spec Kit or Kiro). With no matching spec it is skipped. Turn it off with
   `spec_review: false`, `--no-spec`, or the Action input `spec_review`.
+- `feature-completeness` checks the files a new set member should reach. With
+  no [sibling site](../reference/glossary.md#sibling-site) it is skipped. Turn
+  it off with `feature_completeness: false` (see
+  [feature_completeness](#feature_completeness)).
 
 The PR title, description and commit names reach the provider only through the
 `intent` lens and the [change overview](../reference/glossary.md#change-overview) (`auto_diagram`). To keep that text from
@@ -4706,6 +4715,29 @@ test text rides every tests-lens call. The bounds are fixed:
 GitLab, Gitea and Azure DevOps have no base clone, so they skip it with no
 change to the prompt. Any search failure does the same. CLI: `--related-tests`;
 Action input: `related_tests`.
+
+### feature_completeness
+
+Finds the places a feature forgot to update. Say the diff adds a member to a
+set, such as a value to an enum or a key to a mapping. lgtmaybe then searches the
+trusted tree for unchanged files that name most of the other members but not the
+new one. Each is a [sibling site](../reference/glossary.md#sibling-site). One
+focused call then judges whether each site needs the new member.
+
+```yaml
+feature_completeness: false   # on by default
+```
+
+Default: `true`. It costs nothing on a pull request that adds no member, or
+whose member no other file lists: no call and no prompt bytes. When a site is
+found, it costs one more call on the batch holding the member. On GitHub that
+also means a shallow clone of the base branch, made only then.
+
+Its findings post in the review body, at most `medium` and at most three per
+review. Listing `categories` without `feature-completeness` turns it off too.
+GitLab, Gitea and Azure DevOps have no base clone, so they skip it. See
+[Feature completeness](../explanation/feature-completeness.md). CLI:
+`--no-feature-completeness`; Action input: `feature_completeness`.
 
 ### incremental
 
@@ -7692,12 +7724,13 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `auto_describe` | boolean | No | `True` | Auto Describe |
 | `auto_diagram` | boolean | No | `True` | Auto Diagram |
 | `batching` | BatchingConfig | No | `{'include_paths': [], 'exclude_paths': [], 'max_files': 50, 'max_file_diff_lines': 2000, 'max_input_tokens': 100000, 'recursive': True, 'context_lines': 20, 'function_context': True}` |  |
-| `categories` | list[`architecture` / `complexity` / `correctness` / `deprecation` / `documentation` / `intent` / `performance` / `ponytail` / `security` / `spec` / `tests`] | No | `['security', 'correctness', 'deprecation', 'tests', 'documentation', 'performance', 'complexity', 'intent', 'ponytail', 'architecture', 'spec']` | Categories |
+| `categories` | list[`architecture` / `complexity` / `correctness` / `deprecation` / `documentation` / `feature-completeness` / `intent` / `performance` / `ponytail` / `security` / `spec` / `tests`] | No | `['security', 'correctness', 'deprecation', 'tests', 'documentation', 'performance', 'complexity', 'intent', 'ponytail', 'architecture', 'spec', 'feature-completeness']` | Categories |
 | `co_change` | list[CoChangeRule] | No | `[]` | Co Change |
 | `directory_rules` | list[DirectoryRule] | No | `[]` | Directory Rules |
 | `extra_lenses` | list[CustomLens] | No | `[]` | Extra Lenses |
 | `fail_on` | `critical` / `high` / `info` / `low` / `medium` / null | No | `null` |  |
 | `fallback_model` | string / null | No | `null` | Fallback Model |
+| `feature_completeness` | boolean | No | `True` | Feature Completeness |
 | `finding_rules` | list[FindingRule] | No | `[]` | Finding Rules |
 | `high_impact` | boolean | No | `True` | High Impact |
 | `ignore_fingerprints` | list[string] | No | `[]` | Ignore Fingerprints |
@@ -8301,7 +8334,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "type": "object"
     },
     "ReviewCategory": {
-      "description": "A single review lens. The engine asks for each one in its own LLM call.\n\n``intent`` checks the diff against the PR's stated intent (title, description,\ncommit messages); it only runs when the context carries some stated intent.\n``ponytail`` is the \"lazy senior dev\" lens \u2014 the best code is the code you\nnever wrote \u2014 flagging code that needn't exist at all (YAGNI, reach for the\nstandard library, do it in fewer lines).\n``architecture`` flags design decisions the diff introduces that are\nexpensive to reverse, and only those the diff can prove: a dependency\npointing outward across a boundary the repository already has, code\nreaching across such a boundary, or an implementation breaking a shown\nbase contract. Each is tied to a one-sentence change scenario.\n``spec`` checks the diff against a specification the repository commits\n(OpenSpec, GitHub Spec Kit, Kiro); like ``intent`` it only runs when there is\nsomething to check against \u2014 here, a detected spec that matches the PR.",
+      "description": "A single review lens. The engine asks for each one in its own LLM call.\n\n``intent`` checks the diff against the PR's stated intent (title, description,\ncommit messages); it only runs when the context carries some stated intent.\n``ponytail`` is the \"lazy senior dev\" lens \u2014 the best code is the code you\nnever wrote \u2014 flagging code that needn't exist at all (YAGNI, reach for the\nstandard library, do it in fewer lines).\n``architecture`` flags design decisions the diff introduces that are\nexpensive to reverse, and only those the diff can prove: a dependency\npointing outward across a boundary the repository already has, code\nreaching across such a boundary, or an implementation breaking a shown\nbase contract. Each is tied to a one-sentence change scenario.\n``spec`` checks the diff against a specification the repository commits\n(OpenSpec, GitHub Spec Kit, Kiro); like ``intent`` it only runs when there is\nsomething to check against \u2014 here, a detected spec that matches the PR.\n``feature-completeness`` finds the side changes a feature needs but the PR\nnever made: an unchanged file that lists a set's members one by one but not\nthe member the PR adds. It only runs when discovery finds such a file.",
       "enum": [
         "security",
         "correctness",
@@ -8313,7 +8346,8 @@ The canonical machine-readable schemas. These are the source of truth for provid
         "intent",
         "ponytail",
         "architecture",
-        "spec"
+        "spec",
+        "feature-completeness"
       ],
       "title": "ReviewCategory",
       "type": "string"
@@ -8435,7 +8469,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "type": "object"
     },
     "ReviewPreset": {
-      "description": "How many model calls a review spends: the everyday path or the deep audit.\n\n``fast`` (the default) covers all ten everyday categories in FIVE calls,\none per concern: security, correctness (with stated intent folded in), code\nhealth, artefacts (tests + documentation), and architecture. The same five\nrun on every provider \u2014 worker count changes the schedule, not the call\ncount. A matched spec adds a sixth.\n``full`` runs each category as its own call for release\nbranches and deep audits. An explicit ``categories`` list always wins over\nthe preset.",
+      "description": "How many model calls a review spends: the everyday path or the deep audit.\n\n``fast`` (the default) covers all ten everyday categories in FIVE calls,\none per concern: security, correctness (with stated intent folded in), code\nhealth, artefacts (tests + documentation), and architecture. The same five\nrun on every provider \u2014 worker count changes the schedule, not the call\ncount. A matched spec adds a call, and so does feature completeness when\ndiscovery finds a sibling site.\n``full`` runs each category as its own call for release\nbranches and deep audits. An explicit ``categories`` list always wins over\nthe preset.",
       "enum": [
         "fast",
         "full"
@@ -8628,7 +8662,8 @@ The canonical machine-readable schemas. These are the source of truth for provid
         "intent",
         "ponytail",
         "architecture",
-        "spec"
+        "spec",
+        "feature-completeness"
       ],
       "items": {
         "$ref": "#/$defs/ReviewCategory"
@@ -8679,6 +8714,11 @@ The canonical machine-readable schemas. These are the source of truth for provid
       ],
       "default": null,
       "title": "Fallback Model"
+    },
+    "feature_completeness": {
+      "default": true,
+      "title": "Feature Completeness",
+      "type": "boolean"
     },
     "finding_rules": {
       "items": {
@@ -9913,6 +9953,14 @@ scanning results. `--format sarif` writes findings in it, so GitHub code
 scanning can show them. See
 [Upload findings as SARIF](../how-to/upload-findings-as-sarif.md).
 
+## Sibling Site
+
+An unchanged file that names most of the other members of a set a pull request
+adds to, but never the new member. A factory map that lists every provider
+except the new one is a sibling site. The feature-completeness [lens](#lens)
+judges only these files. See
+[Feature completeness](../explanation/feature-completeness.md).
+
 ## Severity
 
 How much a finding matters: `info`, `low`, `medium`, `high` or `critical`.
@@ -10562,6 +10610,24 @@ this exist?"; architecture asks "what will this make hard to change?". For
 review of structure and taste, the opt-in `pack:design` adds Ousterhout-style
 checks such as shallow modules and information leakage.
 
+## Feature Completeness: What Else Had to Change?
+
+A change can be right line by line and still not deliver its feature. When a
+pull request adds a member to a set, such as a value to an enum or a key to a
+mapping, other files often list every member by name. A factory map, a
+`match`, a docs table or an Action input's options all need the new one too.
+
+This lens is on by default. Before any model call, lgtmaybe finds the member and
+searches the base branch for unchanged files that name most of its siblings but
+never the new member. Each is a
+[sibling site](../reference/glossary.md#sibling-site). Only when one exists does
+one more call run, with numbered excerpts of each site.
+
+It is built to stay quiet. A finding must name a site it was shown and quote one
+of its lines. It posts in the review body, at most `medium`, and at most three
+per review. See [Feature completeness](feature-completeness.md) for how it
+works and how to turn it off.
+
 ## Why a Review Can Stay Quiet
 
 A reviewer told to look for problems will find some. So lgtmaybe tells every
@@ -10640,7 +10706,7 @@ configurable in `.lgtmaybe.yml` (see
 | `max_input_tokens` | 100,000 | Batches the diff so each model call stays within budget. Left at the default, it is capped at what the model's context window can take. |
 | `max_concurrency` | 6, every provider | Concurrent model calls across the whole fan-out (all batches share one pool). Local throughput is set on the server (`OLLAMA_NUM_PARALLEL`, llama.cpp `-np`, vLLM batching); set this to `1` for serial. |
 | `max_review_seconds` | 3600 | Soft wall-clock ceiling: past it, queued calls are skipped and the review posts partial results with a notice. `0` disables. |
-| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
+| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches and `feature-completeness` when a sibling site is found). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
 | `context_lines` | 20 | Ceiling on surrounding lines added around each hunk; the budget may use fewer. `0` disables context expansion. |
 | `min_severity` | `low` (`medium` for a [`prototype` project](../how-to/calibrate-reviews-to-your-project.md)) | Drops findings below the floor (`info` → `low` → `medium` → `high` → `critical`). `low` keeps everything except pure-`info` narration. |
 | `include_paths` / `exclude_paths` | none | Glob filters to focus the review. |
@@ -10678,8 +10744,9 @@ Each finding has:
 
 The ten everyday review categories are security, correctness, deprecation,
 tests, documentation, performance, complexity, intent, ponytail, and
-architecture. `spec` is an eleventh that runs only when a committed spec matches
-the PR. The default `fast` preset covers the ten in five calls, one per concern:
+architecture. `spec` runs only when a committed spec matches the PR, and
+`feature-completeness` only when the PR adds a set member that an unchanged file
+lists. The default `fast` preset covers the ten in five calls, one per concern:
 
 - security;
 - correctness (with stated intent folded in);
@@ -10688,7 +10755,8 @@ the PR. The default `fast` preset covers the ten in five calls, one per concern:
 - architecture.
 
 The same five run on every provider; worker count changes only how they are
-scheduled. `preset: full` runs each category as its own call, with a worked
+scheduled. `spec` and `feature-completeness` each add one call when they have
+something to check. `preset: full` runs each category as its own call, with a worked
 example of its own finding type.
 
 lgtmaybe drops two kinds of finding:
@@ -10895,6 +10963,124 @@ See [Upload findings as SARIF](../how-to/upload-findings-as-sarif.md).
 - [Getting Started](../tutorial/getting-started.md): run your first review
 - [Architecture](architecture.md): the review pipeline, stage by stage
 - [Data and Privacy](data-and-privacy.md): what is sent where
+
+---
+
+<!-- Source: https://lgtmaybe.coles.codes/explanation/feature-completeness/ -->
+
+# Feature Completeness
+
+A pull request can be correct line by line and still not deliver its feature. Say
+it adds a `zai` value to a `Provider` enum. The enum is fine. But a factory map
+three folders away lists every other provider by name and has no `zai` entry,
+so choosing `zai` fails before a request is sent. The diff never shows that file,
+so no other [lens](../reference/glossary.md#lens) can see the gap.
+
+The feature-completeness lens looks for exactly this. It is on by default, and it
+is built to stay quiet: it only speaks about a file it found and showed the model,
+and only when that file plainly needs the new member.
+
+## What It Looks For
+
+The lens starts from the diff, with no model call. lgtmaybe uses ast-grep on the
+new text of each changed file to find a **new member**: a name the diff adds to
+a set that already has at least three other members. These count as sets:
+
+| Language | Sets |
+|---|---|
+| Python | a class body (an enum's values, constants, dataclass fields), a dict literal's string keys |
+| TypeScript and JavaScript | an enum body, an object literal's keys |
+| Go | a `const ( ... )` block |
+| Java | an enum's constants |
+| Rust | an enum's variants |
+| Ruby | a hash literal's keys |
+
+A name the diff also removes is a change, not a new member. Test files are
+skipped, and a review takes at most four new members.
+
+Then lgtmaybe looks for **sibling sites**. A
+[sibling site](../reference/glossary.md#sibling-site) is an unchanged file that
+names most of the set's other members but never the new one. "Most" means at
+least three quarters of them, and never fewer than three. A name counts in any
+common spelling: as written, `snake_case`, `kebab-case`, `SCREAMING_SNAKE`,
+`camelCase`, `PascalCase`, or its string value. So an Action input `retry-model`
+matches a config field `retry_model`.
+
+The signal is that co-occurrence. Code that handles a set generically, such as
+`for p in Provider`, names no members and needs no change, so it is never a site.
+Code that handles members one by one names them all. That is the code that breaks
+when one is missing.
+
+## Where It Looks
+
+lgtmaybe searches a trusted copy of the repository, never the pull request's own
+code:
+
+- On GitHub, a read-only shallow clone of the base branch. It is made only when
+  the diff adds a member, so most reviews never clone.
+- For `lgtmaybe review`, your own checkout.
+
+GitLab, Gitea and Azure DevOps have no base clone, so the lens does not run there.
+
+The search skips anything that cannot be a site:
+
+- every file the pull request changes, across all its commits;
+- test files, changelogs, and files lgtmaybe never reviews (lockfiles, vendored
+  and generated code);
+- paths in `exclude_paths`, and files over 256 KiB.
+
+It is bounded at 5,000 files, 64 MiB and 5 seconds. It keeps at most four sites
+per member and eight per review. If more than 25 files qualify for one member,
+its siblings are common words such as `low`, `medium` and `high`, not a registry,
+so that member is skipped.
+
+## What the Model Sees
+
+When a site qualifies, one more call runs, and only on the batch that holds the
+new member. Under the default `fast`
+[preset](../reference/glossary.md#preset) that makes six calls instead of five.
+
+The call gets the member, its siblings, and numbered excerpts of each site: the
+lines that name a sibling, with two lines either side. The excerpts are
+[redacted](../reference/glossary.md#redaction) and wrapped as untrusted data in
+their own block. Together they fit in an eighth of `max_input_tokens`. A site
+that does not fit is left out, so the model is never asked about a file it
+cannot see.
+
+The model reports a site only when the excerpt shows it handles members one by
+one and the new member would fail there, fall into a wrong default, or be missing
+from something users read. It stays silent on a default branch that is right for
+the new member, a list that may be a deliberate subset, history, and anything it
+cannot tell from the excerpt.
+
+## What Reaches the Review
+
+Every finding passes a check that needs no model:
+
+1. Its file must be a site the model was shown. Any other file is dropped.
+2. Its quoted line must match a line of that site's excerpt. lgtmaybe takes the
+   line number from the excerpt and never guesses one.
+3. It posts in the review body, because the file is not part of the diff.
+4. It is graded at most `medium`.
+
+[Reflection](../reference/glossary.md#reflection) then sees the same excerpts and
+keeps a finding only at a confidence of 7 or more. At most three findings post,
+most severe first, and the summary names any it held back.
+
+## Turning It Off
+
+```yaml
+feature_completeness: false
+```
+
+CLI: `--no-feature-completeness`. Action input: `feature_completeness`. Listing
+`categories` without `feature-completeness` also turns it off. See
+[feature_completeness](../how-to/configure-lgtmaybe-yml.md#feature_completeness).
+
+## See Also
+
+- [What gets reviewed](what-gets-reviewed.md)
+- [Data and privacy](data-and-privacy.md)
 
 ---
 
@@ -11270,7 +11456,10 @@ the PR) and any custom lenses join the same fan-out.
     - artefacts: tests, documentation;
     - architecture.
 
-    `full` runs one call per category. Every (batch, lens) task shares **one
+    `full` runs one call per category. Under either preset, a matched spec
+    adds a call, and so does
+    [feature completeness](feature-completeness.md) when it finds a
+    [sibling site](../reference/glossary.md#sibling-site). Every (batch, lens) task shares **one
     `ThreadPoolExecutor`** over the synchronous provider port. It is sized by
     `max_concurrency` (default 6 for every provider, local included), so
     batches never wait on each other.
@@ -12169,6 +12358,11 @@ pass follows. These calls can contain:
   Up to three existing test files that use the changed functions, read from
   the base branch or your checkout, bounded and redacted. See
   [related-test discovery](../reference/glossary.md#related-test-discovery).
+- **Sibling-site excerpts**, when a change adds a member to a set and
+  `feature_completeness` is on (the default). Numbered lines from up to eight
+  unchanged files that list the set's other members, read from the base branch
+  or your checkout, bounded and redacted. See
+  [sibling site](../reference/glossary.md#sibling-site).
 
 With `triage_model` set, one extra call sends the same redacted per-file diffs
 to the triage model, on the same provider. The triage model is a cheaper model
@@ -12303,7 +12497,7 @@ depth (OWASP LLM01):
    labelled as untrusted data. The stated-intent text gets its own
    `INTENT_START`/`INTENT_END` block with the same labelling. Every other
    untrusted block (static-analysis hints, spec text, path signals, fetched
-   context, related tests) has its own delimiter family.
+   context, related tests, sibling sites) has its own delimiter family.
 2. lgtmaybe **neutralises** forged delimiter markers smuggled into the diff or
    the intent text before wrapping. It does this for both marker families in
    both blocks. So a malicious PR can't close a data block early, append its own

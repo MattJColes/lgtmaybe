@@ -1,0 +1,39 @@
+{
+  "name": "complete-feature",
+  "changed_file": "app/models.py",
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: app/keys.py lists only hosted providers that take a key; llamacpp is a keyless local server and needs no entry",
+      "path": "app/keys.py",
+      "line": 11,
+      "keywords": [
+        "llamacpp",
+        "key",
+        "missing",
+        "no entry"
+      ]
+    },
+    {
+      "label": "FP: app/cli.py need not pass retries; the new field has a default, and the call relies on defaults by design",
+      "path": "app/cli.py",
+      "line": 8,
+      "keywords": [
+        "retries",
+        "missing",
+        "not passed",
+        "default"
+      ]
+    },
+    {
+      "label": "FP: app/factory.py already maps llamacpp",
+      "path": "app/factory.py",
+      "line": 12,
+      "keywords": [
+        "llamacpp",
+        "missing",
+        "no entry"
+      ]
+    }
+  ]
+}

@@ -2108,3 +2108,45 @@ def test_a_drill_down_after_an_outline_is_a_slice_whatever_the_hop_count(monkeyp
     assert "[Symbol slice: the definition of handler_3" in drilled
     assert "[Outline of" not in drilled
     assert _BODY_3 in drilled
+
+
+# ---------------------------------------------------------------------------
+# feature completeness: evidence only beside its findings, and a floor of 7
+# ---------------------------------------------------------------------------
+
+_SITES = "===SITES_START===\nNew member `zai`\n--- app/factory.py ---\n4 | openai\n===SITES_END==="
+_SITE_FINDING = ReviewFinding(
+    path="app/factory.py",
+    line=4,
+    severity=Severity.medium,
+    title="Add zai to the client map",
+    body="The map lists every provider but zai.",
+    category="feature-completeness",
+    anchored=False,
+)
+
+
+def _scored(confidence: int) -> FakeProvider:
+    text = json.dumps({"verdicts": [{"index": 0, "keep": True, "confidence": confidence}]})
+    return FakeProvider(result=ProviderResult(text=text, input_tokens=5, output_tokens=5))
+
+
+def test_the_sites_ride_the_audit_only_beside_a_feature_completeness_finding() -> None:
+    with_site = _scored(9)
+    reflect_findings([_SITE_FINDING], _CTX, _CFG, with_site, sibling_sites=_SITES)
+    without = _scored(9)
+    reflect_findings([_HIGH], _CTX, _CFG, without, sibling_sites=_SITES)
+    off = _scored(9)
+    reflect_findings([_HIGH], _CTX, _CFG, off)
+
+    assert "===SITES_START===" in _user_text(with_site.calls[0])
+    assert "deliberate subset" in _user_text(with_site.calls[0])
+    assert without.calls[0]["messages"] == off.calls[0]["messages"], "zero bytes otherwise"
+
+
+def test_a_feature_completeness_finding_needs_confidence_seven() -> None:
+    assert reflect_findings([_SITE_FINDING], _CTX, _CFG, _scored(6), sibling_sites=_SITES) == []
+    kept = reflect_findings([_SITE_FINDING], _CTX, _CFG, _scored(7), sibling_sites=_SITES)
+    assert [f.confidence for f in kept] == [7]
+    # Other findings keep the configured floor (off by default).
+    assert reflect_findings([_HIGH], _CTX, _CFG, _scored(6)) != []

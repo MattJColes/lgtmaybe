@@ -68,6 +68,11 @@ pass follows. These calls can contain:
   Up to three existing test files that use the changed functions, read from
   the base branch or your checkout, bounded and redacted. See
   [related-test discovery](../reference/glossary.md#related-test-discovery).
+- **Sibling-site excerpts**, when a change adds a member to a set and
+  `feature_completeness` is on (the default). Numbered lines from up to eight
+  unchanged files that list the set's other members, read from the base branch
+  or your checkout, bounded and redacted. See
+  [sibling site](../reference/glossary.md#sibling-site).
 
 With `triage_model` set, one extra call sends the same redacted per-file diffs
 to the triage model, on the same provider. The triage model is a cheaper model
@@ -202,7 +207,7 @@ depth (OWASP LLM01):
    labelled as untrusted data. The stated-intent text gets its own
    `INTENT_START`/`INTENT_END` block with the same labelling. Every other
    untrusted block (static-analysis hints, spec text, path signals, fetched
-   context, related tests) has its own delimiter family.
+   context, related tests, sibling sites) has its own delimiter family.
 2. lgtmaybe **neutralises** forged delimiter markers smuggled into the diff or
    the intent text before wrapping. It does this for both marker families in
    both blocks. So a malicious PR can't close a data block early, append its own

@@ -59,12 +59,15 @@ from lgtmaybe.engine import (
     FileFetcher,
     LLMReviewEngine,
     ReferenceCorpus,
+    SiteCorpus,
     SymbolResolver,
     build_reference_corpus,
+    build_site_corpus,
     build_symbol_resolver,
     concurrency_cap,
     request_interrupt,
 )
+from lgtmaybe.engine.lenses import feature_completeness_wanted
 from lgtmaybe.engine.profiling import profiler
 from lgtmaybe.gitea import GiteaGateway
 from lgtmaybe.github import RestGitHubGateway
@@ -297,6 +300,7 @@ def build_provider_engine(
     fetch_file: FileFetcher | None = None,
     resolve_symbol: SymbolResolver | None = None,
     related_tests: ReferenceCorpus | None = None,
+    sibling_sites: SiteCorpus | None = None,
 ) -> tuple[LLMReviewEngine, ProviderClient]:
     """Resolve credentials and build the provider + engine from config + runtime.
 
@@ -409,6 +413,7 @@ def build_provider_engine(
         fetch_file=fetch_file,
         resolve_symbol=resolve_symbol,
         related_tests=related_tests,
+        sibling_sites=sibling_sites,
     )
     return engine, provider
 
@@ -470,12 +475,21 @@ def build_review_context(
         if cfg.related_tests and isinstance(github, SupportsBaseCheckout)
         else None
     )
+    # Feature completeness walks that same BASE tree for unchanged files that list
+    # a set's members. The root resolves lazily, so the clone happens only when
+    # the diff adds a member; a forge with no base checkout wires nothing.
+    sibling_sites = (
+        build_site_corpus(github.base_checkout_root)
+        if feature_completeness_wanted(cfg) and isinstance(github, SupportsBaseCheckout)
+        else None
+    )
     engine, provider = build_provider_engine(
         cfg,
         runtime,
         fetch_file=fetch_file,
         resolve_symbol=resolve_symbol,
         related_tests=related_tests,
+        sibling_sites=sibling_sites,
     )
     return github, engine, provider
 
@@ -508,12 +522,15 @@ def run_local_review(
     resolve_symbol = build_symbol_resolver(local_repo_root) if cfg.symbol_resolution else None
     # Related tests come from that same worktree: the user's own checkout.
     related_tests = build_reference_corpus(local_repo_root) if cfg.related_tests else None
+    # And so do feature-completeness sites.
+    sibling_sites = build_site_corpus(local_repo_root) if feature_completeness_wanted(cfg) else None
     engine, _provider = build_provider_engine(
         cfg,
         runtime,
         fetch_file=fetch_file,
         resolve_symbol=resolve_symbol,
         related_tests=related_tests,
+        sibling_sites=sibling_sites,
     )
     try:
         ctx = local_pr_context(base=base, working=working, uncommitted=uncommitted)

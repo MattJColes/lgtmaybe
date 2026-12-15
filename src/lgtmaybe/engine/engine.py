@@ -44,6 +44,13 @@ from .astgrep import SymbolResolver
 from .cochange import co_change_breaks, co_change_findings
 from .compress import count_tokens
 from .conflicts import resolve_conflicts
+from .feature_completeness import (
+    SiteCorpus,
+    SiteEvidence,
+    cap_findings,
+    gate_findings,
+    is_feature_completeness,
+)
 from .injection import wrap_context, wrap_diff, wrap_earlier, wrap_not_shown, wrap_stack
 from .lenses import _build_lenses, _Lens
 from .notices import (
@@ -94,6 +101,7 @@ from .stages import (
     carry_unbatched_hints,
     directory_context,
     expand_context,
+    feature_completeness_context,
     files_not_visible,
     filter_files,
     lens_ceilings,
@@ -244,6 +252,10 @@ class _PreparedReview:
     # The wrapped related-tests block the tests lens carried, reflection's
     # evidence for a tests finding; "" when the feature found nothing or is off.
     related_tests: str = ""
+    # The sibling-site evidence the feature-completeness lens was shown: the
+    # gate's list of sites and lines, and reflection's evidence. None when the
+    # lens did not run.
+    sibling_sites: SiteEvidence | None = None
 
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -348,6 +360,7 @@ class LLMReviewEngine:
         resolve_symbol: SymbolResolver | None = None,
         workspace_root: Path | None = None,
         related_tests: ReferenceCorpus | None = None,
+        sibling_sites: SiteCorpus | None = None,
     ) -> None:
         self._provider = provider
         # The checked-out repository the engine may READ from: directory-rule
@@ -372,6 +385,10 @@ class LLMReviewEngine:
         # reference a changed function. None (a forge with no base checkout, or
         # ast-grep missing) skips the feature with zero prompt bytes.
         self._related_tests = related_tests
+        # Optional corpus for feature-completeness discovery: the same trusted
+        # tree, walked for unchanged files that list a set's members but not the
+        # one the diff adds. None skips the lens with zero prompt bytes.
+        self._sibling_sites = sibling_sites
 
     def _recovery(self) -> SupportsRecovery | None:
         """The adapter's recovery steps, or None when it offers none.
@@ -555,10 +572,23 @@ class LLMReviewEngine:
         #     by construction, so every gateway puts them in the review body.
         all_findings = findings + prepared.scan_findings + co_change
 
+        # 5d. Feature-completeness findings point at an unchanged sibling site,
+        #     never a diff line, so they skip the snap: the gate keeps one only on
+        #     a site the lens was shown, at a line of its excerpt, and unanchors
+        #     it so every gateway posts it in the review body. Their sites are
+        #     exempt from the unanchored floor, like a confirmed lockfile hint.
+        sited = gate_findings(
+            [f for f in all_findings if is_feature_completeness(f)], prepared.sibling_sites
+        )
+        all_findings = [f for f in all_findings if not is_feature_completeness(f)]
+
         with profiler.stage("snap"):
             all_findings, hinted_no_line_paths = _snap_to_diff(
                 all_findings, ctx, prepared, reviewed_diff
             )
+        all_findings += sited
+        if sited:
+            hinted_no_line_paths |= {f.path for f in sited}
         all_findings, off_diff = _scope_scans(all_findings)
         with profiler.stage("suppress"):
             all_findings, suppressed = _suppress(all_findings, cfg, ctx)
@@ -598,6 +628,9 @@ class LLMReviewEngine:
 
         with profiler.stage("filter"):
             filtered = _apply_floors(all_findings, cfg, hinted_no_line_paths)
+        # 9c. At most three feature-completeness findings post; the summary names
+        #     the rest. Last, so the cap counts only what would otherwise post.
+        filtered, completeness_cut = cap_findings(filtered)
 
         return filtered, _summarise(
             ctx,
@@ -612,6 +645,7 @@ class LLMReviewEngine:
             reflection_skipped=reflection_skipped,
             reflection_trimmed=bool(reflection_notices),
             risk=risk,
+            completeness_cut=completeness_cut,
         )
 
     def _reflect(
@@ -675,6 +709,9 @@ class LLMReviewEngine:
                         # auditor's only evidence for a file the diff never shows.
                         scan_hints=prepared.unbatched,
                         related_tests=prepared.related_tests,
+                        sibling_sites=(
+                            prepared.sibling_sites.block if prepared.sibling_sites else ""
+                        ),
                         notices=reflection_notices,
                     )
         return findings, reflection_skipped, reflection_notices
@@ -730,6 +767,9 @@ class LLMReviewEngine:
         lenses, related_tests = related_tests_context(
             file_patches, ctx, cfg, lenses, self._related_tests
         )
+        lenses, sibling_sites = feature_completeness_context(
+            file_patches, ctx, cfg, lenses, self._sibling_sites
+        )
         file_patches = expand_context(file_patches, ctx, cfg)
         batches = batch_patches(file_patches, lenses, cfg)
         dir_contents = directory_context(cfg, self._workspace_root)
@@ -780,6 +820,7 @@ class LLMReviewEngine:
             spec_unfit=list(spec.unfit),
             spec_reviewed=clean_spec is not None,
             related_tests=related_tests,
+            sibling_sites=sibling_sites,
         )
 
     def _arm_calls(
@@ -845,6 +886,9 @@ class LLMReviewEngine:
                     ),
                 )
                 for lens in lenses
+                # A lens bound to some paths (feature completeness: the files
+                # adding a member) runs only on the batches holding one.
+                if lens.only_paths is None or lens.only_paths & batch_paths
             ]
             per_batch.append((warm, batch_calls))
         return per_batch
@@ -1373,6 +1417,7 @@ def _summarise(
     reflection_skipped: str | None,
     reflection_trimmed: bool,
     risk: RiskAssessment | None,
+    completeness_cut: Sequence[ReviewFinding] = (),
 ) -> str:
     """The summary for the *filtered* findings: the summary line, every notice, the markers."""
     cfg = prepared.cfg
@@ -1416,6 +1461,7 @@ def _summarise(
             spec_unfit=prepared.spec_unfit,
             spec_reviewed=prepared.spec_reviewed,
             reflection_trimmed=reflection_trimmed,
+            completeness_cut=[f.path for f in completeness_cut],
         )
     )
     return _compose_summary(
