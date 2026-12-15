@@ -77,7 +77,8 @@ and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
 With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead. Run
 `ukisai/Swift-Qwen4-35B-A3B` on Basalt with `--kv nvfp4`: it scores best
 locally and runs on cards down to 16 GB. It is about twice as fast as
-`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM. [Choose a review model](choose-a-review-model.md#local-models)
+`RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM. The
+[benchmark archive](../reference/model-benchmark-archive.md#local-models-on-lgtmaybe-3x)
 compares them.
 
 Smaller models work too, but accuracy falls off. You will miss subtler

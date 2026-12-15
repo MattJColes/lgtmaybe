@@ -101,7 +101,7 @@ jobs:
           # z-ai/glm-5.3-flash). Cheap enough to run on every PR, which is what
           # a per-PR dogfood needs: a pricier model exhausts the key's monthly
           # limit, and OpenRouter then rejects each call with a 402. It is the
-          # pinned 1017 snapshot, the exact id docs/how-to/choose-a-review-model.md
+          # pinned 1017 snapshot, the exact id docs/reference/model-benchmark-archive.md
           # scores (77.3% breadth, 61.3% long horizon, 84.4% recall on large
           # diffs), so the reviews here come from a measured model, and a
           # floating alias cannot move the model under the dogfood unannounced.
