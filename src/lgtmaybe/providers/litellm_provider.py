@@ -1325,7 +1325,7 @@ class LiteLLMProvider:
         asks whether an escalation is on offer, then spends it — rather than
         re-billing the primary to reach the adapter's own fallback branch.
         """
-        return self.fallback_model
+        return None if self.fallback_model == self.model else self.fallback_model
 
     def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
         # Adapter-owned options, popped BEFORE the merge so neither can reach
@@ -1354,7 +1354,9 @@ class LiteLLMProvider:
         try:
             return self._complete_with_retry(messages, effective_model, **merged)
         except Exception as exc:
-            if self.fallback_model is None:
+            # Triage and reflection may already be using the fallback even when
+            # the review model differs. Don't give that same call a second budget.
+            if self.fallback_model is None or self.fallback_model == effective_model:
                 raise
             if model_override is not None:
                 # This call IS the escalation. Falling back from it would send the
