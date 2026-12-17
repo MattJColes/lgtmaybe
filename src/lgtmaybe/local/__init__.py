@@ -95,23 +95,14 @@ def local_pr_context(
         base_sha = head_sha  # base and head are both HEAD — resolved once above
         commit_messages: list[str] = []
     else:
-        if base and not _ref_exists(cwd, base):
-            # git's own message advises `--`, which lgtmaybe cannot take.
-            raise ValueError(
-                f"base ref {base!r} not found; check the name, or run `git fetch` "
-                "and name the remote branch (e.g. --base origin/main)"
-            )
-        base_ref = base or default_base(cwd)
+        _, commit = _resolve_base(cwd, base)
+        base_sha = commit or head_sha
+        commit_messages = _commit_subjects(cwd, base_sha)
         if working:
-            merge_base = _git(cwd, "merge-base", base_ref, "HEAD").strip()
-            spec = merge_base
-            base_sha = merge_base
+            base_sha = _git(cwd, "merge-base", base_sha, "HEAD").strip()
+            spec = base_sha
         else:
-            spec = f"{base_ref}...HEAD"
-            base_sha = _git(cwd, "rev-parse", base_ref).strip()
-        # Commit names are the local stated intent — the CLI counterpart to a PR
-        # title — feeding the intent lens. Empty when HEAD sits on the base.
-        commit_messages = _commit_subjects(cwd, base_ref)
+            spec = f"{base_sha}...HEAD"
 
     diff = _git(cwd, "diff", *_DIFF_FORMAT, spec)
     changed_files = [path for path, _patch in split_by_file(diff, []) if path != "unknown"]
@@ -339,22 +330,29 @@ def default_base(cwd: Path | None) -> str:
     main. So prefer the remote-tracking refs before any local branch, and end
     at HEAD (an empty comparison) rather than failing.
     """
-    try:
-        return _git(cwd, "rev-parse", "--abbrev-ref", "origin/HEAD").strip()
-    except ValueError:
-        pass
-    for candidate in ("origin/main", "origin/master", "main", "master"):
-        if _ref_exists(cwd, candidate):
-            return candidate
-    return "HEAD"
+    ref, _ = _resolve_base(cwd, None)
+    if ref == "origin/HEAD":
+        return _git(cwd, "rev-parse", "--abbrev-ref", ref).strip()
+    return ref
 
 
-def _ref_exists(cwd: Path | None, ref: str) -> bool:
-    try:
-        _git(cwd, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
-    except ValueError:
-        return False
-    return True
+def _resolve_base(cwd: Path | None, base: str | None) -> tuple[str, str | None]:
+    """Resolve the base once. A missing default uses the caller's existing HEAD commit."""
+    refs = (base,) if base else ("origin/HEAD", "origin/main", "origin/master", "main", "master")
+    for ref in refs:
+        try:
+            sha = _git(
+                cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}"
+            )
+        except ValueError:
+            continue
+        return ref, sha.strip()
+    if not base:
+        return "HEAD", None
+    raise ValueError(
+        f"base ref {base!r} not found; check the name, or run `git fetch` "
+        "and name the remote branch (e.g. --base origin/main)"
+    )
 
 
 def _repo_name(cwd: Path | None) -> str:
