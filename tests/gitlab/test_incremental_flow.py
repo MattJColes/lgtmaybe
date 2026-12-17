@@ -66,7 +66,12 @@ def _discussion(thread_id: str, path: str, fingerprint: str) -> dict[str, Any]:
     }
 
 
-def _stub_mr(*, commits: list[dict[str, Any]] | None = None, notes_sha: str = LAST):
+def _stub_mr(
+    *,
+    commits: list[dict[str, Any]] | None = None,
+    notes_sha: str | None = LAST,
+    hunk: str = INCREMENT_HUNK,
+):
     respx.get(MR_URL).mock(
         return_value=httpx.Response(
             200,
@@ -103,13 +108,14 @@ def _stub_mr(*, commits: list[dict[str, Any]] | None = None, notes_sha: str = LA
             ],
         )
     )
+    stamp = f"\n<!-- lgtmaybe-reviewed:{notes_sha} -->" if notes_sha else ""
     respx.route(method="GET", url__startswith=f"{MR_URL}/notes").mock(
         return_value=httpx.Response(
             200,
             json=[
                 {
                     "id": 55,
-                    "body": f"summary\n\n<!-- lgtmaybe -->\n<!-- lgtmaybe-reviewed:{notes_sha} -->",
+                    "body": f"summary\n\n<!-- lgtmaybe -->{stamp}",
                     "author": BOT,
                 }
             ],
@@ -128,7 +134,7 @@ def _stub_mr(*, commits: list[dict[str, Any]] | None = None, notes_sha: str = LA
                         "new_path": "app.py",
                         "a_mode": "100644",
                         "b_mode": "100644",
-                        "diff": INCREMENT_HUNK,
+                        "diff": hunk,
                     }
                 ],
                 "compare_timeout": False,
@@ -197,6 +203,33 @@ def test_a_follow_up_push_reviews_only_the_increment_and_resolves_only_what_it_t
     assert routes["thread-app"].called, "outdated, re-reviewed, validated fixed"
     assert not routes["thread-other"].called, "its file was untouched, so no evidence"
     assert _summary_body(routes["summary"]).endswith(f"<!-- lgtmaybe-reviewed:{HEAD} -->")
+
+
+@respx.mock
+def test_a_fixed_verdict_cannot_close_a_discussion_on_unchanged_context() -> None:
+    routes = _stub_mr(hunk="@@ -1,3 +1,3 @@\n a\n c\n-e\n+d\n")
+
+    run_review(
+        github=_gateway(),
+        engine=RecordingEngine(),
+        cfg=_cfg(),
+        dry_run=False,
+        provider=_both_fixed(),
+    )
+
+    assert not routes["thread-app"].called
+
+
+@respx.mock
+def test_a_later_failure_does_not_overwrite_a_summary_completed_this_run() -> None:
+    routes = _stub_mr(notes_sha=None)
+    gateway = _gateway()
+    run_review(github=gateway, engine=RecordingEngine(), cfg=_cfg(), dry_run=False)
+
+    _post_failure(gateway, RuntimeError("diagram failed"))
+
+    assert _summary_body(routes["summary"]).endswith(f"<!-- lgtmaybe-reviewed:{HEAD} -->")
+    assert "diagram failed" in _summary_body(routes["note"])
 
 
 @respx.mock

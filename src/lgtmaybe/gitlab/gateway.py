@@ -57,7 +57,7 @@ from lgtmaybe.core.diff import (
     is_scannable_manifest,
 )
 from lgtmaybe.core.diffbuild import has_unsafe_path_chars, patch_from_hunks
-from lgtmaybe.core.diffparse import parse_hunk_header, walk_diff
+from lgtmaybe.core.diffparse import walk_diff
 from lgtmaybe.core.head_texts import fetch_head_texts
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import ActiveFinding, PRContext, ReviewFinding, ReviewSubmission
@@ -673,23 +673,27 @@ class GitLabGateway:
 
     def _upsert_note(self, body: str, family: str) -> None:
         """Edit our previous note in this marker family, or post a new one."""
-        existing_id = self._find_note(family)
-        if existing_id is not None:
+        existing = self._own_note(family)
+        if existing is not None and (note_id := existing.get("id")) is not None:
             resp = self._client.put(
-                f"{self._mr_api}/notes/{existing_id}",
+                f"{self._mr_api}/notes/{int(note_id)}",
                 headers=self._headers,
                 json={"body": body},
                 timeout=_TIMEOUT,
             )
-        else:
-            resp = self._client.post(
-                f"{self._mr_api}/notes",
-                headers=self._headers,
-                json={"body": body},
-                timeout=_TIMEOUT,
-            )
+            resp.raise_for_status()
+            # A later failure notice checks the cached summary before overwriting it.
+            existing["body"] = body
+            return
+
+        resp = self._client.post(
+            f"{self._mr_api}/notes",
+            headers=self._headers,
+            json={"body": body},
+            timeout=_TIMEOUT,
+        )
         resp.raise_for_status()
-        if existing_id is None and self._notes_cache is not None:
+        if self._notes_cache is not None:
             # The cache predates this note, so a same-run re-read (a failure
             # notice after a posted summary) must not miss it and post twice.
             try:
@@ -706,20 +710,6 @@ class GitLabGateway:
         if self._notes_cache is None:
             self._notes_cache = self._paginate(f"{self._mr_api}/notes")
         return self._notes_cache
-
-    def _find_note(self, family: str) -> int | None:
-        """The id of our own newest note in ``family``, or None.
-
-        Our own, because anyone can post a note carrying the marker: a planted
-        note as the upsert target would 403 on every run, and its stamp would
-        be carried into ours. No own note, or an unknown identity, means a
-        fresh note is posted.
-        """
-        note = self._own_note(family)
-        if note is None:
-            return None
-        note_id = note.get("id")
-        return int(note_id) if note_id is not None else None
 
     def _carried_marker(self, family: str, pattern: re.Pattern[str]) -> str | None:
         """The stamp already on our own note an upsert in ``family`` will edit.
@@ -747,20 +737,16 @@ class GitLabGateway:
         "Newest" is decided by note id, not list position, so the answer does
         not depend on the order GitLab returns the notes in.
         """
-        candidates = [
+        # Reverse so ties (including missing ids) keep the last listed note.
+        candidates = (
             note
-            for note in self._notes()
-            if family in (body := note.get("body") or "")
+            for note in reversed(self._notes())
+            if not note.get("system")
+            and family in (body := note.get("body") or "")
             and (required is None or required.search(body))
-        ]
-        if not candidates:
-            return None
-        user_id = self._posting_user()
-        if user_id is None:
-            return None
-        return _newest(
-            [note for note in candidates if (note.get("author") or {}).get("id") == user_id]
+            and self._is_ours(note)
         )
+        return max(candidates, key=_note_rank, default=None)
 
     def _posting_user(self) -> int | None:
         """The token's own user id, fetched once per run; None when unknown.
@@ -804,27 +790,21 @@ class GitLabGateway:
     def _is_outdated(self, position: dict[str, Any]) -> bool:
         """Whether the code under a positioned note changed since it was placed.
 
-        GitLab re-positions a note onto each new head while its line survives,
-        so a note still positioned at an older head is one whose code moved. It
-        is outdated when a hunk of the straight diff from that head to ours
-        covers its new-side line (an old-side line the hunk actually spans, so a
-        pure insertion next to the line does not count), or its file was
-        deleted. The note's path is matched against both sides of a rename.
-        Fails closed: an
-        unknown head, a LEFT-side note (pushes do not change the base), a
-        withheld patch, or any compare failure all read as not outdated, so
-        nothing is resolved without evidence.
+        The note's new-side line is on the old side of the comparison from
+        that head to ours. Only a removal counts. A hunk can include unchanged
+        neighbours, even when the only edit is an insertion.
         """
         head = self._head_sha
         posted_at = position.get("head_sha")
         path = position.get("new_path")
         line = position.get("new_line")
-        if not head or not isinstance(posted_at, str) or posted_at == head:
+        if not head or not isinstance(posted_at, str) or not posted_at or posted_at == head:
             return False
-        if not path or not isinstance(line, int):
+        if not isinstance(path, str) or not path or not isinstance(line, int):
             return False
-        diffs = (self._compare(posted_at, head) or {}).get("diffs")
-        if not isinstance(diffs, list):
+        comparison = self._compare(posted_at, head) or {}
+        diffs = comparison.get("diffs")
+        if comparison.get("compare_timeout") or not isinstance(diffs, list):
             return False
         for entry in diffs:
             if not isinstance(entry, dict) or path not in (
@@ -834,12 +814,13 @@ class GitLabGateway:
                 continue
             if entry.get("deleted_file"):
                 return True
-            for raw in (entry.get("diff") or "").split("\n"):
-                hunk = parse_hunk_header(raw)
-                # A zero-length old side (``@@ -5,0 +6,2 @@``) is a pure
-                # insertion: it spans no old line, so it outdates none.
-                if hunk and hunk.old_start <= line < hunk.old_start + hunk.old_len:
-                    return True
+            hunks = entry.get("diff")
+            if not isinstance(hunks, str) or any(entry.get(flag) for flag in _TRUNCATION_FLAGS):
+                continue
+            # Already matched the path. Keep untrusted filenames out of the header.
+            patch = patch_from_hunks(old_path="file", new_path="file", hunks=hunks)
+            if any(kind == "-" and old == line for _, kind, old, _, _ in walk_diff(patch)):
+                return True
         return False
 
     def _thumbs_down_users(self, note_id: int) -> set[int]:
@@ -927,20 +908,10 @@ class GitLabGateway:
         )
 
 
-def _newest(notes: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The newest note, by id (ids grow monotonically), or None.
-
-    Independent of list order, which differs with the notes endpoint's ``sort``
-    parameter. A note without an integer id ranks below any with one; ties keep
-    the later list position.
-    """
-    if not notes:
-        return None
-    ranked = [
-        (note_id if isinstance(note_id := note.get("id"), int) else -1, index)
-        for index, note in enumerate(notes)
-    ]
-    return notes[max(ranked)[1]]
+def _note_rank(note: dict[str, Any]) -> int:
+    """GitLab ids increase with time. A missing id ranks below every real id."""
+    note_id = note.get("id")
+    return note_id if isinstance(note_id, int) else -1
 
 
 def _unusable_increment(comparison: dict[str, Any], base_sha: str, head_sha: str) -> str | None:
