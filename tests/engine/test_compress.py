@@ -80,6 +80,11 @@ def test_count_tokens_returns_int() -> None:
     assert isinstance(count_tokens("hello world"), int)
 
 
+def test_count_tokens_treats_literal_markers_as_ordinary_text() -> None:
+    for name in ("endoftext", "fim_prefix"):
+        assert count_tokens(f"<|{name}|>") > 1
+
+
 def test_count_tokens_scales_with_length() -> None:
     short = count_tokens("x")
     long = count_tokens("x " * 1000)
