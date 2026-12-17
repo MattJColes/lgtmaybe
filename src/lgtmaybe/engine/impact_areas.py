@@ -112,10 +112,14 @@ def path_signals(changed_files: Sequence[str]) -> dict[str, list[str]]:
     word-bounded tokens see ``authMiddleware.ts`` and ``LoginForm.tsx`` as the
     words they are; the original path is what gets reported.
     """
-    probes = {path: (path, _CAMEL_HUMP.sub(r"\1_\2", path)) for path in changed_files}
+    probes = {path: _CAMEL_HUMP.sub(r"\1_\2", path) for path in changed_files}
     signals: dict[str, list[str]] = {}
     for area, pattern in _PATH_RES.items():
-        matched = [path for path in changed_files if any(map(pattern.search, probes[path]))]
+        matched = [
+            path
+            for path, split in probes.items()
+            if pattern.search(path) or (split != path and pattern.search(split))
+        ]
         if matched:
             signals[area] = matched
     return signals
