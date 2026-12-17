@@ -847,6 +847,18 @@ def test_reflect_prompt_asks_for_a_confidence_score() -> None:
     assert "0" in system and "10" in system
 
 
+def test_auditor_receives_compact_findings_in_verdict_order() -> None:
+    provider = _fake_with_verdict({0: True, 1: False})
+
+    reflect_findings([_HIGH, _LOW_CONF], _CTX, _CFG, provider)
+
+    user = _user_text(provider.calls[0])
+    raw = user.split("Findings (indexed from 0):\n")[1].split("\n\n")[0]
+    findings = json.loads(raw)
+    assert raw == json.dumps(findings, separators=(",", ":"))
+    assert [f["title"] for f in findings] == [_HIGH.title, _LOW_CONF.title]
+
+
 def test_auditor_findings_json_excludes_engine_stamped_fields() -> None:
     """The findings JSON sent to the auditor carries only audit-relevant fields.
 

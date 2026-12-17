@@ -157,7 +157,7 @@ def _example_block(
     lead_in: str = "For a diff containing this hunk:",
 ) -> str:
     """Render one worked example: a small hunk and the correct JSON response."""
-    findings_json = json.dumps({"findings": [finding]}, indent=2)
+    findings_json = json.dumps({"findings": [finding]}, separators=(",", ":"))
     return (
         "## Example\n\n"
         f"{lead_in}\n\n"
