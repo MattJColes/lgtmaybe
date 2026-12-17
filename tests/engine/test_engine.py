@@ -234,6 +234,17 @@ class _PerHunkProvider(FakeProvider):
         return ProviderResult(text="[]", input_tokens=10, output_tokens=20)
 
 
+@pytest.mark.parametrize("name", ["endoftext", "fim_prefix"])
+def test_review_preserves_a_literal_tokenizer_marker_in_the_patch(name: str) -> None:
+    line = f"+marker = '<|{name}|>'"
+    ctx = _CTX.model_copy(update={"diff": f"@@ -1 +1,2 @@\n old\n{line}\n"})
+    provider = _provider_for([])
+
+    LLMReviewEngine(provider).review(ctx, make_cfg())
+
+    assert any(line in _user_text(call) for call in _review_calls(provider))
+
+
 def test_recursive_reviews_an_oversize_file_hunk_by_hunk() -> None:
     diff = _multi_hunk_diff("big.py", n_hunks=6, lines_per_hunk=80)
     ctx = PRContext(

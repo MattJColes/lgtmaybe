@@ -49,6 +49,10 @@ within budget are reviewed whole.
 - **WHEN** the file has no hunk boundary to cut at and is over budget
 - **THEN** the hunk itself is sliced to fit, line numbers still binding
 
+#### Scenario: a patch contains a tokenizer marker
+- **WHEN** a changed line includes the literal spelling of a special token
+- **THEN** the engine counts it as ordinary text and keeps the line in the review
+
 ### Requirement: An oversized batch is retried smaller, never repeated
 
 A lens call that exhausts a per-request budget SHALL be retried on smaller
