@@ -90,7 +90,7 @@ fan-out, and fail at start-up naming the login command when it cannot.
 
 `LiteLLMProvider.complete` SHALL enforce the configured request timeout at the
 adapter boundary, retry transient failures within its bounded budget, switch to
-`fallback_model` when the primary is exhausted, and place explicit cache
+`fallback_model` only if its resolved model ID differs, and place explicit cache
 breakpoints on the shared prefix for supported routes. Cache usage SHALL land
 on `ProviderResult`, as SHALL the reasoning-token count where the route reports
 one — on successful calls, not only on the truncated ones that name it as a
@@ -102,7 +102,7 @@ cause, since a ceiling-hitting call offers no healthy call to compare against.
   timeout
 - **THEN** the adapter raises a timeout error reporting the measured wait, and does
   not retry it — an identical request against an identical budget can only fail the
-  same way — while a configured fallback model is still tried
+  same way — while a distinct fallback model is still tried
 
 #### Scenario: the account is out of prepaid credit
 - **WHEN** a route refuses the request because the balance cannot cover it —
@@ -123,7 +123,7 @@ cause, since a ceiling-hitting call offers no healthy call to compare against.
   wasted and a permanent error is not masked as a retryable timeout
 
 #### Scenario: primary model keeps failing
-- **WHEN** retries on the primary model are exhausted and a fallback is set
+- **WHEN** retries on the primary model are exhausted and a distinct fallback is set
 - **THEN** the call completes on the fallback model instead of failing the review
 
 ### Requirement: A caller may own a truncation and name the model
@@ -136,7 +136,7 @@ or lower the thinking budget on the model the user chose — remedies this adapt
 cannot reach. The resolved fallback SHALL be readable, so the caller can spend
 the escalation itself instead of re-billing the primary to reach it; a call that
 already names its model SHALL NOT fall back again, and every failure the caller
-did not claim SHALL still fall back here. Whichever model answered SHALL land on
+did not claim SHALL still try a distinct fallback. The answering model SHALL land on
 `ProviderResult`: it is unknowable outside this adapter, and it is the only
 thing separating a rescued review from an ordinary one.
 <!-- anchor: provider.escalation -->
@@ -147,7 +147,7 @@ thing separating a rescued review from an ordinary one.
 
 #### Scenario: another failure under the same request
 - **WHEN** that call fails for any other reason
-- **THEN** the fallback model is tried as it always was
+- **THEN** a distinct fallback model is still tried
 
 #### Scenario: the escalation itself fails
 - **WHEN** a call naming the model to run on fails
@@ -160,6 +160,11 @@ thing separating a rescued review from an ordinary one.
 #### Scenario: a fallback answered
 - **WHEN** any call completes on a model other than the one asked for
 - **THEN** the result names the model that answered it
+
+#### Scenario: fallback names the same model
+- **WHEN** a call already uses the resolved fallback model
+- **THEN** the adapter keeps the normal retry budget and reports the original failure
+- **AND** the engine gets no escalation target if the review model also matches
 
 ### Requirement: The reasoning spend is reported against what it was drawn from
 

@@ -1598,6 +1598,34 @@ class TestFailFastOnPermanentErrors:
 
 
 class TestFallback:
+    def test_the_same_model_keeps_one_transient_retry_budget(self) -> None:
+        provider = LiteLLMProvider(model="openai/gpt-4o", fallback_model="openai/gpt-4o")
+        with (
+            patch("tenacity.nap.time.sleep"),
+            patch("litellm.completion", side_effect=RuntimeError("transient")) as request,
+            pytest.raises(RuntimeError, match="transient") as caught,
+        ):
+            provider.complete([{"role": "user", "content": "hi"}], "gpt-4o")
+
+        assert request.call_count == attempts_of(caught.value) == _MAX_ATTEMPTS
+
+    def test_a_slot_already_using_the_fallback_pays_for_one_truncation(self) -> None:
+        provider = build_provider(Provider.openrouter, "org/review", fallback_model="org/strong")
+        with patch("litellm.completion", return_value=_truncated_response()) as request:
+            with pytest.raises(ProviderTruncated) as caught:
+                provider.complete([{"role": "user", "content": "hi"}], "org/strong")
+
+        assert request.call_count == attempts_of(caught.value) == 1
+        assert caught.value.output_tokens == 32768
+
+    def test_a_different_slot_can_still_fall_back_to_the_review_model(self) -> None:
+        provider = build_provider(Provider.openrouter, "org/review", fallback_model="org/review")
+        with patch("litellm.completion", side_effect=[_truncated_response(), _fake_response()]):
+            result = provider.complete([{"role": "user", "content": "hi"}], "org/review-mini")
+
+        assert result.model == "openrouter/org/review"
+        assert result.attempts == 2
+
     def test_primary_fails_hard_fallback_model_is_used(self) -> None:
         """After primary exhausts retries, fallback model is tried."""
         fallback_response = _fake_response("fallback result")
@@ -3016,6 +3044,10 @@ class TestExplicitModelOverride:
 
     def test_escalate_model_is_none_without_one_configured(self) -> None:
         assert LiteLLMProvider(model="openrouter/deepseek").escalate_model() is None
+
+    def test_the_primary_model_is_not_an_escalation_target(self) -> None:
+        provider = build_provider(Provider.openrouter, "org/review", fallback_model="org/review")
+        assert provider.escalate_model() is None
 
     def test_an_override_routes_the_call(self) -> None:
         called: list[str] = []
