@@ -102,6 +102,11 @@ SHALL make no model call and print no LGTM; it exits non-zero, naming
 - **WHEN** `lgtmaybe review` runs from a package directory, not the repo root
 - **THEN** it sees the whole worktree, with each file's head text loaded
 
+#### Scenario: the base resembles a Git option or names an annotated tag
+- **WHEN** an annotated tag or a ref starting with a dash resolves to a commit
+- **THEN** the comparison and commit subjects use that commit, and branch
+  mode records the commit ID as its base
+
 ### Requirement: A local review can gate on severity
 
 `lgtmaybe review --fail-on <severity>` SHALL exit with status 3

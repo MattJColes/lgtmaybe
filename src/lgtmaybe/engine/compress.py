@@ -47,7 +47,8 @@ def load_tiktoken_counter() -> Callable[[str], int] | None:
     import tiktoken
 
     encoder = tiktoken.get_encoding("cl100k_base")
-    return lambda text: len(encoder.encode(text))
+    # A diff can spell a special token literally. encode() would reject the whole review.
+    return lambda text: len(encoder.encode_ordinary(text))
 
 
 @lru_cache(maxsize=1)
