@@ -667,3 +667,30 @@ def test_unknown_base_names_the_ref_and_the_fix(repo: Path, working: bool) -> No
     assert "base ref 'nope-branch' not found" in message
     assert "git fetch" in message
     assert "ambiguous argument" not in message
+
+
+def test_annotated_base_tag_records_the_commit_id(repo: Path) -> None:
+    _git(repo, "tag", "-a", "--no-sign", "release", "-m", "release")
+
+    ctx = local_pr_context(base="release", cwd=repo)
+
+    assert ctx.base_sha == _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("working", [False, True])
+def test_base_ref_is_data_even_when_it_looks_like_a_git_option(repo: Path, working: bool) -> None:
+    _git(repo, "update-ref", "refs/heads/-topic", "HEAD")
+    (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
+    _git(repo, "commit", "-am", "change")
+
+    ctx = local_pr_context(base="-topic", working=working, cwd=repo)
+
+    assert ctx.changed_files == ["app.py"]
+    assert ctx.commit_messages == ["change"]
+
+
+def test_default_base_still_falls_back_to_head_before_first_commit(tmp_path: Path) -> None:
+    from lgtmaybe.local import default_base
+
+    _git(tmp_path, "init", "-b", "trunk")
+    assert default_base(tmp_path) == "HEAD"
