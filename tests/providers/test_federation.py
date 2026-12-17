@@ -207,6 +207,8 @@ class TestBedrock:
     def test_botocore_resolves_a_web_identity_provider(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+        monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
         botocore_session = pytest.importorskip("botocore.session")
         updates = _federate(dict(self.ENV), TokenEndpoint(), tmp_path)
         for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_PROFILE"):

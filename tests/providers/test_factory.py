@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -599,33 +598,18 @@ class TestOutputCeiling:
         assert "max_tokens" not in provider.default_opts
 
 
-def test_build_provider_tells_the_adapter_whether_the_route_takes_an_effort(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The capability answer lives in the factory — it holds the Provider enum and
-    the raw model name that `dropped_params` needs, and the adapter holds neither.
+def test_an_explicitly_unsupported_effort_disables_the_retry() -> None:
+    with patch("litellm.get_supported_openai_params", return_value=["temperature"]):
+        provider = build_provider(Provider.openai, "no-such-model-xyz", api_key="k")
 
-    Fails OPEN: only a map that POSITIVELY omits the param marks a route
-    incapable, because litellm's map does not know the newest models."""
-    from lgtmaybe.providers import factory as factory_mod
-
-    seen: dict[str, list[str]] = {}
-
-    def fake_dropped(_provider: Provider, _model: str, params: Iterable[str]) -> list[str]:
-        seen["params"] = list(params)
-        return ["reasoning_effort"]
-
-    monkeypatch.setattr(factory_mod, "dropped_params", fake_dropped)
-    provider = build_provider(Provider.openai, "gpt-5.5", api_key="k")
-
-    assert "reasoning_effort" in seen["params"]
-    assert provider._effort_override_supported is False
+    assert provider.lower_reasoning_effort() is None
 
 
 def test_build_provider_defaults_to_capable_when_the_map_is_silent() -> None:
-    provider = build_provider(Provider.openai, "gpt-5.5", api_key="k")
+    with patch("litellm.get_supported_openai_params", side_effect=ValueError("unknown route")):
+        provider = build_provider(Provider.openai, "no-such-model-xyz", api_key="k")
 
-    assert provider._effort_override_supported is True
+    assert provider.lower_reasoning_effort() == {"reasoning_effort": "low"}
 
 
 class TestDeclaredEffortCapability:

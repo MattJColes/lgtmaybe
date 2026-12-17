@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections import Counter
 from typing import Any
 
 import pytest
@@ -106,9 +107,9 @@ def _provider(**overrides: ProviderResult) -> FakeProvider:
     return FakeProvider(results_by_schema=results)
 
 
-def _schemas(provider: FakeProvider) -> set[Any]:
-    """The schemas asked for. A set, never an index: the calls run concurrently."""
-    return {call["opts"].get("response_format") for call in provider.calls}
+def _schemas(provider: FakeProvider) -> Counter[Any]:
+    """Count each request without depending on concurrent call order."""
+    return Counter(call["opts"].get("response_format") for call in provider.calls)
 
 
 class _FailingProvider:
@@ -159,7 +160,7 @@ class TestLayout:
 
         build_overview(_CTX, _CFG, provider)
 
-        assert _schemas(provider) == {DescribeResult, HighImpactResult, DiagramResult}
+        assert _schemas(provider) == Counter([DescribeResult, HighImpactResult, DiagramResult])
 
     def test_the_calls_run_concurrently(self) -> None:
         """Three sequential round-trips would triple the wall clock of every
@@ -185,7 +186,7 @@ class TestToggles:
         body = build_overview(_CTX, cfg, provider)
 
         assert body == build_diagram(_CTX, cfg, control)
-        assert _schemas(provider) == {DiagramResult}
+        assert _schemas(provider) == Counter([DiagramResult])
 
     def test_without_a_description_the_diagram_header_returns(self) -> None:
         cfg = _CFG.model_copy(update={"auto_describe": False})
@@ -202,7 +203,7 @@ class TestToggles:
         body = build_overview(_CTX, cfg, provider)
 
         assert "### **High Impact Areas**" not in body
-        assert _schemas(provider) == {DescribeResult, DiagramResult}
+        assert _schemas(provider) == Counter([DescribeResult, DiagramResult])
 
 
 class TestDegradedSections:
@@ -294,4 +295,4 @@ class TestRisk:
 
         assert body.startswith("## Cluster topology")
         assert body.index(self._HEAD) < body.index("### Structure")
-        assert _schemas(provider) == {DiagramResult}
+        assert _schemas(provider) == Counter([DiagramResult])

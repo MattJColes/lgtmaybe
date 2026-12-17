@@ -109,9 +109,9 @@ class TestPathSignals:
         assert path_signals(["src/engine/diagram.py", "src/children.py"]) == {}
 
     def test_one_file_can_raise_several_areas(self) -> None:
-        signals = path_signals([".github/workflows/deploy.yml"])
+        signals = path_signals(["Dockerfile"])
 
-        assert signals["infrastructure"] == [".github/workflows/deploy.yml"]
+        assert signals == {"infrastructure": ["Dockerfile"], "dependencies": ["Dockerfile"]}
 
 
 class TestPrompt:

@@ -327,8 +327,11 @@ def test_followup_validation_unavailable_resolves_nothing() -> None:
 
 def test_full_review_does_not_run_followup_validation() -> None:
     class HybridGitHub(IncrementalFakeGitHub):
+        reads = 0
+
         def list_active_findings(self) -> list[ActiveFinding]:
-            raise AssertionError("full review must not read active findings")
+            self.reads += 1
+            return []
 
     github = HybridGitHub(CTX, last_sha="head1111", compare_result=INC_DIFF)
 
@@ -339,6 +342,8 @@ def test_full_review_does_not_run_followup_validation() -> None:
         dry_run=False,
         provider=FakeProvider(),
     )
+
+    assert github.reads == 0
 
 
 def test_incomplete_review_does_not_advance_the_watermark() -> None:
@@ -670,12 +675,18 @@ def test_pr_labels_off_by_default() -> None:
     assert github.labels == []
 
 
-def test_pr_labels_skipped_on_dry_run_and_plain_gateway() -> None:
-    github = FakeGitHub(CTX)  # no apply_pr_labels — must not crash
-    engine = RecordingEngine()
+def test_pr_labels_skipped_on_plain_gateway() -> None:
+    github = FakeGitHub(CTX)
+    run_review(github=github, engine=RecordingEngine(), cfg=make_cfg(pr_labels=True), dry_run=False)
 
-    run_review(github=github, engine=engine, cfg=make_cfg(pr_labels=True), dry_run=False)
-    run_review(github=github, engine=engine, cfg=make_cfg(pr_labels=True), dry_run=True)
+    assert len(github.posted) == 1
+
+
+def test_pr_labels_skipped_on_dry_run() -> None:
+    github = LabelFakeGitHub(CTX)
+    run_review(github=github, engine=RecordingEngine(), cfg=make_cfg(pr_labels=True), dry_run=True)
+
+    assert github.labels == []
 
 
 # ---------------------------------------------------------------------------
