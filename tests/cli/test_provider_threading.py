@@ -251,6 +251,7 @@ def test_no_structured_output_omits_response_format(
     )
 
     assert result.exit_code == 0, result.output
+    assert captured_completion
     assert all("response_format" not in call for call in captured_completion)
 
 

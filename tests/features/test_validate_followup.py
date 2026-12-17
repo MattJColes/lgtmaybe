@@ -105,8 +105,8 @@ def test_duplicate_semantic_identities_are_validated_by_unique_thread_id() -> No
             text=json.dumps(
                 {
                     "verdicts": [
+                        {"thread_id": "T2", "status": "still_open", "reason": "second remains"},
                         {"thread_id": "T1", "status": "fixed", "reason": "first removed"},
-                        {"thread_id": "T2", "status": "fixed", "reason": "second removed"},
                     ]
                 }
             ),
@@ -117,8 +117,10 @@ def test_duplicate_semantic_identities_are_validated_by_unique_thread_id() -> No
 
     verdicts = validate_findings(provider, make_cfg(), [_finding("T1"), _finding("T2")], CTX)
 
-    assert [verdict.thread_id for verdict in verdicts] == ["T1", "T2"]
-    assert all(verdict.status is FindingValidationStatus.fixed for verdict in verdicts)
+    assert [(v.thread_id, v.status) for v in verdicts] == [
+        ("T1", FindingValidationStatus.fixed),
+        ("T2", FindingValidationStatus.still_open),
+    ]
 
 
 def test_validate_findings_rejects_oversized_input_before_building_the_prompt(

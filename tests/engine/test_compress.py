@@ -857,9 +857,8 @@ class TestLinesEndAtNewlineOnly:
 
         out = expand_hunks(patch, "\n".join(content_lines) + "\n", 3, 1)
 
-        for _, kind, _, new, text in walk_diff(out):
-            if kind == " ":
-                assert text == content_lines[new - 1]
+        context = [(new, text) for _, kind, _, new, text in walk_diff(out) if kind == " "]
+        assert context == [(5, "line5"), (6, "line6"), (7, "line7"), (9, "line9")]
 
     def test_an_added_form_feed_line_stays_one_added_line(self) -> None:
         patch = "diff --git a/g.py b/g.py\n--- a/g.py\n+++ b/g.py\n@@ -1,0 +1,3 @@\n+a\n+\x0c\n+b\n"

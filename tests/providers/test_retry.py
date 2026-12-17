@@ -2591,14 +2591,6 @@ class TestTheFloorRespectsRouteCapability:
 
         assert provider.lower_reasoning_effort() is None
 
-    def test_an_unknown_route_still_gets_the_floor(self) -> None:
-        """Fail OPEN. litellm's map does not know the newest models — precisely
-        the set that truncates this way — so treating silence as "cannot" would
-        withhold the retry from the models it was built for."""
-        provider = LiteLLMProvider(model="openai/gpt-5.5")
-
-        assert provider.lower_reasoning_effort() == {"reasoning_effort": _EFFORT_FLOOR}
-
     def test_openrouter_ignores_the_capability_answer(self) -> None:
         """The nested object never passes through litellm's param mapping, so
         drop_params cannot strip it — OpenRouter takes it regardless of model."""

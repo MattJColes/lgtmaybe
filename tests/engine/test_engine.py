@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 import logging
 import threading
@@ -39,14 +38,6 @@ from tests.conftest import make_cfg
 from tests.fakes import FakeProvider, submission
 
 _REFLECT_MARKER = "auditing another reviewer"
-
-
-def test_review_delegates_summary_notices_to_the_builder() -> None:
-    from lgtmaybe.engine import engine as engine_mod
-
-    source = inspect.getsource(engine_mod._summarise)
-    assert "_build_notices(" in source
-    assert "Token budget reached" not in source
 
 
 def test_notice_builder_preserves_notice_order() -> None:
@@ -641,7 +632,7 @@ def test_summary_mentions_finding_count() -> None:
 
     _, summary = engine.review(_CTX, cfg)
 
-    assert "finding" in summary.lower() or "1" in summary
+    assert summary.startswith("1 finding ·")
 
 
 def test_summary_names_the_model_without_cost() -> None:
