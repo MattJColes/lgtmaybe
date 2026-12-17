@@ -179,7 +179,17 @@ def test_split_patch_into_hunks_yields_one_unit_per_hunk() -> None:
 
 def test_split_patch_into_hunks_single_hunk_is_unchanged() -> None:
     patch = "diff --git a/f.py b/f.py\n@@ -1,1 +1,2 @@\n a\n+b\n"
-    assert split_patch_into_hunks(patch) == [patch]
+    (unit,) = split_patch_into_hunks(patch)
+    assert unit is patch  # A new file is one hunk. Avoid copying the entire file.
+
+
+def test_split_patch_preserves_crlf_and_missing_final_newline() -> None:
+    header = "diff --git a/f.py b/f.py\r\n"
+    first = "@@ -1 +1 @@\r\n-a\r\n+b\r\n"
+    second = "@@ -9 +9 @@\n-c\n+d"
+
+    assert split_patch_into_hunks(header + first + second) == [header + first, header + second]
+    assert split_patch_into_hunks(first + second) == [first, second]
 
 
 def test_split_patch_into_hunks_no_hunk_returns_whole() -> None:
@@ -212,6 +222,17 @@ def test_recursive_splits_oversize_file_into_hunk_batches() -> None:
         combined = "\n".join(p for _, p in batch)
         assert count_tokens(combined) <= budget
     assert all(path == "big.py" for batch in walked for path, _ in batch)
+
+
+def test_recursive_batching_counts_each_hunk_once_even_when_the_cache_fills() -> None:
+    patch = _multi_hunk_file("big.py", n_hunks=300, lines_per_hunk=2)
+    hunks = split_patch_into_hunks(patch)
+    count_tokens.cache_clear()
+
+    batches = batch_files([("big.py", patch)], max_tokens=500, recursive=True)
+
+    assert [unit for batch in batches for _, unit in batch] == hunks
+    assert count_tokens.cache_info().misses == 1 + len(hunks)  # Whole patch, then its hunks.
 
 
 def test_recursive_leaves_within_budget_file_whole() -> None:

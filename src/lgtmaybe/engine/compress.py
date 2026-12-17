@@ -6,10 +6,12 @@ Provides a dynamic context-line calculator for the remaining budget.
 
 from __future__ import annotations
 
+import re
 from bisect import bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import pairwise
 from operator import itemgetter
 
 from lgtmaybe.core.diffparse import HunkHeader, parse_hunk_header
@@ -76,8 +78,8 @@ def _counter_for() -> Callable[[str], int] | None:
 def count_tokens(text: str) -> int:
     """Return the token count for *text*.
 
-    Memoized: the same text is counted repeatedly across a review — each
-    over-budget patch twice during recursive batching, the whole diff once per
+    Memoized: the same text is counted repeatedly across a review — a patch
+    during expansion and batching, the whole diff once per
     reflection deferral hop — and encoding is O(len) each time. Bounded so the
     cache can't retain an unbounded number of large diff strings.
     """
@@ -141,22 +143,16 @@ def split_patch_into_hunks(patch: str) -> list[str]:
     hunk headers (and therefore line numbers) are preserved, so a finding's
     line/side still binds to the real diff when comments are posted.
     """
-    lines = _lines(patch, keepends=True)
-    first_hunk = next((i for i, ln in enumerate(lines) if ln.startswith("@@")), None)
-    if first_hunk is None:
+    # Only LF starts a new line. Search for the literal delimiter so a
+    # single huge line need not be copied or checked at every character.
+    starts = [match.start() + 1 for match in re.finditer("\n@@", patch)]
+    if patch.startswith("@@"):
+        starts.insert(0, 0)
+    if len(starts) < 2:
         return [patch]
-
-    header = lines[:first_hunk]
-    units: list[str] = []
-    current: list[str] = []
-    for line in lines[first_hunk:]:
-        if line.startswith("@@") and current:
-            units.append("".join(header + current))
-            current = []
-        current.append(line)
-    if current:
-        units.append("".join(header + current))
-    return units
+    header = patch[: starts[0]]
+    starts.append(len(patch))
+    return [header + patch[start:end] for start, end in pairwise(starts)]
 
 
 def split_hunk_by_budget(unit: str, max_tokens: int) -> list[str]:
@@ -230,6 +226,24 @@ def split_hunk_by_budget(unit: str, max_tokens: int) -> list[str]:
     return slices if len(slices) > 1 else [unit]
 
 
+def _sized_patches(
+    files: list[tuple[str, str]], max_tokens: int, recursive: bool
+) -> Iterator[tuple[str, str, int]]:
+    """Carry each count into packing before later hunks can evict it from the cache."""
+    for path, patch in files:
+        size = count_tokens(patch)
+        if not recursive or size < max_tokens:
+            yield path, patch, size
+            continue
+        for hunk in split_patch_into_hunks(patch):
+            size = count_tokens(hunk)
+            if size < max_tokens:
+                yield path, hunk, size
+            else:
+                for piece in split_hunk_by_budget(hunk, max_tokens):
+                    yield path, piece, count_tokens(piece)
+
+
 def batch_files(
     files: list[tuple[str, str]],
     max_tokens: int,
@@ -249,32 +263,11 @@ def batch_files(
     Returns:
         A list of batches; each batch is a list of (path, patch) pairs.
     """
-    # RLM walk: decompose any over-budget file into per-hunk units up front, so a
-    # large file becomes several small calls that each fit instead of one
-    # oversized call. Files within budget pass through whole (context preserved).
-    if recursive:
-        units: list[tuple[str, str]] = []
-        for path, patch in files:
-            if count_tokens(patch) < max_tokens:
-                units.append((path, patch))
-                continue
-            # Cut at hunk boundaries first (the natural seams), then cut inside
-            # any hunk that is still too big on its own — otherwise a one-hunk
-            # file, which is what every new file looks like, escapes the budget.
-            for hunk in split_patch_into_hunks(patch):
-                if count_tokens(hunk) >= max_tokens:
-                    units.extend((path, piece) for piece in split_hunk_by_budget(hunk, max_tokens))
-                else:
-                    units.append((path, hunk))
-        files = units
-
     batches: list[list[tuple[str, str]]] = []
     current_batch: list[tuple[str, str]] = []
     current_tokens = 0
 
-    for path, patch in files:
-        file_tokens = count_tokens(patch)
-
+    for path, patch, file_tokens in _sized_patches(files, max_tokens, recursive):
         # If a single file exceeds the budget on its own, give it its own batch.
         if file_tokens >= max_tokens:
             if current_batch:
