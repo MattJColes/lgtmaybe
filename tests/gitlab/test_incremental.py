@@ -346,6 +346,18 @@ class TestWatermarkStamping:
         assert body.endswith(f"<!-- lgtmaybe-reviewed:{HEAD} -->")
 
     @respx.mock
+    def test_a_rejected_summary_edit_keeps_the_previous_watermark(self) -> None:
+        _stub_notes([_summary_note(LAST)])
+        _stub_user()
+        respx.put(f"{MR_URL}/notes/55").mock(return_value=httpx.Response(403))
+        gateway = _gateway()
+
+        with pytest.raises(httpx.HTTPStatusError):
+            gateway.post_review(submission([], "summary", diff=DIFF, completed_sha=HEAD))
+
+        assert gateway.last_reviewed_sha() == LAST
+
+    @respx.mock
     def test_a_forged_watermark_in_model_text_is_stripped(self) -> None:
         """Model prose reaches the summary; a marker in it must not become the watermark."""
         _stub_notes([])
@@ -443,6 +455,18 @@ class TestWatermarkReading:
 
         assert newer.called
         assert not older.called
+
+    @respx.mock
+    def test_a_system_event_is_not_an_editable_summary_even_under_our_user(self) -> None:
+        event = {**_summary_note(HEAD, note_id=20), "system": True}
+        _stub_notes([_summary_note(LAST, note_id=10), event])
+        _stub_user()
+        edit = respx.put(f"{MR_URL}/notes/10").mock(return_value=httpx.Response(200, json={}))
+        gateway = _gateway()
+
+        assert gateway.last_reviewed_sha() == LAST
+        gateway.post_review(submission([], "summary", diff=DIFF, completed_sha=HEAD))
+        assert edit.called
 
     @respx.mock
     def test_a_planted_newer_note_is_neither_edited_nor_carried(self) -> None:
@@ -708,7 +732,7 @@ class TestIncrementalScope:
 
 
 class TestOutdatedSignal:
-    """A thread is outdated when a hunk of the diff since it was posted covers its line.
+    """A thread is outdated when the diff since it was posted removes its line.
 
     Without this, follow-up validation downgrades every "fixed" verdict to
     uncertain and nothing on GitLab could ever resolve.
@@ -793,6 +817,15 @@ class TestOutdatedSignal:
         assert not route.called
 
     @respx.mock
+    def test_a_timed_out_compare_is_not_evidence_of_a_fix(self) -> None:
+        changed = _entry("app.py", "@@ -2 +2 @@\n-b\n+c\n")
+        _stub_compare(_comparison(diffs=[changed], compare_timeout=True))
+
+        assert self._active([_finding_discussion("thread-a", "app.py", head=LAST)]) == {
+            "thread-a": False
+        }
+
+    @respx.mock
     def test_a_compare_failure_fails_closed(self) -> None:
         _stub_compare({"message": "gone"}, status=404)
 
@@ -806,13 +839,14 @@ class TestOutdatedSignal:
             _comparison(diffs=[_entry("app.py", "@@ -1,3 +1,3 @@\n a\n-b\n+c\n d\n")])
         )
 
-        self._active(
+        outdated = self._active(
             [
                 _finding_discussion("thread-a", "app.py", head=LAST),
                 _finding_discussion("thread-b", "app.py", line=3, head=LAST),
             ]
         )
 
+        assert outdated == {"thread-a": True, "thread-b": False}
         assert route.call_count == 1
 
     @respx.mock

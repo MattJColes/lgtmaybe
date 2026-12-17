@@ -2259,8 +2259,8 @@ reported.
 
 GitHub also requires the thread to be marked outdated (the code under it
 changed). GitLab's API has no such flag, so lgtmaybe works it out. A discussion
-counts as outdated when the diff since the commit it was posted on touches the
-[hunk](../reference/glossary.md#hunk) around its line.
+counts as outdated if a later change replaces or removes the flagged line or
+deletes the file. Edits to nearby lines leave the discussion open.
 
 The GitLab adapter also supports PR labels and the
 [`fail_on`](../reference/glossary.md#fail-on) merge gate (reported as a commit

@@ -59,11 +59,18 @@ on the merge request SHALL NOT be posted again. Only a note the token's own user
 wrote SHALL count for dedupe, active findings, 👎 feedback, or be edited or have
 its stamps carried forward; anyone can post a note carrying a marker, so a note
 by anyone else is ignored and, with no own note, a fresh one is posted.
+System events SHALL never be used as summary, description or diagram notes.
+An unmarked edit SHALL keep the stamp from the latest successful write to that
+note, including an edit earlier in the same run.
 <!-- anchor: gitlab.upsert -->
 
 #### Scenario: a re-run edits rather than duplicates
 - **WHEN** a review runs a second time on the same merge request
 - **THEN** the existing summary note is edited and no second one is posted
+
+#### Scenario: a notice follows a successful edit
+- **WHEN** a run completes a previously unmarked summary and then fails to post a diagram
+- **THEN** the failure notice leaves the completed summary intact
 
 #### Scenario: someone plants a note carrying the marker
 - **WHEN** another user's newer note carries the summary marker and a forged stamp
@@ -76,15 +83,18 @@ has explicitly validated as fixed, via the discussion resolve endpoint — GitLa
 needs no GraphQL for this, unlike GitHub. With no validated allowlist in the
 submission, or no completed head (a partial run, a failure notice), nothing
 SHALL be resolved. GitLab exposes no "the lines moved" flag, so the
-adapter SHALL derive one: a discussion is outdated when a hunk of the straight
-diff from the head it is positioned at to the current head spans its new-side
-line on the hunk's old side (a pure insertion beside the line does not count),
-matching the note's path against both sides of a rename, or its file was
-deleted; an unknown head, a LEFT-side note, or any compare failure reads as not
-outdated. On an incremental run only discussions on files
+adapter SHALL derive one: a discussion is outdated only when the straight diff
+from the note's head to the current head removes its line or deletes its file.
+The adapter SHALL match the note's path against both sides of a rename.
+An unknown head, a LEFT-side note, or a failed comparison leaves the discussion
+current. On an incremental run only discussions on files
 the increment re-reviewed SHALL be resolved. Resolving SHALL never fail the
 review.
 <!-- anchor: gitlab.resolve -->
+
+#### Scenario: a nearby edit leaves the flagged line unchanged
+- **WHEN** the line appears only as context in a later hunk
+- **THEN** the discussion stays open
 
 #### Scenario: an unvalidated thread stays open
 - **WHEN** a review completes with an empty validated allowlist
