@@ -115,6 +115,18 @@ class TestPathSignals:
 
 
 class TestPrompt:
+    def test_repeated_paths_appear_once_in_order_in_prompt_and_fallback(self) -> None:
+        paths = ["src/loginForm.ts", "src/auth.py", "src/loginForm.ts"]
+        ctx = _CTX.model_copy(update={"changed_files": paths})
+        provider = _provider(areas=[])
+
+        body = build_high_impact(ctx, _CFG, provider)
+
+        sent = provider.calls[0]["messages"][1]["content"]
+        assert "security: src/loginForm.ts, src/auth.py" in sent.splitlines()
+        assert body.count("`src/loginForm.ts`") == 1
+        assert "`src/loginForm.ts`, `src/auth.py`" in body
+
     def test_response_format_is_the_high_impact_schema(self) -> None:
         provider = _provider()
 
