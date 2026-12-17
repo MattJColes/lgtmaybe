@@ -121,26 +121,6 @@ def _high_impact_system(cfg: ReviewConfig) -> str:
     )
 
 
-def high_impact_result(
-    ctx: PRContext, cfg: ReviewConfig, provider: ProviderClient
-) -> HighImpactResult | None:
-    """One call over the diff, grounded by the path signals; None when unparseable."""
-    signals = wrap_path_signals(path_signals(ctx.changed_files))
-    parsed, _raw, _has_intent = structured_call(
-        ctx,
-        cfg,
-        provider,
-        system=_high_impact_system(cfg),
-        diff_preamble=_DIFF_PREAMBLE,
-        task_suffix=_TASK_SUFFIX,
-        result_model=HighImpactResult,
-        wanted=lambda data: isinstance(data.get("areas"), list),
-        label="high-impact",
-        extra_blocks=() if signals is None else (signals,),
-    )
-    return parsed
-
-
 def build_high_impact(ctx: PRContext, cfg: ReviewConfig, provider: ProviderClient) -> str:
     """The rendered High Impact Areas section. Never raises.
 
@@ -150,7 +130,19 @@ def build_high_impact(ctx: PRContext, cfg: ReviewConfig, provider: ProviderClien
     """
     signals = path_signals(ctx.changed_files)
     try:
-        result = high_impact_result(ctx, cfg, provider)
+        block = wrap_path_signals(signals)
+        result, _raw, _has_intent = structured_call(
+            ctx,
+            cfg,
+            provider,
+            system=_high_impact_system(cfg),
+            diff_preamble=_DIFF_PREAMBLE,
+            task_suffix=_TASK_SUFFIX,
+            result_model=HighImpactResult,
+            wanted=lambda data: isinstance(data.get("areas"), list),
+            label="high-impact",
+            extra_blocks=() if block is None else (block,),
+        )
     except Exception:  # noqa: BLE001 — best-effort section; the floor still renders
         _log.warning("high-impact call failed — rendering path signals only", exc_info=True)
         result = None
