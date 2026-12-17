@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 
 import pytest
 
@@ -39,6 +40,15 @@ def _built_in_prompt(
             build_lens_block(category, dependency_health, secret_scanning),
         )
     )
+
+
+def _example_json(prompt: str) -> str:
+    return prompt.split("```json\n", 1)[1].split("\n```", 1)[0]
+
+
+def _example_finding(prompt: str) -> dict:
+    (finding,) = json.loads(_example_json(prompt))["findings"]
+    return finding
 
 
 def _custom_lens_prompt(
@@ -101,9 +111,7 @@ def test_prompt_contains_json_contract() -> None:
     ],
 )
 def test_defect_examples_include_a_failure_scenario(category: ReviewCategory) -> None:
-    prompt = _built_in_prompt(category)
-
-    assert '"failure_scenario": "' in prompt
+    assert isinstance(_example_finding(_built_in_prompt(category))["failure_scenario"], str)
 
 
 @pytest.mark.parametrize(
@@ -118,9 +126,7 @@ def test_defect_examples_include_a_failure_scenario(category: ReviewCategory) ->
     ],
 )
 def test_gap_examples_use_a_null_failure_scenario(category: ReviewCategory) -> None:
-    prompt = _built_in_prompt(category)
-
-    assert '"failure_scenario": null' in prompt
+    assert _example_finding(_built_in_prompt(category))["failure_scenario"] is None
 
 
 def test_prompt_requires_failure_scenarios_independently_of_severity() -> None:
@@ -183,16 +189,9 @@ def test_worked_example_suggestions_are_code_not_prose() -> None:
     instruction — the model copies these verbatim."""
     prose_starts = ("use ", "consider ", "prefer ", "avoid ", "you should ", "add ")
     for category in ReviewCategory:
-        prompt = _built_in_prompt(category)
-        for line in prompt.splitlines():
-            stripped = line.strip()
-            if not stripped.startswith('"suggestion":'):
-                continue
-            value = stripped.split(":", 1)[1].strip().rstrip(",")
-            if value == "null":
-                continue
-            lowered = value.strip('"').lower()
-            assert not lowered.startswith(prose_starts), (
+        value = _example_finding(_built_in_prompt(category))["suggestion"]
+        if value is not None:
+            assert not value.lstrip().lower().startswith(prose_starts), (
                 f"{category} example suggestion looks like prose: {value}"
             )
 
@@ -668,6 +667,12 @@ def test_each_focused_prompt_carries_a_worked_example(category: ReviewCategory) 
     prompt = _built_in_prompt(category)
     assert prompt.count("## Example") == 1
     assert "@@ -" in prompt  # the example diff shows a real hunk header
+
+
+@pytest.mark.parametrize("category", list(ReviewCategory))
+def test_uncached_example_uses_compact_json(category: ReviewCategory) -> None:
+    raw = _example_json(build_lens_block(category))
+    assert raw == json.dumps(json.loads(raw), separators=(",", ":"))
 
 
 def test_prompt_explains_line_number_mapping() -> None:
@@ -1179,8 +1184,9 @@ def test_architecture_example_points_a_dependency_outward() -> None:
     """The worked example: a domain module importing an adapter, change scenario first."""
     block = build_lens_block(ReviewCategory.architecture)
     assert "from billing.adapters.stripe import StripeClient" in block
-    assert '"body": "Change scenario:' in block
-    assert '"suggestion": null' in block
+    example = _example_finding(block)
+    assert example["body"].startswith("Change scenario:")
+    assert example["suggestion"] is None
 
 
 def test_architecture_section_is_short() -> None:
@@ -1345,6 +1351,7 @@ def test_feature_completeness_reports_only_shown_sites_on_a_conservative_bar() -
 def test_feature_completeness_example_points_at_a_site_not_the_diff() -> None:
     block = build_lens_block(ReviewCategory.feature_completeness)
     assert "@@ -7,3 +7,4 @@" in block
-    assert '"path": "src/app/factory.py"' in block
-    assert '"severity": "medium"' in block
-    assert '"failure_scenario": "A user sets provider zai' in block
+    example = _example_finding(block)
+    assert example["path"] == "src/app/factory.py"
+    assert example["severity"] == "medium"
+    assert example["failure_scenario"].startswith("A user sets provider zai")
