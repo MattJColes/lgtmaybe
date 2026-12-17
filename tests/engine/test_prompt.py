@@ -670,9 +670,9 @@ def test_each_focused_prompt_carries_a_worked_example(category: ReviewCategory) 
 
 
 @pytest.mark.parametrize("category", list(ReviewCategory))
-def test_uncached_example_uses_compact_json(category: ReviewCategory) -> None:
+def test_uncached_example_uses_indented_json(category: ReviewCategory) -> None:
     raw = _example_json(build_lens_block(category))
-    assert raw == json.dumps(json.loads(raw), separators=(",", ":"))
+    assert raw == json.dumps(json.loads(raw), indent=2)
 
 
 def test_prompt_explains_line_number_mapping() -> None:
