@@ -64,9 +64,10 @@ pass follows. These calls can contain:
 - **Additional file context**, when a review or reflection needs to check a
   finding against another file. Retrieval is read-only, bounded, and redacted.
   `mid_review_retrieval` is opt-in.
-- **Related test files**, when `related_tests` is on (it is off by default).
-  Up to three existing test files that use the changed functions, read from
-  the base branch or your checkout, bounded and redacted. See
+- **Related test files**. By default, lgtmaybe can send the model up to three
+  redacted test files from the GitHub base branch or your local checkout.
+  Each block uses up to 4,000 tokens. Set `related_tests: false` to disable
+  this search. See
   [related-test discovery](../reference/glossary.md#related-test-discovery).
 - **Sibling-site excerpts**, when a change adds a member to a set and
   `feature_completeness` is on (the default). Numbered lines from up to eight

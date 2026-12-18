@@ -215,10 +215,9 @@ cannot back up. Each finding it keeps gets a [confidence](#confidence) score.
 
 ## Related-Test Discovery
 
-An opt-in step (`related_tests`) that finds the existing tests of the functions
-a pull request changes. lgtmaybe searches the base branch for test files that
-use those names, and shows a few to the tests [lens](#lens) and to
-[reflection](#reflection). See
+By default, lgtmaybe searches the GitHub base branch or local checkout for
+tests that use changed functions. It shows up to three files to the tests
+[lens](#lens) and [reflection](#reflection). See
 [related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
 
 ## Risk of Change

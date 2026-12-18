@@ -612,6 +612,13 @@ def test_prompt_asks_for_spec_review() -> None:
     assert "task" in prompt
 
 
+def test_spec_prompt_checks_whether_assertions_prove_the_criterion() -> None:
+    prompt = _built_in_prompt(ReviewCategory.spec).lower()
+    assert "would still pass" in prompt
+    assert "anchor on the changed assertion" in prompt
+    assert "equivalent checks" in prompt
+
+
 def test_spec_prompt_asks_for_gaps_in_the_spec_itself() -> None:
     """The other direction, and the reason the lens is worth its call: the diff
     ships behaviour no requirement covers, so the SPEC is what is incomplete."""

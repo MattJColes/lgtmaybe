@@ -45,7 +45,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `provider` | `anthropic` / `azure` / `bedrock` / `chatgpt` / `ollama` / `openai` / `openai-compatible` / `openrouter` / `vertex` / `zai` | Yes | — |  |
 | `reflect` | boolean | No | `True` | Reflect |
 | `reflect_model` | string / null | No | `null` | Reflect Model |
-| `related_tests` | boolean | No | `False` | Related Tests |
+| `related_tests` | boolean | No | `True` | Related Tests |
 | `repair_unparseable` | boolean | No | `True` | Repair Unparseable |
 | `request` | RequestConfig | No | `{'timeout': None, 'temperature': 0.0, 'max_tokens': None, 'reasoning_effort': None, 'num_ctx': None}` |  |
 | `resolve_fixed` | boolean | No | `True` | Resolve Fixed |
@@ -1132,7 +1132,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "title": "Reflect Model"
     },
     "related_tests": {
-      "default": false,
+      "default": true,
       "title": "Related Tests",
       "type": "boolean"
     },

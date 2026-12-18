@@ -931,7 +931,7 @@
       "title": "Reflect Model"
     },
     "related_tests": {
-      "default": false,
+      "default": true,
       "title": "Related Tests",
       "type": "boolean"
     },

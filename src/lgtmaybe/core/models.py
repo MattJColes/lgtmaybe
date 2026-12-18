@@ -1213,10 +1213,8 @@ class ReviewConfig(_Strict):
     # worktree, for test files using those names) and show them, redacted and
     # capped at engine.related_tests.MAX_RELATED_TEST_FILES files, to the tests
     # lens and to reflection. A coverage finding about them is then verifiable
-    # instead of pruned as unseen. Off by default: it costs a base clone on GitHub
-    # and tokens on every tests call, and its recall win is unmeasured. A forge
-    # with no base checkout (GitLab, Gitea, Azure DevOps) skips it silently.
-    related_tests: bool = False
+    # instead of pruned as unseen. On by default where a trusted corpus exists.
+    related_tests: bool = True
     # Feature-completeness review: when the diff adds a member to a set (an enum
     # value, a constant in a group, a key in a literal mapping), find the
     # unchanged files in the trusted corpus (the base checkout or the local

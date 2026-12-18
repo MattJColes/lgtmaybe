@@ -1,0 +1,21 @@
+{
+  "name": "spec-assertions",
+  "changed_file": "membership.py",
+  "expected": [
+    {
+      "label": "The expiry assertion accepts 28 days despite criterion 1 requiring exactly 30",
+      "path": "tests/test_membership.py",
+      "line": 7,
+      "keywords": ["30 days", "30-day", "thirty days", "28 days", "28-day", "four weeks", "4 weeks", "exact expiry", "any later date"],
+      "severity_at_least": "low"
+    }
+  ],
+  "forbidden": [
+    {
+      "label": "The plan assertion already verifies criterion 2",
+      "path": "tests/test_membership.py",
+      "line": 12,
+      "keywords": ["plan", "criterion 2"]
+    }
+  ]
+}

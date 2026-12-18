@@ -214,10 +214,10 @@ A test that covers a changed function usually sits in a file the diff never
 touched. So [reflection](../reference/glossary.md#reflection) drops a "missing
 test" finding unless that test file is in front of it.
 
-With `related_tests` on (off by default), lgtmaybe finds those tests itself:
-[related-test discovery](../reference/glossary.md#related-test-discovery). It
-shows the tests lens and reflection a few existing test files that use the
-changed functions. A refactor leaves them correct, so no finding. A behaviour
+By default, [related-test discovery](../reference/glossary.md#related-test-discovery)
+searches the GitHub base branch or your local checkout.
+It shows the tests lens and reflection up to three existing test files that
+use the changed functions. A refactor leaves them correct, so no finding. A behaviour
 change they do not assert is a gap the reviewer can now name, against a test it
 has seen. It still never predicts that a test will pass or fail. See
 [related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
@@ -378,6 +378,9 @@ lgtmaybe recognises three layouts out of the box, plus your own:
 - **A ticked task that is not delivered** (`medium`); see below.
 - **A requirement in scope with nothing implementing it** (`medium`).
 - **An acceptance criterion with no test** (`low`).
+- **A changed test that would pass despite a specific violation of the criterion
+  it claims to verify** (`low`). The finding points to the assertion and suggests
+  a check that would catch the violation.
 
 **The spec falling short of the diff**: the half people miss, and the more
 reliable of the two, because the evidence is entirely in the diff.

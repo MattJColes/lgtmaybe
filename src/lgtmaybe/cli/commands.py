@@ -528,8 +528,7 @@ local_diff_options = _stack(
     default=None,
     help="Show the tests lens and the reflection audit the existing test files (in "
     "your worktree) that reference the functions you changed, so a coverage finding "
-    "is checked against the real tests (off by default; costs tokens on every "
-    "tests-lens call)",
+    "is checked against the real tests (on by default, up to 4,000 tokens per call)",
 )
 @click.option(
     "--feature-completeness/--no-feature-completeness",
