@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.2.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.1.2...lgtmaybe-v4.2.0) (2026-12-18)
+
+
+### Features
+
+* **engine:** check test assertions against specs and discover related tests by default ([#973](https://github.com/MattJColes/lgtmaybe/issues/973)) ([b2f609d](https://github.com/MattJColes/lgtmaybe/commit/b2f609df072018215e7b0017a6b3d0045d0514d8))
+
 ## [4.1.2](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.1.1...lgtmaybe-v4.1.2) (2026-12-18)
 
 
