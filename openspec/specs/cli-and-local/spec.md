@@ -279,8 +279,8 @@ authentication, review configuration, or local CLI behavior.
 The CLI, local git adapter, and configuration store SHALL read and write owned
 text as UTF-8 on every host. External subprocess output MUST decode as UTF-8
 with undecodable bytes replaced, path names MUST arrive unescaped rather than
-C-quoted, and CLI stdout and stderr MUST emit safely when the inherited stream
-uses a legacy Windows encoding.
+C-quoted and remain intact through unified-diff parsing. CLI stdout and stderr
+MUST emit safely when the inherited stream uses a legacy Windows encoding.
 <!-- anchor: cli.utf8-boundaries -->
 
 #### Scenario: configuration contains non-Latin text
@@ -299,6 +299,10 @@ uses a legacy Windows encoding.
 #### Scenario: a changed file has a non-ASCII name
 - **WHEN** `café.py` changes and git would C-quote it as `"caf\303\251.py"`
 - **THEN** the path arrives as `café.py`, so the file is reviewed like any other
+
+#### Scenario: a path resembles the diff-header delimiter
+- **WHEN** `dir b/file.py` changes
+- **THEN** splitting, walking, and comment coordinates retain `dir b/file.py`
 
 ### Requirement: Action distribution major alignment
 
