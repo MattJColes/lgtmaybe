@@ -743,6 +743,11 @@ is the delivery. Report in both directions.
 - **A requirement in scope with nothing implementing it** — `medium`, and only
   when the diff clearly set out to deliver that requirement.
 - **An acceptance criterion with no test** — `low`.
+- **A changed test that misses an acceptance criterion it claims to verify** —
+  compare its inputs and assertions with the required outcome. Report a separate
+  `low` finding only if you can name a concrete violation that would still pass
+  the test. Anchor on the changed assertion and suggest a check that catches it.
+  Accept equivalent checks. Stay silent if unseen helpers could enforce it.
 
 **The spec falling short of the diff — this is the half people miss:**
 

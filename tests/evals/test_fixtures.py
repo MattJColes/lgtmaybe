@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from evals import run as run_mod
+from evals.scorer import _eval_ctx
 from lgtmaybe.core.diff import is_reviewable
 from lgtmaybe.core.diffparse import changed_line_index, split_by_file
 from lgtmaybe.core.models import (
@@ -442,6 +443,21 @@ def test_spec_delivery_fixture_actually_drives_the_spec_lens_end_to_end() -> Non
     assert "link-expiry" in prompt
     assert "SHALL set an expiry" in prompt, "requirements.md did not reach the lens"
     assert "1.3 Reject redemption" in prompt, "the ticked-task claims did not reach the lens"
+
+
+def test_spec_assertions_fixture_shows_the_criterion_and_both_checks_to_the_default_lens() -> None:
+    diff, manifest = _fixture("spec-assertions")
+    provider = FakeProvider(findings=[])
+    LLMReviewEngine(provider, workspace_root=manifest.corpus_root).review(
+        _eval_ctx(diff, manifest),
+        ReviewConfig(provider=Provider.ollama, model="llama3"),
+    )
+    prompts = ["\n".join(str(m["content"]) for m in call["messages"]) for call in provider.calls]
+    [spec] = [prompt for prompt in prompts if "===SPEC_START===" in prompt]
+    assert "exactly 30 days" in spec
+    assert "timedelta(weeks=4)" in spec
+    assert "assert renew(member).expiry > member.expiry" in spec
+    assert 'assert renew(member).plan == "pro"' in spec
 
 
 def test_spec_delivery_corpus_refutes_its_forbidden_traps() -> None:

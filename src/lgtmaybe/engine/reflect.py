@@ -687,8 +687,8 @@ def _scan_hint_block(findings: list[ReviewFinding], scan_hints: Sequence[ToolFin
 # shown tests let the auditor check what is pinned, never what would pass.
 _RELATED_TESTS_LEAD = (
     "Existing tests that reference the functions this change modifies follow, read "
-    "from the repository. A tests finding about them is not a claim about "
-    "unseen code: the reviewer saw these files. Keep it when the shown tests do not pin "
+    "from the repository. A filename alone cannot establish a coverage gap. "
+    "Keep a finding when the shown tests do not pin "
     "the changed behaviour; drop it when they do. Rule (c) still holds.\n"
 )
 

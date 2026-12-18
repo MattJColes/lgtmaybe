@@ -370,7 +370,8 @@ docstrings.
   and the fast artefacts group): happy path only, smoke only, bypass, each
   about a test **the diff adds**, so the auditor can see it.
 - **Related-test discovery** (`engine/related_tests.py`, `related_tests`,
-  default off): tests that use the changed functions, searched in the base
+  default on): each insertion fits 4,000 tokens and an eighth of the input
+  budget. Search for tests that use the changed functions in the base
   checkout or the local worktree only, **never the PR head**; one TESTS block
   on the tests call's own uncached block (and reflection's tests evidence),
   **never the shared prefix**; zero bytes when off or no corpus; best-effort.
@@ -625,7 +626,7 @@ Where a check lives depends on whether it can be deterministic.
   (staying silent), `spec-delivery`, `cross-file-fp` and `unshown-code-fp` (codebase humility),
   `mid-file-grounding` (reflection excerpts at a tight budget),
   `cross-file-recall` (`--mid-review-retrieval`), `happy-path-tests` (tests
-  lens weak patterns), `related-tests` (`--related-tests`), `incomplete-feature` and
+  lens weak patterns), `related-tests` (compare with `--no-related-tests`), `incomplete-feature` and
   `complete-feature` (feature completeness). A/B sweeps: `python -m
   evals.ab --sweep key=a,b`. Real-spend hosted e2e is label-gated in
   `action-e2e.yml`.

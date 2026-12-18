@@ -233,17 +233,17 @@ deterministic — the PR editing a spec, a branch or stated intent naming one �
 so no match SHALL skip the lens with no prompt bytes and no model call. Spec
 text SHALL be treated as untrusted data in its own neutralised block, carried
 only on the spec call, and read from the workspace except for files the PR
-changes, which come from its head text.
+changes, which come from its head text. A changed test SHALL get a low finding
+on its assertion only when a concrete violation of its criterion would pass.
+Equivalent checks count. Incomplete evidence warrants silence.
 <!-- anchor: prompt.spec-lens -->
 
 #### Scenario: no spec system in the repository
 - **WHEN** the workspace holds no known spec layout
-- **THEN** the lens never runs and the prompt is byte-identical to a build
-  without the feature
+- **THEN** the lens adds no call or prompt bytes
 
 #### Scenario: a spec directory unrelated to the PR
-- **WHEN** several specs exist and none is edited, named by the branch, or named
-  by the stated intent
+- **WHEN** no spec is edited or named by the branch or stated intent
 - **THEN** no spec is selected and the lens is skipped — an un-archived change
   proposal is not evidence on its own; being in flight only ranks it above a
   living spec the PR also names

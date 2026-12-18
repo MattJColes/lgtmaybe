@@ -1111,7 +1111,7 @@ review question for the model, such as security or correctness. The
 | `spec_review` | `true` | Check the diff against a committed spec (OpenSpec, GitHub Spec Kit, Kiro). Runs only when a spec is detected and matches the PR, so a repository without specs pays nothing |
 | `static_analysis` | `true` | Run deterministic tools (ruff, bandit, mypy, gitleaks, zizmor, ast-grep, osv-scanner, semgrep) in a sandbox with no network over the changed files. Every tool feeds the model untrusted hints to confirm or discard; set `static_analysis.tool_mode` in `.lgtmaybe.yml` to make a tool post directly. Set `false` to turn it off. The image bundles every tool and an offline vulnerability database |
 | `mid_review_retrieval` | `false` | Let a lens ask once for read-only files outside the diff, then re-run with them, instead of hedging a cross-file finding. Costs at most one extra call per batch and lens |
-| `related_tests` | `false` | Show the tests lens and [reflection](../reference/glossary.md#reflection) up to three existing test files that use the functions the PR changes, found with ast-grep in a read-only shallow clone of the base branch. A coverage finding is then checked against the real tests |
+| `related_tests` | `true` | Show the tests lens and [reflection](../reference/glossary.md#reflection) up to three existing test files that use the functions the PR changes, found with ast-grep in a read-only shallow clone of the base branch. Each block uses up to 4,000 tokens. Set to `false` to disable discovery |
 | `feature_completeness` | `true` | When the PR adds a member to a set (an enum value, a constant, a mapping key), find unchanged files in a read-only shallow clone of the base branch that list the other members but not the new one, and ask one focused call whether each needs it. Findings post in the review body, at most `medium` and three per review. Costs a call only when such a file is found |
 | `symbol_resolution` | `true` | During [reflection](../reference/glossary.md#reflection), use ast-grep in a read-only shallow clone of the base branch to find the definition of a symbol a finding depends on, so cross-file findings are re-judged against the real code |
 | `learn_feedback` | `true` | On a re-run, suppress a finding a human reacted 👎 to on its inline comment. Resolving a thread is not a suppress signal (it means fixed) |
@@ -4761,43 +4761,44 @@ first, and set `max_review_tokens` if the worst case matters. CLI:
 
 ### related_tests
 
-Shows the tests [lens](../reference/glossary.md#lens) the existing tests of the
-functions you changed. This is [related-test discovery](../reference/glossary.md#related-test-discovery).
-
-[Reflection](../reference/glossary.md#reflection) drops a "missing test" finding
-unless the test file is in front of it. The test usually lives in a file the
-diff never touched, so a real gap gets dropped as a guess about unseen code.
-
-With this on, lgtmaybe names each function whose body the diff changes. It uses
-ast-grep on the new file text. Then it searches the trusted tree for test files
-that use those names. On GitHub that tree is a read-only clone of the base
-branch. For `lgtmaybe review` it is your own checkout. lgtmaybe parses those
-files and never runs them.
-
-The tests lens gets one line per function, such as "`parse` is referenced by 3
-test files, none changed in this PR". It also gets the
-[redacted](../reference/glossary.md#redaction) text of up to three unchanged
-test files. Reflection gets the same files when it judges a tests finding. The
-model still decides what a test means. A refactor leaves an unchanged test
-correct. A behaviour change leaves it pinning the old behaviour.
+[Related-test discovery](../reference/glossary.md#related-test-discovery) is
+on by default. To turn it off, use `--no-related-tests` locally or set the
+`related_tests` Action input or config key to `false`.
 
 ```yaml
-related_tests: true   # trade tokens for test-coverage recall
+related_tests: false
 ```
 
-Default: `false`. On GitHub it costs a shallow clone of the base branch, and the
-test text rides every tests-lens call. The bounds are fixed:
+The tests [lens](../reference/glossary.md#lens) can check a coverage gap
+against tests outside the diff. For example, a fee test might check that a
+charge is positive but miss a change to the daily rate.
+[Reflection](../reference/glossary.md#reflection) gets the same evidence
+when it checks a tests finding.
 
-- at most eight changed functions and three test files, within an eighth of
-  `max_input_tokens`;
-- a test file the pull request changes is named but not read, because the diff
-  already shows it;
-- the block rides the tests lens's own message, never the shared
-  [prompt cache](../reference/glossary.md#prompt-cache) prefix.
+lgtmaybe uses ast-grep to find up to eight functions whose bodies changed.
+It searches for their names in test files. On GitHub this can require a
+read-only shallow clone of the base branch. Local reviews search your
+checkout. lgtmaybe never runs these tests.
 
-GitLab, Gitea and Azure DevOps have no base clone, so they skip it with no
-change to the prompt. Any search failure does the same. CLI: `--related-tests`;
-Action input: `related_tests`.
+Each batch that judges tests gets its own block outside the shared
+[prompt cache](../reference/glossary.md#prompt-cache) prefix.
+
+- Each block includes a list of matches and up to three whole,
+  [redacted](../reference/glossary.md#redaction) test files.
+- The limit includes the list and instructions. It is 4,000 tokens or one
+  eighth of `max_input_tokens`, whichever is smaller.
+- lgtmaybe skips files that do not fit and tries smaller ones. It can list a
+  file without showing its contents. It skips the block if the list alone
+  exceeds the budget.
+- The diff already shows changed tests, so lgtmaybe only names those files.
+
+This limit applies to discovery. Reflection can still request a file it needs
+to verify a finding, even if discovery skipped that file. Those follow-up
+requests use a separate budget.
+
+GitLab, Gitea and Azure DevOps have no base checkout for discovery.
+They skip the search. A missing ast-grep binary or a failed search also
+leaves the prompt unchanged.
 
 ### feature_completeness
 
@@ -6971,9 +6972,11 @@ input tokens  ≈  batches × calls per batch × (diff + context padding + hints
 - **Mid-review retrieval.** Off by default. When on, it adds up to one more
   call per (batch, lens). See [What Costs More, on Purpose](#what-costs-more-on-purpose).
 - **[Related-test discovery](../reference/glossary.md#related-test-discovery).**
-  Off by default. When on, it adds no calls. It adds up to three existing
-  test files to each batch's call that judges tests, within an eighth of
-  `max_input_tokens`.
+  On by default. Each batch that judges tests can include up to three test
+  files. Reflection can receive them again. Each block uses at most 4,000
+  tokens or one eighth of `max_input_tokens`, whichever is smaller.
+  Set `related_tests: false` to save those tokens. Reflection can still
+  request more code under its own budget.
 
 Two settings look expensive but are not. `max_concurrency` only changes how
 many calls run at once, never how many there are. `temperature` costs nothing.
@@ -7832,7 +7835,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `provider` | `anthropic` / `azure` / `bedrock` / `chatgpt` / `ollama` / `openai` / `openai-compatible` / `openrouter` / `vertex` / `zai` | Yes | — |  |
 | `reflect` | boolean | No | `True` | Reflect |
 | `reflect_model` | string / null | No | `null` | Reflect Model |
-| `related_tests` | boolean | No | `False` | Related Tests |
+| `related_tests` | boolean | No | `True` | Related Tests |
 | `repair_unparseable` | boolean | No | `True` | Repair Unparseable |
 | `request` | RequestConfig | No | `{'timeout': None, 'temperature': 0.0, 'max_tokens': None, 'reasoning_effort': None, 'num_ctx': None}` |  |
 | `resolve_fixed` | boolean | No | `True` | Resolve Fixed |
@@ -8919,7 +8922,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "title": "Reflect Model"
     },
     "related_tests": {
-      "default": false,
+      "default": true,
       "title": "Related Tests",
       "type": "boolean"
     },
@@ -10022,10 +10025,9 @@ cannot back up. Each finding it keeps gets a [confidence](#confidence) score.
 
 ## Related-Test Discovery
 
-An opt-in step (`related_tests`) that finds the existing tests of the functions
-a pull request changes. lgtmaybe searches the base branch for test files that
-use those names, and shows a few to the tests [lens](#lens) and to
-[reflection](#reflection). See
+By default, lgtmaybe searches the GitHub base branch or local checkout for
+tests that use changed functions. It shows up to three files to the tests
+[lens](#lens) and [reflection](#reflection). See
 [related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
 
 ## Risk of Change
@@ -10551,10 +10553,10 @@ A test that covers a changed function usually sits in a file the diff never
 touched. So [reflection](../reference/glossary.md#reflection) drops a "missing
 test" finding unless that test file is in front of it.
 
-With `related_tests` on (off by default), lgtmaybe finds those tests itself:
-[related-test discovery](../reference/glossary.md#related-test-discovery). It
-shows the tests lens and reflection a few existing test files that use the
-changed functions. A refactor leaves them correct, so no finding. A behaviour
+By default, [related-test discovery](../reference/glossary.md#related-test-discovery)
+searches the GitHub base branch or your local checkout.
+It shows the tests lens and reflection up to three existing test files that
+use the changed functions. A refactor leaves them correct, so no finding. A behaviour
 change they do not assert is a gap the reviewer can now name, against a test it
 has seen. It still never predicts that a test will pass or fail. See
 [related_tests](../how-to/configure-lgtmaybe-yml.md#related_tests).
@@ -10715,6 +10717,9 @@ lgtmaybe recognises three layouts out of the box, plus your own:
 - **A ticked task that is not delivered** (`medium`); see below.
 - **A requirement in scope with nothing implementing it** (`medium`).
 - **An acceptance criterion with no test** (`low`).
+- **A changed test that would pass despite a specific violation of the criterion
+  it claims to verify** (`low`). The finding points to the assertion and suggests
+  a check that would catch the violation.
 
 **The spec falling short of the diff**: the half people miss, and the more
 reliable of the two, because the evidence is entirely in the diff.
@@ -12623,9 +12628,10 @@ pass follows. These calls can contain:
 - **Additional file context**, when a review or reflection needs to check a
   finding against another file. Retrieval is read-only, bounded, and redacted.
   `mid_review_retrieval` is opt-in.
-- **Related test files**, when `related_tests` is on (it is off by default).
-  Up to three existing test files that use the changed functions, read from
-  the base branch or your checkout, bounded and redacted. See
+- **Related test files**. By default, lgtmaybe can send the model up to three
+  redacted test files from the GitHub base branch or your local checkout.
+  Each block uses up to 4,000 tokens. Set `related_tests: false` to disable
+  this search. See
   [related-test discovery](../reference/glossary.md#related-test-discovery).
 - **Sibling-site excerpts**, when a change adds a member to a set and
   `feature_completeness` is on (the default). Numbered lines from up to eight

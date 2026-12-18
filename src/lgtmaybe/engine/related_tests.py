@@ -3,7 +3,7 @@
 Reflection keeps a "missing test" finding only when the test file is in front of
 it, because coverage usually lives in a file the diff never touched. So a real
 coverage gap ("``parse`` now strips its input, and nothing pins that") is pruned
-as an unverifiable absence claim. With ``related_tests`` on (default off), the
+as an unverifiable absence claim. With ``related_tests`` on (the default), the
 engine finds those files itself and shows them to the tests lens and the auditor:
 
 1. :func:`changed_symbols`: the names of the functions whose bodies the diff
@@ -56,6 +56,7 @@ MAX_CHANGED_SYMBOLS = 8
 # `retrieve.MAX_FETCH_FILES`: enough for the tests that pin a function, too few
 # to drag a test suite into every tests-lens call.
 MAX_RELATED_TEST_FILES = 3
+_MAX_RELATED_TEST_TOKENS = 4_000
 # Reads attempted before giving up: a file over the budget is skipped, but a
 # common name can match hundreds of tests, and each skip is a disk read.
 _MAX_READ_ATTEMPTS = MAX_RELATED_TEST_FILES * 3
@@ -237,24 +238,37 @@ def _search_all(
 
 
 def _read_tests(
-    candidates: Sequence[str], corpus: ReferenceCorpus, budget_tokens: int, max_files: int
-) -> dict[str, str]:
-    """The redacted text of up to *max_files* candidates that fit *budget_tokens*."""
-    out: dict[str, str] = {}
-    used = 0
+    candidates: Sequence[str],
+    corpus: ReferenceCorpus,
+    lines: Sequence[str],
+    budget_tokens: int,
+    max_files: int,
+) -> str | None:
+    """Count the final wrapped text so paths and escaped markers also fit."""
+    manifest = redact(
+        "Changed functions, and the test files that reference them by name:\n" + "\n".join(lines)
+    )
+    block = wrap_related_tests(manifest)
+    if count_tokens(lens_block(block, "")) > budget_tokens:
+        return None
+    shown: list[str] = []
+    body = manifest
     for path in candidates[:_MAX_READ_ATTEMPTS]:
-        if len(out) >= max_files:
+        if len(shown) >= max_files:
             break
         raw = corpus.read(path)
         if not raw:
             continue
         text = redact(raw)
-        cost = count_tokens(text)
-        if used + cost > budget_tokens:
-            continue  # named in the manifest, but too big to show
-        out[path] = text
-        used += cost
-    return out
+        if count_tokens(text) > budget_tokens:
+            continue
+        candidate = f"{body}\n\n--- {redact(path)} ---\n{text}"
+        wrapped = wrap_related_tests(candidate)
+        if count_tokens(lens_block(wrapped, "")) <= budget_tokens:
+            body, block = candidate, wrapped
+            shown.append(path)
+    _log.info("related tests found", extra={"symbols": len(lines), "shown": sorted(shown)})
+    return block
 
 
 def discover_related_tests(
@@ -283,20 +297,13 @@ def discover_related_tests(
         lines = [_symbol_line(name, path, tests, changed) for (path, name), tests in refs.items()]
         weight = Counter(p for tests in refs.values() for p in set(tests) if p not in changed)
         candidates = sorted(weight, key=lambda p: (-weight[p], p))
-        texts = _read_tests(candidates, corpus, budget_tokens, max_files)
+        return _read_tests(
+            candidates, corpus, lines, min(budget_tokens, _MAX_RELATED_TEST_TOKENS), max_files
+        )
     except Exception:
         # Best-effort: a broken corpus must never fail or change the review.
         _log.warning("related-test discovery failed; reviewing without it", exc_info=True)
         return None
-    _log.info(
-        "related tests found",
-        extra={"symbols": len(refs), "shown": sorted(texts)},
-    )
-    manifest = redact(
-        "Changed functions, and the test files that reference them by name:\n" + "\n".join(lines)
-    )
-    shown = "".join(f"\n\n--- {path} ---\n{text}" for path, text in texts.items())
-    return wrap_related_tests(f"{manifest}{shown}")
 
 
 # Trusted lead-in, outside the wrapper, on the tests lens's own block. It frames
@@ -304,7 +311,7 @@ def discover_related_tests(
 # never predict that a test passes or fails.
 LENS_LEAD = (
     "Existing tests that reference the functions this change modifies are listed "
-    "below, with the text of the unchanged ones. Use them to judge coverage instead "
+    "below. A filename alone cannot establish coverage or a gap. Use shown tests instead "
     "of guessing: if the change keeps behaviour (a refactor), those tests still pin "
     "it and need no finding; if it changes behaviour and no test shown here or in "
     "the diff asserts the new behaviour, that is a coverage gap. Report it on the "

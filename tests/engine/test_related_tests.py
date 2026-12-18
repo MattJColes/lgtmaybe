@@ -29,6 +29,7 @@ from lgtmaybe.core.models import (
 )
 from lgtmaybe.engine import LLMReviewEngine
 from lgtmaybe.engine.astgrep import build_reference_search, reference_rule
+from lgtmaybe.engine.compress import count_tokens
 from lgtmaybe.engine.injection import _markers
 from lgtmaybe.engine.related_tests import (
     MAX_CHANGED_SYMBOLS,
@@ -331,7 +332,7 @@ def test_a_file_over_the_budget_is_named_but_not_shown() -> None:
     )
 
     block = discover_related_tests(
-        {"pkg/parser.py": ["parse"]}, corpus, changed_files=["pkg/parser.py"], budget_tokens=200
+        {"pkg/parser.py": ["parse"]}, corpus, changed_files=["pkg/parser.py"], budget_tokens=400
     )
 
     assert block is not None
@@ -420,7 +421,6 @@ def _cfg(**overrides: Any) -> ReviewConfig:
         "model": "m",
         "reflect": False,
         "categories": [ReviewCategory.tests, ReviewCategory.security],
-        "related_tests": True,
     }
     base.update(overrides)
     return ReviewConfig(**base)
@@ -432,8 +432,40 @@ def _messages(cfg: ReviewConfig, corpus: ReferenceCorpus | None) -> list[list[An
     return [call["messages"] for call in provider.calls]
 
 
-def test_related_tests_is_off_by_default() -> None:
-    assert ReviewConfig(provider=Provider.ollama, model="m").related_tests is False
+def test_default_discovery_caps_the_entire_prompt_addition() -> None:
+    corpus, _ = _corpus(
+        {"parse": ["tests/test_big.py", "tests/test_small.py"]},
+        {"tests/test_big.py": " word" * 3_950, "tests/test_small.py": _TEST_TEXT},
+    )
+    on = _messages(_cfg(), corpus)[0][-1]["content"]
+    off = _messages(_cfg(related_tests=False), corpus)[0][-1]["content"]
+    evidence = on.removesuffix(off)
+    assert "tests/test_big.py" in evidence
+    assert "--- tests/test_big.py ---" not in evidence
+    assert _TEST_TEXT in evidence
+    assert count_tokens(evidence) <= 4_000
+
+
+def test_default_cap_is_shared_by_all_files_and_the_audit() -> None:
+    paths = ["tests/test_a.py", "tests/test_b.py"]
+    corpus, _ = _corpus({"parse": paths}, dict.fromkeys(paths, " word" * 2_200))
+    block = discover_related_tests(
+        {"pkg/parser.py": ["parse"]}, corpus, changed_files=[], budget_tokens=12_500
+    )
+    assert block is not None
+    assert "--- tests/test_a.py ---" in block
+    assert "--- tests/test_b.py ---" not in block
+    audit = _audit_text([_tests_finding()], block)
+    baseline = _audit_text([_tests_finding()], "")
+    assert block in audit
+    assert count_tokens(audit) - count_tokens(baseline) <= 4_000
+
+
+def test_tiny_budget_omits_the_manifest_instead_of_exceeding_it() -> None:
+    block = discover_related_tests(
+        {"pkg/parser.py": ["parse"]}, _engine_corpus(), changed_files=[], budget_tokens=10
+    )
+    assert block is None
 
 
 def test_the_tests_lens_alone_carries_the_block_and_the_prefix_is_unchanged() -> None:

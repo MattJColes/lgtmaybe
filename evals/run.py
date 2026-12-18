@@ -125,7 +125,7 @@ def _review(
     recursive: bool = True,
     symbol_resolution: bool = True,
     mid_review_retrieval: bool = False,
-    related_tests: bool = False,
+    related_tests: bool | None = None,
     temperature: float | None = None,
     top_p: float | None = None,
     top_k: int | None = None,
@@ -155,10 +155,10 @@ def _review(
         # A/B the cross-file recall the one-round lens deferral buys: the same
         # fixtures, the same model, with and without the extra call.
         cfg_overrides["mid_review_retrieval"] = True
-    if related_tests:
+    if related_tests is not None:
         # A/B the coverage recall related-test discovery buys: the tests lens
         # and the auditor see the corpus's tests of the changed functions.
-        cfg_overrides["related_tests"] = True
+        cfg_overrides["related_tests"] = related_tests
     if preset is not None:
         cfg_overrides["preset"] = preset
     cfg = ReviewConfig(
@@ -199,7 +199,7 @@ def _review(
         root = manifest.corpus_root
         if symbol_resolution:
             resolve_symbol = build_symbol_resolver(lambda: root)
-        if related_tests:
+        if cfg.related_tests:
             # The corpus stands in for the base checkout the Action clones.
             corpus = build_reference_corpus(lambda: root)
         if cfg.feature_completeness:
@@ -420,9 +420,9 @@ def main(argv: list[str] | None = None) -> int:
         "--related-tests",
         dest="related_tests",
         action=argparse.BooleanOptionalAction,
-        default=False,
+        default=None,
         help="show the tests lens and the auditor the tests in the fixture's repo/ "
-        "corpus that reference the changed functions (default off); run the same "
+        "corpus that reference the changed functions (default on); run the same "
         "model with and without to measure the coverage recall it buys",
     )
     ap.add_argument(

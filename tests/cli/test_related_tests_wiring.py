@@ -44,7 +44,7 @@ def _engine_kwargs(monkeypatch: pytest.MonkeyPatch, gateway: object, **cfg: Any)
 
 
 def test_a_forge_with_a_base_checkout_wires_the_corpus(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen = _engine_kwargs(monkeypatch, _WithBase(), related_tests=True)
+    seen = _engine_kwargs(monkeypatch, _WithBase())
 
     assert isinstance(seen["related_tests"], ReferenceCorpus)
 
@@ -56,13 +56,18 @@ def test_a_forge_without_a_base_checkout_wires_nothing(monkeypatch: pytest.Monke
 
 
 def test_off_wires_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen = _engine_kwargs(monkeypatch, _WithBase())
+    seen = _engine_kwargs(monkeypatch, _WithBase(), related_tests=False)
 
     assert seen["related_tests"] is None
 
 
+@pytest.mark.parametrize(
+    ("flags", "enabled"), [([], True), (["--related-tests"], True), (["--no-related-tests"], False)]
+)
 def test_the_flag_reaches_the_config_and_the_worktree_corpus(
     monkeypatch: pytest.MonkeyPatch,
+    flags: list[str],
+    enabled: bool,
 ) -> None:
     from lgtmaybe.core.models import PRContext
 
@@ -92,10 +97,8 @@ def test_the_flag_reaches_the_config_and_the_worktree_corpus(
         ),
     )
 
-    result = CliRunner().invoke(
-        main, ["review", "--provider", "ollama", "--model", "m", "--related-tests"]
-    )
+    result = CliRunner().invoke(main, ["review", "--provider", "ollama", "--model", "m", *flags])
 
     assert result.exit_code == 0, result.output
-    assert seen["related_tests"] is True
-    assert isinstance(seen["corpus"], ReferenceCorpus)
+    assert seen["related_tests"] is enabled
+    assert isinstance(seen["corpus"], ReferenceCorpus) is enabled

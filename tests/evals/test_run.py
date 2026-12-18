@@ -806,5 +806,6 @@ def test_related_tests_threads_the_flag_and_the_corpus(monkeypatch: pytest.Monke
 
     run_mod.main([*argv, "--fixture", "related-tests", "--related-tests"])
     run_mod.main([*argv, "--fixture", "related-tests"])
+    run_mod.main([*argv, "--fixture", "related-tests", "--no-related-tests"])
 
-    assert seen == [(True, True), (False, False)]
+    assert seen == [(True, True), (True, True), (False, False)]
