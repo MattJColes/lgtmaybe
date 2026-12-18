@@ -1,5 +1,30 @@
 # Changelog
 
+## [4.1.2](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.1.1...lgtmaybe-v4.1.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **engine:** count literal tokenizer markers as ordinary text ([#964](https://github.com/MattJColes/lgtmaybe/issues/964)) ([f927df2](https://github.com/MattJColes/lgtmaybe/commit/f927df2019fe249a04c3f17eac9bdf84e8eb6634))
+* **engine:** restore indented JSON in review examples and reflection ([#972](https://github.com/MattJColes/lgtmaybe/issues/972)) ([624430b](https://github.com/MattJColes/lgtmaybe/commit/624430b3ecf456aa26139fdbf06e0bb19b365342))
+* **gitlab:** preserve active discussions and completed summaries on follow-up ([#966](https://github.com/MattJColes/lgtmaybe/issues/966)) ([5afed06](https://github.com/MattJColes/lgtmaybe/commit/5afed06dab920d919f991616120686df715c40f6))
+* **local:** reuse the verified base commit for git comparisons ([#965](https://github.com/MattJColes/lgtmaybe/issues/965)) ([a0fa417](https://github.com/MattJColes/lgtmaybe/commit/a0fa4172a4f747c4e8ccc74e2f74b79c592457ad))
+* **provider:** skip fallback to the same resolved model ([#969](https://github.com/MattJColes/lgtmaybe/issues/969)) ([8c9b580](https://github.com/MattJColes/lgtmaybe/commit/8c9b580060a2f1fc1638f1f03fbe60e13250290a))
+
+
+### Performance Improvements
+
+* **engine:** compact JSON in review examples and reflection prompts ([#967](https://github.com/MattJColes/lgtmaybe/issues/967)) ([09de65e](https://github.com/MattJColes/lgtmaybe/commit/09de65e1fdd032e37824fa3f44e03e962c1a67a5))
+* **engine:** reuse token counts while batching large diffs ([#968](https://github.com/MattJColes/lgtmaybe/issues/968)) ([8449f4d](https://github.com/MattJColes/lgtmaybe/commit/8449f4db68a623a0e2e5b0c89f95817877b01e24))
+* **overview:** classify changed paths once for high impact areas ([#963](https://github.com/MattJColes/lgtmaybe/issues/963)) ([89ff108](https://github.com/MattJColes/lgtmaybe/commit/89ff108f78fe4cf41e096b9d9e9f4dee1070ea1a))
+
+
+### Documentation
+
+* add Swift Flash-Next results to the local model guide ([b837971](https://github.com/MattJColes/lgtmaybe/commit/b837971764a092842e106f11757cdcba170aa917))
+* add Swift Flash-Next results to the local model guide ([522ee57](https://github.com/MattJColes/lgtmaybe/commit/522ee57c847948537257759c459e1d084c413f00))
+* base the model guide on lgtmaybe 4.x results and costs ([#960](https://github.com/MattJColes/lgtmaybe/issues/960)) ([a84a91c](https://github.com/MattJColes/lgtmaybe/commit/a84a91c32712b58aad6300ba1be30275d9b9ddcf))
+
 ## [4.1.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.1.0...lgtmaybe-v4.1.1) (2026-12-15)
 
 
