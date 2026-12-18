@@ -572,6 +572,13 @@ Maintainer setup: `docs/how-to/releasing.md`.
 
 ## Living Specs (OpenSpec + ast-grep Anchors)
 
+Use a regression test for routine fixes and a temporary plan for multi-step
+work. Reserve a full OpenSpec proposal for consequential unresolved behavior,
+shared contracts or coordinated migrations. After verification, fold current
+requirements into the anchored specs and archive completed changes. Read
+only relevant active changes. Exclude `openspec/changes/archive/` from normal
+searches and agent context unless investigating history.
+
 `openspec/specs/<capability>/spec.md` are the **living domain specs**. Change
 proposals are disposable; durable knowledge folds back into these. Each
 requirement section carries an anchor id (`<!-- anchor: engine.snap -->` on its

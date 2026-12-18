@@ -12,9 +12,8 @@ instead of GraphQL.
 ### Requirement: A project is addressed by its encoded path
 
 The adapter SHALL address a project by its URL-encoded full path, so an
-arbitrarily nested group path survives as a single URL segment, and SHALL take
-the host from the merge request URL rather than assuming gitlab.com — self-hosted
-GitLab is the common case.
+arbitrarily nested group path survives as a single URL segment, and SHALL preserve
+the HTTP or HTTPS scheme, host and port from the merge request URL.
 <!-- anchor: gitlab.project -->
 
 #### Scenario: a nested group path is encoded
@@ -41,21 +40,21 @@ GitLab has no batched review object, so every inline finding SHALL be posted as
 its own discussion carrying a `position` object that names the old and new path,
 the relevant old or new line translated from lgtmaybe's RIGHT/LEFT side
 vocabulary, and the three cached diff refs. A rejected position SHALL be logged
-and skipped rather than failing the review, and a finding SHALL be demoted into
-the summary when it is not confidently anchored, when it does not land on a real
-commentable diff line, or when the diff refs are unknown.
+and its finding included in the summary. The summary SHALL also include
+findings without a confident anchor, a commentable line or known diff refs.
 <!-- anchor: gitlab.positions -->
 
 #### Scenario: one unplaceable finding does not lose the others
 - **WHEN** GitLab rejects a discussion's position
-- **THEN** the remaining findings and the summary still post
+- **THEN** the summary includes that finding and the remaining findings still post
 
 ### Requirement: The summary lives in an editable note
 
 The summary SHALL be posted as a merge request note carrying the hidden marker,
 upserted in place on a re-run, with disjoint marker families for the summary,
-the description, and the diagram. Findings whose hidden ids are already present
-on the merge request SHALL NOT be posted again. Only a note the token's own user
+the description, and the diagram. Findings with hidden ids in unresolved
+discussions SHALL NOT be posted again. Resolved discussions SHALL NOT suppress
+recurring findings. Only a note the token's own user
 wrote SHALL count for dedupe, active findings, 👎 feedback, or be edited or have
 its stamps carried forward; anyone can post a note carrying a marker, so a note
 by anyone else is ignored and, with no own note, a fresh one is posted.

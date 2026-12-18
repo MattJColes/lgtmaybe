@@ -14,7 +14,8 @@ position vocabulary, and the capabilities Gitea cannot serve at all.
 `get_pr_context` SHALL fetch the diff, metadata, and head text of reviewable
 files through the Gitea REST API only — pull-request code is never checked out
 or executed. Head file text is returned base64-encoded and SHALL be decoded
-before it reaches the engine.
+before it reaches the engine. Requests SHALL preserve the HTTP or HTTPS
+scheme, host and port from the pull request URL.
 <!-- anchor: gitea.context -->
 
 #### Scenario: metadata without SHAs is fatal
