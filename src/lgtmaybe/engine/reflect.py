@@ -544,7 +544,7 @@ def _audit(
                 f.model_dump(mode="json", exclude={"anchored", "broad", "confidence"})
                 for f in findings
             ],
-            separators=(",", ":"),
+            indent=2,
         )
     )
 
