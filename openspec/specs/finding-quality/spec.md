@@ -428,16 +428,3 @@ silent. Scan findings skip reflection, so they are never broad; with
 #### Scenario: the switch is off
 - **WHEN** `drop_broad_findings` is false
 - **THEN** every broad finding posts under the broader observations
-
-### Requirement: Local shadow checks
-
-An explicitly requested local shadow check SHALL require an audit file and run
-separately after a complete review. It SHALL report redacted candidates, stages
-and completion status in its own trace namespace. Shadow results SHALL NOT
-affect normal findings, severity gates or forge posts.
-
-#### Scenario: A refreshed edit token bypasses conflict detection
-
-- **WHEN** the user selects `edit-base`
-- **THEN** the check asks for a shown intervening write and a stale edit accepted
-  by a changed version guard, excluding rebased content and preserved tokens

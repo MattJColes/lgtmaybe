@@ -332,3 +332,17 @@ major.
 #### Scenario: a future major changes
 - **WHEN** the package major changes without updating the Action image default
 - **THEN** the deterministic distribution alignment test fails
+
+### Requirement: Local shadow checks
+
+An explicitly requested local shadow check SHALL require an audit file and run
+separately after a complete review. It SHALL report redacted candidates, stages
+and completion status in its own trace namespace. Shadow results SHALL NOT
+affect normal findings, severity gates or forge posts.
+<!-- anchor: cli.shadow-checks -->
+
+#### Scenario: A refreshed edit token bypasses conflict detection
+
+- **WHEN** the user selects `edit-base`
+- **THEN** the check asks for a shown intervening write and a stale edit accepted
+  by a changed version guard, excluding rebased content and preserved tokens
