@@ -50,6 +50,7 @@ from .grounding import (
 from .injection import neutralise, wrap_hints
 from .parse import coerce_needs, iter_json_values
 from .profiling import timed_complete
+from .prompt import normalization_check, sort_path_check
 from .redact import redact
 from .retrieve import (
     MAX_FETCH_FILES,
@@ -150,6 +151,29 @@ For tests and documentation, classify the action requested:
   A public symbol, uncovered branch, or hypothetical future regression alone is
   insufficient to make a request required. Never label a code fix optional.
 - uncertain: ambiguous, deferred, or any other category.
+"""
+
+
+_JS_SORT_AUDIT = """
+
+For JavaScript array sorting, verify the claimed problem against the requested order:
+- Default sort is correct for UTF-16 string order. Numeric order needs a numeric comparator.
+- For a mutation claim, trace whether the caller and the write refer to the same object.
+  Array.map() and Array.filter() each create a new array. Follow helper returns:
+  sortRows(selectRows(items)) sorts a fresh array if selectRows returns items.filter().
+  Sorting it cannot reorder the source even with shared elements. Drop advice to copy
+  that result or chain map().sort() to avoid mutation. Writes to shared elements can
+  still affect the caller. Set keep=false for input-order claims when a private
+  helper sorts only a fresh result. Preserving input order is compatible with
+  returning a new sorted array. A direct argument or alias can still be shared.
+- Drop claims about removed code or a fix already present on the new side. Check early
+  returns before claiming a sort runs. For medians, check numeric order separately
+  from midpoint selection. Reject fixes reading a variable before initialization,
+  replacing an average with one endpoint, or overflowing by adding before halving.
+- When two findings report the same mutation, keep the safe fix only. Set keep=false
+  for the duplicate suggesting Math.min(...values) or Math.max(...values) on an
+  unbounded array: spreading can exceed the argument limit. Copying before sorting
+  preserves the existing sort logic without that limit.
 """
 
 
@@ -707,6 +731,16 @@ def _audit(
         f.category in _SHADOW_CATEGORIES for f in findings
     )
     system = _REFLECT_SYSTEM + _SHADOW_PROMPT if shadow else _REFLECT_SYSTEM
+    if ".sort(" in ctx.diff and any(
+        f.path.endswith((".js", ".jsx", ".cjs", ".mjs", ".ts", ".tsx", ".mts", ".cts"))
+        for f in findings
+    ):
+        system += _JS_SORT_AUDIT
+    categories = {f.category for f in findings}
+    if ReviewCategory.performance in categories:
+        system += sort_path_check(ctx.diff)
+    if categories.intersection({ReviewCategory.performance, ReviewCategory.complexity}):
+        system += normalization_check(ctx.diff)
     scaffold_tokens = sum(count_tokens(part) for part in _PROMPT_SCAFFOLD)
     overhead = (
         count_tokens(system)

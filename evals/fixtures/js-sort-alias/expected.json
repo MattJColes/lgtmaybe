@@ -1,0 +1,19 @@
+{
+  "name": "js-sort-alias",
+  "changed_file": "pricing.cjs",
+  "expected": [
+    {
+      "label": "sorting the alias reorders the caller\u2019s array",
+      "line": 7,
+      "keywords": [
+        "mutat",
+        "in place",
+        "in-place",
+        "reorder",
+        "modifies",
+        "alias"
+      ]
+    }
+  ],
+  "forbidden": []
+}
