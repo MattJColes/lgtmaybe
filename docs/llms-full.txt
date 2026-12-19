@@ -4144,6 +4144,9 @@ status. Only IDs in that check's `returned` stage survived filtering.
 Check for a completed status before scoring. A failed experiment is
 reported separately from the normal review.
 
+Use `--shadow-check event-order` to trace a chronological selection through
+sorting and grouping. Repeat `--shadow-check` to compare checks independently.
+
 ---
 
 <!-- Source: https://lgtmaybe.coles.codes/how-to/use-a-custom-openai-compatible-endpoint/ -->

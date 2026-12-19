@@ -614,3 +614,6 @@ contains a nested `record` with its own candidate IDs, stages and final
 status. Only IDs in that check's `returned` stage survived filtering.
 Check for a completed status before scoring. A failed experiment is
 reported separately from the normal review.
+
+Use `--shadow-check event-order` to trace a chronological selection through
+sorting and grouping. Repeat `--shadow-check` to compare checks independently.
