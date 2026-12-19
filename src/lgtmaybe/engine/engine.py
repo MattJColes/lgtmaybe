@@ -102,7 +102,7 @@ from .run import (
     interrupt_requested,
     request_interrupt,
 )
-from .shadow_duplicates import distinct_shadow
+from .shadow_duplicates import distinct_implementation, distinct_shadow
 from .shadow_proof import verify_shadow
 from .stages import (
     _FOCUS_TOKENS,
@@ -657,6 +657,7 @@ class LLMReviewEngine:
             [f for f in all_findings if not _is_scan_finding(f)], ctx, prepared, reviewed_diff
         )
 
+        extra: list[ReviewFinding] = []
         verification_notices: list[str] = []
         if cfg.reflect and {"correctness", "performance", "security"}.issubset(cfg.categories):
             sources = {
@@ -717,6 +718,7 @@ class LLMReviewEngine:
             for f in filtered
             if (checked := checked_suggestion(f, ctx.file_contents)) is not None
         ]
+        filtered = distinct_implementation(filtered, extra, prepared.run)
         filtered = distinct_shadow(filtered, prepared.run)
         checkpoint("returned", filtered)
 
