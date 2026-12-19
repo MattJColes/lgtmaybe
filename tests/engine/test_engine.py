@@ -2042,6 +2042,43 @@ def test_snaps_finding_to_changed_line_matching_anchor() -> None:
     assert [f.line for f in findings] == [4]
 
 
+def _review_sibling_anchor(anchor: str, *siblings: str) -> ReviewFinding:
+    diff = _SNAP_DIFF + "".join(
+        f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1 @@\n+{anchor}\n"
+        for path in siblings
+    )
+    ctx = _snap_ctx().model_copy(update={"diff": diff, "changed_files": ["m.py", *siblings]})
+    f = ReviewFinding(
+        path="m.py", line=4, severity=Severity.high, title="bug", body="x", anchor=anchor
+    )
+    findings, _ = LLMReviewEngine(_provider_for([f])).review(ctx, _snap_cfg())
+    return findings[0]
+
+
+_CACHE_ANCHOR = "        key = (plan.id, plan.revision, meter, units)"
+
+
+def test_unique_verbatim_anchor_repairs_wrong_sibling_path() -> None:
+    f = _review_sibling_anchor(_CACHE_ANCHOR, "rates.py")
+    assert (f.path, f.line, f.anchored) == ("rates.py", 1, True)
+
+
+def test_repeated_anchor_cannot_move_a_finding_to_another_file() -> None:
+    assert not _review_sibling_anchor(_CACHE_ANCHOR, "a.py", "b.py").anchored
+
+
+def test_short_anchor_cannot_move_a_finding_to_another_file() -> None:
+    assert not _review_sibling_anchor("return result", "a.py").anchored
+
+
+def test_anchor_cannot_move_a_finding_to_another_directory() -> None:
+    assert not _review_sibling_anchor(_CACHE_ANCHOR, "other/rates.py").anchored
+
+
+def test_anchor_cannot_move_a_finding_to_another_file_type() -> None:
+    assert not _review_sibling_anchor(_CACHE_ANCHOR, "other.txt").anchored
+
+
 def test_prepared_candidates_match_across_all_levels() -> None:
     """_match_anchor works against candidates normalised once by _prepare_candidates,
     covering exact, whitespace-normalised, and unique-substring matching."""

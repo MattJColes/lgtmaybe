@@ -20,7 +20,7 @@ from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from lgtmaybe.core.diffparse import changed_line_index
@@ -1724,9 +1724,8 @@ def _snap_findings(findings: list[ReviewFinding], diff: str) -> list[ReviewFindi
 
     LLMs miscount diff line numbers, so a finding's ``line`` often drifts a few
     rows off the code it describes. Each finding carries the verbatim text of the
-    line it flagged; here we match that back to the real changed line (same path
-    and side) and correct ``line`` to it. When the anchor is missing or matches no
-    changed line, the model's ``line`` is kept untouched — never guess.
+    line it flagged. Prefer the named file. A unique, substantial verbatim
+    line can also correct a defect reported against a sibling file.
     """
     index = _prepare_candidates(changed_line_index(diff))
     return [_snap_one(f, index) for f in findings]
@@ -1788,6 +1787,37 @@ def _match_anchor(anchor: str, candidates: list[_PreparedCandidate]) -> list[int
     return []
 
 
+_MIN_SIBLING_ANCHOR = 32
+
+
+def _sibling_match(
+    finding: ReviewFinding, index: dict[tuple[str, str], list[_PreparedCandidate]]
+) -> ReviewFinding | None:
+    # Generic statements recur in unrelated files. Never relocate scans, gap
+    # reports, or a finding whose named file was outside the reviewed diff.
+    anchor = (finding.anchor or "").strip()
+    if (
+        finding.category not in _FAILURE_SCENARIO_CATEGORIES
+        or (finding.path, finding.side) not in index
+        or len(anchor) < _MIN_SIBLING_ANCHOR
+    ):
+        return None
+    matches = [
+        (path, line)
+        for (path, side), candidates in index.items()
+        if side == finding.side
+        for line, _text, stripped, _ in candidates
+        if stripped == anchor
+    ]
+    if len(matches) != 1:
+        return None
+    path, line = matches[0]
+    source, target = PurePosixPath(finding.path), PurePosixPath(path)
+    if source.parent != target.parent or source.suffix != target.suffix:
+        return None
+    return finding.model_copy(update={"path": path, "line": line})
+
+
 def _snap_one(
     finding: ReviewFinding, index: dict[tuple[str, str], list[_PreparedCandidate]]
 ) -> ReviewFinding:
@@ -1795,6 +1825,10 @@ def _snap_one(
         return finding  # no anchor → trust the model's line (stays anchored)
     matches = _match_anchor(finding.anchor, index.get((finding.path, finding.side), []))
     if not matches:
+        if len(finding.anchor.strip().splitlines()) == 1:
+            sibling = _sibling_match(finding, index)
+            if sibling is not None:
+                return sibling
         # The model quoted a line we can't find: its line number is a guess. Flag
         # it so the GitHub adapter demotes it to the summary instead of posting
         # inline on a line we can't stand behind.
