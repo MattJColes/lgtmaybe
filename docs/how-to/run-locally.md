@@ -617,3 +617,6 @@ reported separately from the normal review.
 
 Use `--shadow-check event-order` to trace a chronological selection through
 sorting and grouping. Repeat `--shadow-check` to compare checks independently.
+
+Use `--shadow-check loop-scan` to follow calls from loops into helpers that
+repeatedly scan a collection. The check asks for the cost and a way to avoid it.
