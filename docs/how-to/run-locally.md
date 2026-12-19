@@ -633,6 +633,8 @@ passes through the remaining filters. This affects only shadow results.
 For `loop-scan`, verification starts at 8/10. The verifier must connect the
 loop and traversal, give a bounded example with a consistent inspection count
 and explain how to avoid the repeated work while preserving behavior.
+One invocation must both repeat the loop and take the full-scan path. A batch
+that uses a cache and a single-item call that scans do not qualify together.
 
 Each check compares its surviving findings with the normal output and
 earlier accepted shadow findings. A matching location or anchor needs no

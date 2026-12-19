@@ -215,6 +215,7 @@ def _scan() -> _Review:
     )
     provider.proof.update(
         scenario="Four days each traverse all ten records.",
+        callers=[dict(site=provider.evidence[0], repeats=True, scans=True)],
         iterations=4,
         items=10,
         inspections=40,
@@ -240,3 +241,49 @@ def test_reject_invalid_scan_cost_or_remedy(tmp_path: Path, key: str, value: obj
     provider.proof[key] = value
     assert _run(tmp_path / "trace", provider, "loop-scan") == []
     assert len(provider.requests) == 1
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_supplier_scan_requires_one_caller_with_both_conditions(
+    tmp_path: Path, closed: bool
+) -> None:
+    provider = _Review(
+        [
+            "def section(accounts, closed):",
+            "    return [balance(account, closed) for account in accounts]",
+            "def balance(account, closed):",
+            "    if not closed: return cached[account]",
+            "    return sum(row.amount for row in journal if row.key == account)",
+            f"weekly = section(vendors, {closed})",
+            "historic = section([vendor], True)",
+        ]
+    )
+    provider.proof.update(
+        scenario="Four vendors and ten journal entries.",
+        iterations=4,
+        items=10,
+        inspections=40,
+        alternative="Aggregate the journal once by account.",
+        callers=[
+            dict(site=provider.evidence[5], repeats=True, scans=closed),
+            dict(site=provider.evidence[6], repeats=False, scans=True),
+        ],
+    )
+    assert _run(tmp_path / "trace", provider, "loop-scan") == (
+        ["Wrong calculation"] if closed else []
+    )
+    assert "same invocation" in provider.requests[0]
+
+
+def test_scan_without_caller_evidence_stays_broad(tmp_path: Path) -> None:
+    provider = _scan()
+    provider.proof.pop("callers", None)
+    assert _run(tmp_path / "trace", provider, "loop-scan") == []
+
+
+def test_scan_caller_must_be_in_verified_evidence(tmp_path: Path) -> None:
+    provider = _scan()
+    provider.proof["callers"] = [
+        dict(site=dict(path="missing.py", line=1, text="run()"), repeats=True, scans=True)
+    ]
+    assert _run(tmp_path / "trace", provider, "loop-scan") == []
