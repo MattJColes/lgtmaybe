@@ -53,7 +53,7 @@ class _Lens:
     # lens id is always stamped — the model's value is ignored, as before.
     allowed_categories: frozenset[str] | None = None
     # The batches this lens runs on: only those holding one of these paths.
-    # None (every lens but feature completeness) runs on every batch.
+    # Focused coverage calls also restrict returned locations to these paths.
     only_paths: frozenset[str] | None = None
 
 

@@ -592,3 +592,105 @@ def test_the_engine_hands_reflection_the_block() -> None:
 
     audit = provider.calls[-1]["messages"]
     assert _TESTS_START in "\n".join(str(m["content"]) for m in audit)
+
+
+def _large_change() -> PRContext:
+    files = {
+        "tests/test_changed.py": "from pkg.parser import parse\n\n"
+        "def test_it():\n    assert parse('x')\n",
+        "unrelated.py": "".join(f"value_{i} = {i}\n" for i in range(1800)),
+    }
+    diff = _ENGINE_CTX.diff
+    for path, text in files.items():
+        lines = text.splitlines()
+        diff += f"diff --git a/{path} b/{path}\n--- /dev/null\n+++ b/{path}\n"
+        diff += f"@@ -0,0 +1,{len(lines)} @@\n"
+        diff += "".join(f"+{line}\n" for line in lines)
+    return _ENGINE_CTX.model_copy(
+        update={
+            "diff": diff,
+            "changed_files": [*_ENGINE_CTX.changed_files, *files],
+            "file_contents": {**_ENGINE_CTX.file_contents, **files},
+        }
+    )
+
+
+def test_large_change_rechecks_linked_files_without_replacing_full_review(tmp_path: Path) -> None:
+    spec = tmp_path / "openspec/specs/parser/spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("## Requirement: Parser\n\n`parse` SHALL strip all spaces.\n", encoding="utf-8")
+    provider = FakeProvider(findings=[])
+    cfg = _cfg(categories=[ReviewCategory.tests, ReviewCategory.spec, ReviewCategory.security])
+    LLMReviewEngine(provider, workspace_root=tmp_path, related_tests=_engine_corpus()).review(
+        _large_change(), cfg
+    )
+    prompts = ["\n".join(str(m["content"]) for m in c["messages"]) for c in provider.calls]
+    assert sum("value_1799" in p for p in prompts) == 3
+    focused = [p for p in prompts if "value_1799" not in p]
+    assert len(focused) == 2
+    assert all("return text.strip()" in p and "assert parse(" in p for p in focused)
+    assert sum(_TESTS_START in p for p in focused) == 1
+    assert sum("===SPEC_START===" in p for p in focused) == 1
+    assert all(not (_TESTS_START in p and "===SPEC_START===" in p) for p in focused)
+
+
+def test_large_change_without_test_evidence_adds_no_calls() -> None:
+    provider = FakeProvider(findings=[])
+    LLMReviewEngine(provider, related_tests=_engine_corpus()).review(
+        _large_change(), _cfg(related_tests=False)
+    )
+    assert len(provider.calls) == 2
+
+
+def test_tests_finding_survives_disproved_higher_severity_claim_on_same_line() -> None:
+    from lgtmaybe.core.models import ProviderResult
+    from lgtmaybe.core.ports import Message
+
+    class Reviewer(FakeProvider):
+        def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+            text = str(messages)
+            if "auditing another" in text:
+                keep = "Missing trim test" in text
+                return ProviderResult(
+                    text=json.dumps({"verdicts": [{"index": 0, "keep": keep}]}),
+                    input_tokens=1,
+                    output_tokens=1,
+                )
+            tests = _TESTS_START in text
+            return FakeProvider(
+                findings=[
+                    ReviewFinding(
+                        path="pkg/parser.py",
+                        line=2,
+                        anchor="    return text.strip()",
+                        severity=Severity.low if tests else Severity.high,
+                        title="Missing trim test" if tests else "False alarm",
+                        body="No spaced input" if tests else "Untrusted input",
+                        failure_scenario=None if tests else "Bad data corrupts the database.",
+                    )
+                ]
+            ).complete(messages, model)
+
+    findings, _ = LLMReviewEngine(Reviewer(), related_tests=_engine_corpus()).review(
+        _large_change(), _cfg(reflect=True)
+    )
+    assert [f.title for f in findings] == ["Missing trim test"]
+
+
+def test_focused_call_cannot_report_on_hidden_files() -> None:
+    from lgtmaybe.core.models import ProviderResult
+    from lgtmaybe.core.ports import Message
+
+    class Reviewer(FakeProvider):
+        def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+            hidden = _tests_finding().model_copy(
+                update={"path": "unrelated.py", "line": 1, "anchor": "value_0 = 0"}
+            )
+            return FakeProvider(
+                findings=[] if "value_1799" in str(messages) else [hidden]
+            ).complete(messages, model)
+
+    findings, _ = LLMReviewEngine(Reviewer(), related_tests=_engine_corpus()).review(
+        _large_change(), _cfg()
+    )
+    assert findings == []

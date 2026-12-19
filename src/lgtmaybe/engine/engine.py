@@ -111,6 +111,7 @@ from .stages import (
     feature_completeness_context,
     files_not_visible,
     filter_files,
+    focused_test_review,
     lens_ceilings,
     passes_path_filters,
     redact_inputs,
@@ -273,6 +274,7 @@ class _PreparedReview:
     spec_reviewed: bool
     # The wrapped related-tests block the tests lens carried, reflection's
     # evidence for a tests finding; "" when the feature found nothing or is off.
+    focused_patches: tuple[tuple[str, str], ...] = ()
     related_tests: str = ""
     # The sibling-site evidence the feature-completeness lens was shown: the
     # gate's list of sites and lines, and reflection's evidence. None when the
@@ -634,7 +636,8 @@ class LLMReviewEngine:
         #     the shared location before either referee saw the pair, posting
         #     the code-cutting advice and losing the fix (issue #752).
         with profiler.stage("dedupe"):
-            all_findings = _dedupe(resolve_conflicts(all_findings))
+            separate = frozenset(path for path, _ in prepared.focused_patches if cfg.reflect)
+            all_findings = _dedupe(resolve_conflicts(all_findings), separate)
 
         # 8. Self-reflection; scan findings sit it out (see _reflect).
         scanned = [f for f in all_findings if _is_scan_finding(f)]
@@ -661,6 +664,8 @@ class LLMReviewEngine:
 
         with profiler.stage("filter"):
             filtered = _apply_floors(all_findings, cfg, hinted_no_line_paths)
+            if separate:
+                filtered = _dedupe(filtered)
         # 9c. At most three feature-completeness findings post; the summary names
         #     the rest. Last, so the cap counts only what would otherwise post.
         filtered, completeness_cut = cap_findings(filtered)
@@ -743,6 +748,7 @@ class LLMReviewEngine:
                         # auditor's only evidence for a file the diff never shows.
                         scan_hints=prepared.unbatched,
                         related_tests=prepared.related_tests,
+                        focused_diff="\n".join(text for _, text in prepared.focused_patches),
                         sibling_sites=(
                             prepared.sibling_sites.block if prepared.sibling_sites else ""
                         ),
@@ -799,7 +805,7 @@ class LLMReviewEngine:
             file_patches, scan.tool_findings, cfg, provider
         )
         file_patches, capped_files = cap_files(file_patches, cfg)
-        lenses, related_tests = related_tests_context(
+        lenses, related_tests, sources = related_tests_context(
             file_patches, ctx, cfg, lenses, self._related_tests
         )
         lenses, sibling_sites = feature_completeness_context(
@@ -836,7 +842,25 @@ class LLMReviewEngine:
             run, batches, lenses, workers, blocks_for, unbatched, ctx.changed_files
         )
 
+        focus, checks = focused_test_review(
+            file_patches, lenses, cfg, clean_spec, related_tests, sources
+        )
+        if focus:
+            per_batch.extend(
+                self._arm_calls(
+                    run,
+                    [focus],
+                    checks,
+                    workers,
+                    blocks_for,
+                    unbatched,
+                    ctx.changed_files,
+                    first_batch=len(batches) + 1,
+                )
+            )
+
         return _PreparedReview(
+            focused_patches=tuple(focus),
             cfg=cfg,
             run=run,
             lenses=lenses,
@@ -877,6 +901,8 @@ class LLMReviewEngine:
         blocks_for: _BlocksFor,
         unbatched: UnbatchedHints,
         changed_files: Sequence[str],
+        *,
+        first_batch: int = 1,
     ) -> list[tuple[bool, list[_PreparedCall]]]:
         """One prepared call per (batch, lens), and whether each batch warms the cache.
 
@@ -884,7 +910,7 @@ class LLMReviewEngine:
         unbatched hints (see :func:`stages.carry_unbatched_hints`).
         """
         per_batch: list[tuple[bool, list[_PreparedCall]]] = []
-        for batch_num, batch in enumerate(batches, start=1):
+        for batch_num, batch in enumerate(batches, start=first_batch):
             batch_diff = "\n".join(patch for _, patch in batch)
             wrapped = wrap_diff(batch_diff)
             # Static-analysis hints for THIS batch's files only, redacted (tool
@@ -1778,7 +1804,9 @@ def _snap_one(
     return finding.model_copy(update={"line": best})
 
 
-def _dedupe(findings: list[ReviewFinding]) -> list[ReviewFinding]:
+def _dedupe(
+    findings: list[ReviewFinding], separate: frozenset[str] = frozenset()
+) -> list[ReviewFinding]:
     """Collapse findings at the same location (path, line, side) to a single finding.
 
     Multiple lenses often flag the same code with different wording — e.g. "Command
@@ -1806,10 +1834,16 @@ def _dedupe(findings: list[ReviewFinding]) -> list[ReviewFinding]:
     could then be dropped by reflection — which scan findings skip — taking the
     deterministic hit with it.
     """
-    best: dict[tuple[str, int, str, str | None], ReviewFinding] = {}
+    best: dict[tuple[str, int, str, str | None, str | None], ReviewFinding] = {}
     for finding in findings:
         scan_title = finding.title if _is_scan_finding(finding) else None
-        key = (finding.path, finding.line, finding.side, scan_title)
+        coverage = (
+            finding.category
+            if finding.path in separate
+            and finding.category in (ReviewCategory.tests.value, ReviewCategory.spec.value)
+            else None
+        )
+        key = (finding.path, finding.line, finding.side, scan_title, coverage)
         existing = best.get(key)
         if existing is None:
             best[key] = finding

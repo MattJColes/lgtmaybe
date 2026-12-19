@@ -248,6 +248,7 @@ def reflect_findings(
     related_tests: str = "",
     sibling_sites: str = "",
     spec_block: str = "",
+    focused_diff: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder | None = None,
     requested: Mapping[str, tuple[str, ...]] | None = None,
@@ -309,6 +310,9 @@ def reflect_findings(
     only one that carries the block: the PR can change that text, and beside it
     weaker models dropped unrelated security findings.
 
+    ``focused_diff`` pairs changed tests with their implementation. Audit test
+    and spec findings on these paths separately from the rest of a large PR.
+
     ``notices``, when supplied, collects one entry per pass whose diff had to
     be trimmed to fit the input budget. Callers read only whether it grew (the
     summary wording lives in the engine); it stays a list, not a flag, so the
@@ -320,23 +324,47 @@ def reflect_findings(
     """
     if not findings:
         return []
-    others = [f for f in findings if f.category != ReviewCategory.spec]
-    if spec_block and others:
-        spec_findings = [f for f in findings if f.category == ReviewCategory.spec]
-        audit = functools.partial(
-            reflect_findings,
-            ctx=ctx,
-            cfg=cfg,
-            provider=provider,
-            fetch_file=fetch_file,
-            resolve_symbol=resolve_symbol,
-            scan_hints=scan_hints,
-            related_tests=related_tests,
-            sibling_sites=sibling_sites,
-            notices=notices,
-            find_definitions=find_definitions,
+    if focused_diff or spec_block:
+        focus_paths = (
+            {path for path, _ in split_by_file(focused_diff, ctx.changed_files)}
+            if focused_diff
+            else set()
         )
-        return audit(others) + audit(spec_findings, spec_block=spec_block)
+        groups: dict[tuple[bool, bool], list[ReviewFinding]] = {}
+        for finding in findings:
+            spec = bool(spec_block) and finding.category == ReviewCategory.spec
+            focused = finding.path in focus_paths and (
+                spec or finding.category == ReviewCategory.tests
+            )
+            groups.setdefault((focused, spec), []).append(finding)
+        if len(groups) > 1:
+            audit = functools.partial(
+                reflect_findings,
+                ctx=ctx,
+                cfg=cfg,
+                provider=provider,
+                fetch_file=fetch_file,
+                resolve_symbol=resolve_symbol,
+                scan_hints=scan_hints,
+                related_tests=related_tests,
+                sibling_sites=sibling_sites,
+                notices=notices,
+                find_definitions=find_definitions,
+            )
+            return [
+                kept
+                for (focused, spec), group in sorted(groups.items())
+                for kept in audit(
+                    group,
+                    focused_diff=focused_diff if focused else "",
+                    spec_block=spec_block if spec else "",
+                )
+            ]
+        ((focused, spec),) = groups
+        if not focused:
+            focused_diff = ""
+        if not spec:
+            spec_block = ""
     if hop == 0:
         # One scan per file text across the audit and its rechecks.
         find_definitions = functools.lru_cache(maxsize=64)(find_definitions or named_definitions)
@@ -351,6 +379,7 @@ def reflect_findings(
             related_tests=related_tests,
             sibling_sites=sibling_sites,
             spec_block=spec_block,
+            focused_diff=focused_diff,
             notices=notices,
             find_definitions=find_definitions or named_definitions,
             requested=requested or {},
@@ -492,6 +521,7 @@ def reflect_findings(
                     related_tests=related_tests,
                     sibling_sites=sibling_sites,
                     spec_block=spec_block,
+                    focused_diff=focused_diff,
                     notices=notices,
                     find_definitions=find,
                     requested=in_view,
@@ -520,6 +550,7 @@ def _audit(
     related_tests: str = "",
     sibling_sites: str = "",
     spec_block: str = "",
+    focused_diff: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder = named_definitions,
     requested: Mapping[str, tuple[str, ...]] | None = None,
@@ -560,6 +591,7 @@ def _audit(
         + _related_tests_block(findings, related_tests)
         + _sibling_sites_block(findings, sibling_sites)
         + _spec_evidence_block(spec_block)
+        + (_FOCUSED_TESTS_LEAD if focused_diff else "")
     )
     scaffold_tokens = sum(count_tokens(part) for part in _PROMPT_SCAFFOLD)
     overhead = (
@@ -569,7 +601,7 @@ def _audit(
         + scaffold_tokens
     )
     room = cfg.batching.max_input_tokens - overhead
-    diff, trimmed = _budgeted_diff(findings, ctx, room)
+    diff, trimmed = _budgeted_diff(findings, ctx, room, focused_diff)
     if trimmed:
         _log.info(
             "reflection diff trimmed to the input budget",
@@ -636,11 +668,12 @@ def _budgeted_diff(
     findings: list[ReviewFinding],
     ctx: PRContext,
     room: int,
+    focused_diff: str = "",
 ) -> tuple[str, bool]:
     """The diff for the audit prompt, narrowed to the flagged files' patches.
 
-    Unflagged files are filtered by design (the audit only needs the code its
-    findings sit on), and that is not trimming. Trimming is budget-driven loss
+    A focused audit also shows companion files. Otherwise unflagged files
+    are filtered by design. Trimming is budget-driven loss
     only: a flagged patch that does not fit *room* is skipped and the walk
     continues, so one oversized early patch cannot crowd later flagged files
     out of the audit (the diff is attacker-controlled, and its order is the
@@ -650,8 +683,12 @@ def _budgeted_diff(
     kept: list[str] = []
     used = 0
     trimmed = False
-    for path, patch in split_by_file(ctx.diff, ctx.changed_files):
-        if path not in flagged:
+    patches = split_by_file(focused_diff or ctx.diff, ctx.changed_files)
+    if focused_diff:
+        # A companion file must never crowd out the finding's own patch.
+        patches.sort(key=lambda pair: pair[0] not in flagged)
+    for path, patch in patches:
+        if not focused_diff and path not in flagged:
             continue
         cost = count_tokens(patch)
         if used + cost > room:
@@ -680,6 +717,15 @@ def _scan_hint_block(findings: list[ReviewFinding], scan_hints: Sequence[ToolFin
     if not matching:
         return ""
     return f"{_SCAN_HINTS_LEAD}{wrap_hints(redact(format_hints(matching)))}\n\n"
+
+
+_FOCUSED_TESTS_LEAD = (
+    "Check each coverage claim against the shown tests and changed behaviour. "
+    "For a new branch, check whether the test inputs reach it and the assertions pin "
+    "its outcome. Testing another branch does not cover this one. For a weak assertion, "
+    "check whether an incorrect outcome could still pass. Correct production code does "
+    "not disprove a test gap. Reject claims based only on unseen tests.\n"
+)
 
 
 # Rides the audit's own block, and only when a tests finding is being judged, so
