@@ -52,6 +52,9 @@ _log = get_logger(__name__)
 # the budget re-stating specs nobody is delivering.
 MAX_SELECTED = 2
 
+# Bound filesystem probes even when a PR changes thousands of directories.
+_MAX_PROJECT_DIRS = 128
+
 # The whole spec block is capped at this many files across all selected bundles.
 MAX_SPEC_FILES = 8
 
@@ -131,13 +134,19 @@ class _Tree:
     Adding the PR's paths here rather than in a second detection pass keeps ONE
     set of layout rules: the ``specs/`` guard, the archive exclusion and the
     reading order cannot drift between a spec that already existed and one this
-    PR introduces. Existence only — no content is read, and the paths are never
-    resolved against the filesystem, so a hostile path cannot escape the root.
+    PR introduces. Only safe, repository-relative paths can drive disk probes.
     """
 
     def __init__(self, root: Path, changed_files: Sequence[str] = ()) -> None:
-        self._root = root
-        self._added = {p for p in changed_files if p}
+        self._root = root.resolve()
+        self._added = {
+            p
+            for p in changed_files
+            if p
+            and not p.startswith("/")
+            and not any(c in p for c in ("\\", ":", "\0"))
+            and ".." not in PurePosixPath(p).parts
+        }
         self._added_dirs = {
             str(parent)
             for p in self._added
@@ -145,11 +154,29 @@ class _Tree:
             if str(parent) != "."
         }
 
+    def openspec_roots(self) -> list[str]:
+        """Probe the root and the first 128 changed-file ancestors outside OpenSpec.
+
+        The limit counts probes, including misses. Prefer shallower directories
+        so deep source trees cannot exhaust the budget before package roots.
+        """
+        projects = sorted(
+            (p for p in self._added_dirs if "openspec" not in PurePosixPath(p).parts),
+            key=lambda p: (p.count("/"), p),
+        )
+        return ["openspec", *(f"{p}/openspec" for p in projects[:_MAX_PROJECT_DIRS])]
+
+    def _inside(self, rel: str) -> bool:
+        try:
+            return (self._root / rel).resolve().is_relative_to(self._root)
+        except (OSError, RuntimeError):
+            return False
+
     def is_file(self, rel: str) -> bool:
-        return rel in self._added or (self._root / rel).is_file()
+        return rel in self._added or (self._inside(rel) and (self._root / rel).is_file())
 
     def is_dir(self, rel: str) -> bool:
-        return rel in self._added_dirs or (self._root / rel).is_dir()
+        return rel in self._added_dirs or (self._inside(rel) and (self._root / rel).is_dir())
 
     def dirs_in(self, rel: str) -> list[str]:
         """Immediate subdirectory names of *rel*, sorted, from disk and the PR."""
@@ -157,8 +184,12 @@ class _Tree:
             PurePosixPath(d).name for d in self._added_dirs if str(PurePosixPath(d).parent) == rel
         }
         parent = self._root / rel
-        if parent.is_dir():
-            names |= {child.name for child in parent.iterdir() if child.is_dir()}
+        if self._inside(rel) and parent.is_dir():
+            names |= {
+                child.name
+                for child in parent.iterdir()
+                if self._inside(f"{rel}/{child.name}") and child.is_dir()
+            }
         return sorted(names)
 
     def spec_files_in(self, rel_root: str) -> tuple[str, ...]:
@@ -189,20 +220,20 @@ def _bundle(
     return SpecBundle(system=system, slug=PurePosixPath(rel_root).name, root=rel_root, files=files)
 
 
-def _detect_openspec(tree: _Tree) -> list[SpecBundle]:
+def _detect_openspec(tree: _Tree, base: str) -> list[SpecBundle]:
     """Active change proposals and living capability specs under ``openspec/``.
 
     Archived changes are deliberately excluded: they describe work that already
     shipped, so holding a PR to one would be judging it against history.
     """
-    if not tree.is_dir("openspec"):
+    if not tree.is_dir(base):
         return []
 
     bundles: list[SpecBundle] = []
-    for name in tree.dirs_in("openspec/changes"):
+    for name in tree.dirs_in(f"{base}/changes"):
         if name == "archive":
             continue
-        rel = f"openspec/changes/{name}"
+        rel = f"{base}/changes/{name}"
         # Delta specs sit one level down, one directory per capability.
         deltas = tuple(
             f"{rel}/specs/{cap}/spec.md"
@@ -213,8 +244,8 @@ def _detect_openspec(tree: _Tree) -> list[SpecBundle]:
         if bundle is not None:
             bundles.append(bundle)
 
-    for capability in tree.dirs_in("openspec/specs"):
-        bundle = _bundle(tree, SpecSystem.openspec, f"openspec/specs/{capability}")
+    for capability in tree.dirs_in(f"{base}/specs"):
+        bundle = _bundle(tree, SpecSystem.openspec, f"{base}/specs/{capability}")
         if bundle is not None:
             bundles.append(bundle)
 
@@ -287,17 +318,18 @@ def detect(
 ) -> list[SpecBundle]:
     """Every spec directory in the workspace, across all known layouts.
 
-    A pure filesystem probe — no file body is read and no model is called — so
-    running it on every review costs a handful of ``stat`` calls. An empty
-    result is the common case and means the spec lens never runs.
+    Probe the root and up to 128 ancestors of changed files for OpenSpec.
+    No file body is read and no model is called. An empty result means the spec
+    lens never runs.
     """
     tree = _Tree(root, changed_files)
     bundles = (
-        _detect_openspec(tree)
+        [bundle for base in tree.openspec_roots() for bundle in _detect_openspec(tree, base)]
         + _detect_speckit(tree)
         + _detect_kiro(tree)
-        + _detect_extra(tree, extra_paths)
     )
+    known = {b.root for b in bundles}
+    bundles.extend(b for b in _detect_extra(tree, extra_paths) if b.root not in known)
     if bundles:
         _log.info(
             "spec systems detected",
@@ -345,7 +377,7 @@ def _evidence(
 
 def _score(bundle: SpecBundle, changed_files: Sequence[str], branch: str, intent_text: str) -> int:
     score = _evidence(bundle, changed_files, branch, intent_text)
-    if score and bundle.root.startswith("openspec/changes/"):
+    if score and PurePosixPath(bundle.root).parent.parts[-2:] == ("openspec", "changes"):
         score += _SCORE_ACTIVE_CHANGE
     return score
 

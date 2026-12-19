@@ -505,3 +505,27 @@ class TestOverBudgetSpec:
         assert len(provider.calls) == 6
         assert "add-billing" in _prompts(provider)
         assert "spec budget" not in summary
+
+
+def test_nested_openspec_reaches_only_the_spec_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = tmp_path / "documents/openspec/specs/documents/spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("ExportDocument shall insert one blank line.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    provider = FakeProvider(findings=[])
+    path = "documents/documents.py"
+    ctx = _ctx(diff=_DIFF.replace("src/links/service.py", path), changed_files=[path])
+
+    LLMReviewEngine(provider).review(ctx, _cfg())
+
+    prompts = [_prompts_of(call) for call in provider.calls]
+    (spec_prompt,) = [prompt for prompt in prompts if "## Spec" in prompt]
+    assert "===SPEC_START===" in spec_prompt
+    assert "insert one blank line" in spec_prompt
+    siblings = [prompt for prompt in prompts if "## Spec" not in prompt]
+    assert len(siblings) == 5
+    for prompt in siblings:
+        assert "SPEC_START" not in prompt
+        assert "insert one blank line" not in prompt
