@@ -608,7 +608,9 @@ It searches the local worktree with the related-test search backend and
 includes redacted excerpts in the shadow request. It follows calls on added
 and surrounding diff lines, including unchanged uses inside edited functions.
 It keeps edited files first. Within each group it gives more weight to files
-referencing changed functions that occur in fewer search results.
+referencing rare changed functions or helpers called on added lines.
+Both count once per name, weighted by the inverse of the number of matching
+files. Calls found only on surrounding lines can still find files.
 It prefers definitions and calls over plain mentions and tries one excerpt
 per file before adding more non-overlapping excerpts. After four rounds it
 tries up to two more excerpts per file, trims edges already visible in the
