@@ -31,6 +31,7 @@ import click
 
 from lgtmaybe.azure_devops import AzureDevOpsGateway
 from lgtmaybe.cli.render import flatten_details, render_findings
+from lgtmaybe.cli.shadow import ShadowCheck, run_shadow_checks
 from lgtmaybe.core.forge import GHES_UNSUPPORTED, Forge, PRLocator, token_env_vars
 from lgtmaybe.core.forge import parse_pr_url as locate_pr
 from lgtmaybe.core.logging import get_logger, register_secret
@@ -104,6 +105,7 @@ class RuntimeOptions:
     # and a file collides with nothing whatever the output format is.
     profile_json: Path | None = None
     audit_jsonl: Path | None = None
+    shadow_checks: tuple[ShadowCheck, ...] = ()
 
 
 _log = get_logger(__name__)
@@ -544,7 +546,10 @@ def run_local_review(
     # Checked after the provider is built so a config error still surfaces first.
     if (nothing := _no_local_changes(ctx, base=base, uncommitted=uncommitted)) is not None:
         return [], nothing
-    return engine.review(ctx, cfg)
+    result = engine.review(ctx, cfg)
+    if runtime.shadow_checks and INCOMPLETE_MARKER not in result[1]:
+        run_shadow_checks(engine, ctx, cfg, runtime.shadow_checks)
+    return result
 
 
 def execute_local_review(

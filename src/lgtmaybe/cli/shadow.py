@@ -1,0 +1,64 @@
+"""Run opt-in local experiments separately from the delivered review."""
+
+from enum import StrEnum
+
+import click
+
+from lgtmaybe.core.models import CustomLens, PRContext, ReviewConfig
+from lgtmaybe.core.ports import ReviewEngine
+from lgtmaybe.engine import INCOMPLETE_MARKER
+from lgtmaybe.engine.audit import CandidateAudit, current_audit
+
+
+class ShadowCheck(StrEnum):
+    edit_base = "edit-base"
+
+
+_INSTRUCTIONS = {
+    ShadowCheck.edit_base: """Trace optimistic concurrency across files. Follow the expected
+version from the original read through intermediate writes to the conditional update.
+Compare alternate save paths. Can an intervening write by a second author be silently
+overwritten because a refresh, retry or later timestamp advances the expected version
+without incorporating that author's content? Show the exact interleaving, how the
+wrong token is derived and why the guard accepts it. Anchor at the changed derivation
+or use. Omit if the original token survives, the content is rebased, another guard
+prevents the overwrite, or any link is unshown. A timestamp alone is not evidence.""",
+}
+
+
+def run_shadow_checks(
+    engine: ReviewEngine,
+    ctx: PRContext,
+    cfg: ReviewConfig,
+    checks: tuple[ShadowCheck, ...],
+) -> None:
+    """Record each experiment in the active trace without returning its findings.
+
+    A failed review gets a failed record. If the trace itself cannot be written,
+    the write error still reaches the caller.
+    """
+    audit = current_audit.get()
+    if audit is None:
+        raise ValueError("--shadow-check requires --audit-jsonl")
+    for check in dict.fromkeys(checks):
+        lens = CustomLens(id=check.value, instructions=_INSTRUCTIONS[check])
+        isolated = cfg.model_copy(
+            update={
+                "categories": [],
+                "extra_lenses": [lens],
+                "co_change": [],
+                "static_analysis": cfg.static_analysis.model_copy(update={"enabled": False}),
+            }
+        )
+        shadow = CandidateAudit(audit.stream, shadow=check.value)
+        token = current_audit.set(shadow)
+        try:
+            _, summary = engine.review(ctx, isolated)
+        except Exception as exc:  # noqa: BLE001 — an experiment cannot suppress the real review
+            shadow.emit("run_finished", status="failed", error=type(exc).__name__)
+            click.echo(f"Shadow check {check} failed ({type(exc).__name__})", err=True)
+        else:
+            status = "partial" if INCOMPLETE_MARKER in summary else "completed"
+            shadow.emit("run_finished", status=status)
+        finally:
+            current_audit.reset(token)

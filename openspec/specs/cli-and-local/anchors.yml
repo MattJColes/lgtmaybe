@@ -104,3 +104,9 @@ cli.local-fail-on:
     kind: function_definition
     has: { field: name, regex: '^execute_local_review$' }
   files: [src/lgtmaybe/cli/**/*.py]
+
+cli.shadow-checks:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^run_shadow_checks$' }
+  files: [src/lgtmaybe/cli/shadow.py]

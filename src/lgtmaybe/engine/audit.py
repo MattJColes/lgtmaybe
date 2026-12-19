@@ -17,12 +17,16 @@ from .redact import redact
 
 
 class CandidateAudit:
-    def __init__(self, stream: TextIO) -> None:
+    def __init__(self, stream: TextIO, *, shadow: str | None = None) -> None:
+        self.shadow = shadow
         self.stream = stream
         self.lock = Lock()
         self.count = 0
 
     def emit(self, event: str, **data: object) -> None:
+        if self.shadow is not None:
+            data = {"check": self.shadow, "record": {"event": event, **data}}
+            event = "shadow"
         row = json.dumps({"schema_version": 1, "event": event, **data})
         with self.lock:
             self.stream.write(row + "\n")
