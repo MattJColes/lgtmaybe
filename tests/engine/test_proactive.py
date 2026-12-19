@@ -176,3 +176,29 @@ def test_oversized_linked_initializer_preserves_original_caller(tmp_path: Path) 
     )
     assert "process(record)" in block
     assert " token" not in block
+
+
+def test_direct_caller_beats_many_incidental_matches_at_file_limit(tmp_path: Path) -> None:
+    for index in range(12):
+        (tmp_path / f"other{index}.py").write_text(
+            "format_value(check_input())\n", encoding="utf-8"
+        )
+    (tmp_path / "worker.py").write_text("submit_order(invoice)\n", encoding="utf-8")
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n def submit_order(item):\n+    format_value(check_input())\n",
+        "def submit_order(item):\n    format_value(check_input())\n",
+    )
+    assert "submit_order(invoice)" in block
+
+
+def test_rare_changed_function_outranks_common_changed_function(tmp_path: Path) -> None:
+    for index in range(3):
+        (tmp_path / f"client{index}.py").write_text("process(data)\n", encoding="utf-8")
+    (tmp_path / "worker.py").write_text("ship_invoice(data)\n", encoding="utf-8")
+    block = _support(
+        tmp_path,
+        "@@ -1,2 +1,4 @@\n def process(item):\n+    pass\n def ship_invoice(item):\n+    pass\n",
+        "def process(item):\n    pass\ndef ship_invoice(item):\n    pass\n",
+    )
+    assert block.index("worker.py") < block.index("client0.py")
