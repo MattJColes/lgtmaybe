@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.6.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.5.0...lgtmaybe-v4.6.0) (2026-12-19)
+
+
+### Features
+
+* **review:** fill spare shadow context with later excerpts ([#1013](https://github.com/MattJColes/lgtmaybe/issues/1013)) ([a387aeb](https://github.com/MattJColes/lgtmaybe/commit/a387aebd33c4fbc15aa5a7712ac9bbdcc100384e))
+* **review:** follow bounded data relationships in shadow excerpts ([#1015](https://github.com/MattJColes/lgtmaybe/issues/1015)) ([f90294b](https://github.com/MattJColes/lgtmaybe/commit/f90294b1cf0e4997af0d7af0aefce752242c4bf3))
+* **review:** reclaim expanded diff lines in shadow context ([#1014](https://github.com/MattJColes/lgtmaybe/issues/1014)) ([82cef67](https://github.com/MattJColes/lgtmaybe/commit/82cef67857d8c7eb5a5fcb74523b77cae68eeab3))
+* **review:** retrieve bounded source excerpts for a local shadow check ([#1010](https://github.com/MattJColes/lgtmaybe/issues/1010)) ([969a602](https://github.com/MattJColes/lgtmaybe/commit/969a602ec77c301f694c015ecf3019d1ef0bf689))
+* **review:** select operation-centered shadow context across edits ([#1012](https://github.com/MattJColes/lgtmaybe/issues/1012)) ([0613ed4](https://github.com/MattJColes/lgtmaybe/commit/0613ed485358fe73679d03ee2c3da75055ed0f7b))
+
+
+### Bug Fixes
+
+* suppress contradicted shell quoting findings and identical suggestions ([#1016](https://github.com/MattJColes/lgtmaybe/issues/1016)) ([906783c](https://github.com/MattJColes/lgtmaybe/commit/906783c1d798f3b0ee61c36e9e7da44f9cd0acba))
+
 ## [4.5.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.4.0...lgtmaybe-v4.5.0) (2026-12-19)
 
 
