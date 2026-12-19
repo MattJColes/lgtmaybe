@@ -6723,12 +6723,17 @@ then reviews your local changes by calling a tool. It no longer needs to run
 `lgtmaybe review` in a shell and parse what it prints.
 
 The review is the same one `lgtmaybe review` runs: the same engine, the same
-config files, the same credentials. Nothing is posted anywhere.
+config files, the same credentials. The review stays out of your pull request.
+Your chosen model provider receives the review input, including the diff.
 
 ## Contents
 
 - [Install the MCP Extra](#install-the-mcp-extra)
 - [Add It to Claude Code](#add-it-to-claude-code)
+- [Add It to Codex](#add-it-to-codex)
+- [Add It to ZCode](#add-it-to-zcode)
+- [Add It to Oh My Pi](#add-it-to-oh-my-pi)
+- [Check the Connection and Ask for Automatic Reviews](#check-the-connection-and-ask-for-automatic-reviews)
 - [Add It to Another MCP Client](#add-it-to-another-mcp-client)
 - [The Tools](#the-tools)
 - [Credentials and Config](#credentials-and-config)
@@ -6774,6 +6779,102 @@ sit in a file you commit. Supply API keys through environment variables instead
 Then ask the agent for a review in plain words, for example:
 
 > Review my uncommitted changes with lgtmaybe and fix anything high severity.
+
+## Add It to Codex
+
+Run these commands once to register the server for your user account.
+These examples assume Ollama is running locally with `qwen3.6:27b` installed.
+You can use the same provider and model flags you use for `lgtmaybe review`.
+
+```bash
+codex mcp add lgtmaybe -- lgtmaybe mcp \
+  --provider ollama --model qwen3.6:27b --api-base http://localhost:11434
+codex mcp get lgtmaybe
+```
+
+## Add It to ZCode
+
+Open `~/.zcode/cli/config.json`. Merge the `lgtmaybe` entry into
+`mcp.servers`. Keep your existing hooks, plugins and other servers.
+Replace `/full/path/to/lgtmaybe` with the output of `command -v lgtmaybe`.
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "lgtmaybe": {
+        "type": "stdio",
+        "enabled": true,
+        "command": "/full/path/to/lgtmaybe",
+        "args": ["mcp", "--provider", "ollama", "--model", "qwen3.6:27b", "--api-base", "http://localhost:11434"]
+      }
+    }
+  }
+}
+```
+
+Restart ZCode and open a Git project. Check the MCP server list for
+`lgtmaybe` and two tools. In the ZCode terminal interface, use `/mcp list`.
+ZCode may ask for permission before each call.
+
+ZCode can edit a separate Git worktree while the server runs in the
+original checkout. If the summary says "nothing to review" despite a
+tracked edit, check `git status --short` in both folders. Open the edited
+worktree as the project and start a new session. Or run
+`lgtmaybe review --uncommitted` from the edited worktree with your usual
+provider flags. An empty diff does not confirm a clean review.
+
+## Add It to Oh My Pi
+
+Open `~/.omp/agent/mcp.json` and add `lgtmaybe` under `mcpServers`.
+Keep the other entries. Use the path from `command -v lgtmaybe`.
+
+```json
+{
+  "mcpServers": {
+    "lgtmaybe": {
+      "command": "/full/path/to/lgtmaybe",
+      "args": ["mcp", "--provider", "ollama", "--model", "qwen3.6:27b", "--api-base", "http://localhost:11434"]
+    }
+  }
+}
+```
+
+Start a new session in the repository. Run `omp render-system` to check
+that the prompt lists `mcp__lgtmaybe_review_changes`. If the agent reports
+an unknown model, check `omp models` and choose a working model with
+`omp --model`. The agent and the reviewer can use different models.
+
+## Check the Connection and Ask for Automatic Reviews
+
+Make a small edit to a tracked file in a test repository. Ask the agent:
+
+> Call lgtmaybe's `review_changes` tool with `mode: uncommitted`.
+> Show me the summary and the value of `incomplete`. Leave the files alone.
+
+Look for the tool call in the session and check that `incomplete` is
+`false`. A server listed as connected only tells you the client can reach
+it. If you use a worktree, check that the review covers edits there.
+Avoid a fixed `-C` path in a global config that serves several projects.
+
+To ask for a review after each coding task, add this rule to your agent's
+instructions. Use `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+`~/.zcode/AGENTS.md` or `~/.omp/agent/AGENTS.md` for a user-wide rule.
+
+```text
+After tests, call lgtmaybe review_changes before finishing a code change.
+Use uncommitted for edits against HEAD, branch for commits alone, or working
+for both. Check each finding. Fix valid issues in scope, then rerun tests
+and the review. Report unresolved findings, errors and incomplete reviews.
+```
+
+In Oh My Pi you can also ask the agent to follow its global verification
+steps. Check for a tool call or a shell tool named
+`mcp__lgtmaybe_review_changes` in the session.
+
+Start a fresh session and ask for a small code change without mentioning
+review. Check the tool history. Agents can skip instructions. If the call
+is missing, ask for it directly.
 
 ## Add It to Another MCP Client
 
