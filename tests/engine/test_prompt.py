@@ -393,6 +393,13 @@ def test_ponytail_never_collapses_an_existing_boundary(block: str) -> None:
     assert "shortcut:" in block  # a recorded decision, not a finding
 
 
+@pytest.mark.parametrize("block", _ponytail_blocks(), ids=["focused", "code-health"])
+def test_ponytail_limits_simplification_to_internal_code(block: str) -> None:
+    assert "keep the public signature" in block
+    assert "preserve validation" in block
+    assert "omit the finding" in block
+
+
 def test_complexity_extracts_duplication_only_for_uniform_callers() -> None:
     """'Extract a shared helper' must not become the flag-argument wrong abstraction."""
     from lgtmaybe.engine.prompt import CODE_HEALTH_GROUP, build_group_block
