@@ -149,3 +149,30 @@ def test_traces_call_argument_to_local_callback(tmp_path: Path) -> None:
         tmp_path, "@@ -1 +1,2 @@\n def register(callback):\n+    dispatch(callback)\n", source
     )
     assert "persist(value)" in block
+
+
+def test_linked_initializers_are_capped_and_do_not_repeat_call_context(tmp_path: Path) -> None:
+    caller = "process(record)\nrecord.entries = allocate(0)\n"
+    for index in range(1, 5):
+        caller += "pass\n" * 40 + f"record.entries = allocate({index})\n"
+    (tmp_path / "caller.py").write_text(caller, encoding="utf-8")
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n def process(record):\n+    record.entries = resize(record.entries)\n",
+        "def process(record):\n    record.entries = resize(record.entries)\n",
+    )
+    assert block.count("allocate(0)") == 1
+    assert "allocate(3)" in block
+    assert "allocate(4)" not in block
+
+
+def test_oversized_linked_initializer_preserves_original_caller(tmp_path: Path) -> None:
+    caller = "process(record)\n" + "pass\n" * 40 + "record.entries = '" + " token" * 4100 + "'\n"
+    (tmp_path / "caller.py").write_text(caller, encoding="utf-8")
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n def process(record):\n+    record.entries = resize(record.entries)\n",
+        "def process(record):\n    record.entries = resize(record.entries)\n",
+    )
+    assert "process(record)" in block
+    assert " token" not in block
