@@ -94,6 +94,20 @@ by impact:
 
     ![The lgtmaybe CLI printing a [HIGH] None-dereference finding for demo/orders.py](../assets/cli-correctness.png){ width="660" }
 
+### Cross-file Python checks
+
+On reviews of at least 8,192 diff tokens, the reviewer can follow imports
+between changed Python files. It checks value conversions, state changes,
+access controls and repeated work. Each proposed defect needs two source
+excerpts, a changed line and independent verification with confidence of
+at least 8 out of 10. A failed check leaves ordinary findings intact and
+adds a notice to the summary.
+
+These checks can add up to three proposal calls plus verification and
+targeted retries. They need source text for related files, reflection
+and the correctness, security and performance categories. Disabling
+reflection also disables these checks.
+
 ## Security Review
 
 The model is prompted with an OWASP-aligned checklist and told to grade what it

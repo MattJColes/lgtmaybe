@@ -53,6 +53,7 @@ from .feature_completeness import (
     gate_findings,
     is_feature_completeness,
 )
+from .implementation import review_implementation
 from .injection import (
     wrap_context,
     wrap_diff,
@@ -104,6 +105,7 @@ from .run import (
 from .shadow_duplicates import distinct_shadow
 from .shadow_proof import verify_shadow
 from .stages import (
+    _FOCUS_TOKENS,
     UnbatchedHints,
     _redacted_stack,
     batch_patches,
@@ -655,6 +657,27 @@ class LLMReviewEngine:
             [f for f in all_findings if not _is_scan_finding(f)], ctx, prepared, reviewed_diff
         )
 
+        verification_notices: list[str] = []
+        if cfg.reflect and {"correctness", "performance", "security"}.issubset(cfg.categories):
+            sources = {
+                path: ctx.file_contents[path]
+                for path, _ in prepared.file_patches
+                if path.endswith(".py") and path in ctx.file_contents
+            }
+            if len(sources) >= 2 and count_tokens(reviewed_diff) >= _FOCUS_TOKENS:
+                with profiler.stage("cross-file"):
+                    extra = review_implementation(
+                        sources,
+                        reviewed_diff,
+                        cfg,
+                        prepared.run,
+                        all_findings,
+                        verification_notices,
+                    )
+                    extra, hidden = _suppress(extra, cfg, ctx)
+                    suppressed += hidden
+                    all_findings.extend(extra)
+
         checkpoint("reflect", all_findings)
         # 8a. Arbitrate opposing advice: a lens that cuts code yields to one that
         #     fixes the same lines. Reflection was asked to arbitrate too; this is
@@ -667,7 +690,6 @@ class LLMReviewEngine:
         #     whose real findings are mostly broad. After arbitration, so a
         #     dropped broad fix still outranks the opposed advice to cut the
         #     same lines. Only reflected findings: a scan finding is never broad.
-        verification_notices: list[str] = []
         broad_dropped: dict[str, int] = {}
         if cfg.drop_broad_findings:
             run = prepared.run
