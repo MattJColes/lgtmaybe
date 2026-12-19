@@ -102,6 +102,7 @@ from .run import (
     interrupt_requested,
     request_interrupt,
 )
+from .shadow_duplicates import distinct_shadow
 from .shadow_proof import verify_shadow
 from .stages import (
     _FOCUS_TOKENS,
@@ -692,11 +693,7 @@ class LLMReviewEngine:
         broad_dropped: dict[str, int] = {}
         if cfg.drop_broad_findings:
             run = prepared.run
-            if (
-                not interrupt_requested()
-                and (run.deadline_at is None or time.perf_counter() < run.deadline_at)
-                and (run.budget_at is None or run.state.tokens_spent() < run.budget_at)
-            ):
+            if run.can_verify():
                 all_findings = verify_contradictions(
                     all_findings, reviewed_diff, cfg, run.provider, verification_notices
                 )
@@ -720,6 +717,7 @@ class LLMReviewEngine:
             for f in filtered
             if (checked := checked_suggestion(f, ctx.file_contents)) is not None
         ]
+        filtered = distinct_shadow(filtered, prepared.run)
         checkpoint("returned", filtered)
 
         return filtered, _summarise(

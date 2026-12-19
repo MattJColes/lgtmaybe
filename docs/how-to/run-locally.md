@@ -633,3 +633,11 @@ passes through the remaining filters. This affects only shadow results.
 The same evidence gate applies to `loop-scan`. The verifier must connect the
 loop and traversal, give a bounded example with a consistent inspection count
 and explain how to avoid the repeated work while preserving behavior.
+
+Each check compares its surviving findings with the normal output and
+earlier accepted shadow findings. A matching location or anchor needs no
+model call. Other comparisons may use an extra call per finding to check
+whether reports describe the same failure across files. `duplicate_check`
+records the decision and a zero-based index into the normal findings followed
+by accepted shadow findings, in order. Only distinct additions reach the
+shadow `returned` stage. Uncertain or unavailable comparisons add nothing.

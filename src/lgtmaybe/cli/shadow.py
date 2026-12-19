@@ -4,7 +4,7 @@ from enum import StrEnum
 
 import click
 
-from lgtmaybe.core.models import CustomLens, PRContext, ReviewConfig
+from lgtmaybe.core.models import CustomLens, PRContext, ReviewConfig, ReviewFinding
 from lgtmaybe.core.ports import ReviewEngine
 from lgtmaybe.engine import INCOMPLETE_MARKER
 from lgtmaybe.engine.audit import CandidateAudit, current_audit
@@ -47,6 +47,7 @@ def run_shadow_checks(
     ctx: PRContext,
     cfg: ReviewConfig,
     checks: tuple[ShadowCheck, ...],
+    normal: list[ReviewFinding],
 ) -> None:
     """Record each experiment in the active trace without returning its findings.
 
@@ -56,6 +57,7 @@ def run_shadow_checks(
     audit = current_audit.get()
     if audit is None:
         raise ValueError("--shadow-check requires --audit-jsonl")
+    prior = list(normal)
     for check in dict.fromkeys(checks):
         lens = CustomLens(id=check.value, instructions=_INSTRUCTIONS[check])
         isolated = cfg.model_copy(
@@ -66,15 +68,17 @@ def run_shadow_checks(
                 "static_analysis": cfg.static_analysis.model_copy(update={"enabled": False}),
             }
         )
-        shadow = CandidateAudit(audit.stream, shadow=check.value)
+        shadow = CandidateAudit(audit.stream, shadow=check.value, prior=tuple(prior))
         token = current_audit.set(shadow)
         try:
-            _, summary = engine.review(ctx, isolated)
+            added, summary = engine.review(ctx, isolated)
         except Exception as exc:  # noqa: BLE001 — an experiment cannot suppress the real review
             shadow.emit("run_finished", status="failed", error=type(exc).__name__)
             click.echo(f"Shadow check {check} failed ({type(exc).__name__})", err=True)
         else:
             status = "partial" if INCOMPLETE_MARKER in summary else "completed"
+            if status == "completed":
+                prior.extend(added)
             shadow.emit("run_finished", status=status)
         finally:
             current_audit.reset(token)
