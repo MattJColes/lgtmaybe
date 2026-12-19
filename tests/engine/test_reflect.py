@@ -2540,3 +2540,47 @@ def test_retained_evidence_stays_redacted_and_neutralised() -> None:
     assert secret not in final
     assert "DIFF-END" in final
     assert "===DIFF_END===" not in final
+
+
+def test_reflection_checks_identity_before_accepting_sort_mutation() -> None:
+    provider = _fake_with_verdict({0: True})
+    ctx = _CTX.model_copy(
+        update={"diff": "@@ -0,0 +1 @@\n+prices.sort();\n", "changed_files": ["a.js"]}
+    )
+    reflect_findings([_HIGH.model_copy(update={"path": "a.js"})], ctx, _CFG, provider)
+    system = " ".join(provider.calls[0]["messages"][0]["content"].split())
+    assert "same object" in system
+    assert "shared elements" in system
+    assert "filter()" in system
+    assert "argument limit" in system
+
+
+def test_unrelated_audits_omit_javascript_sort_guidance() -> None:
+    provider = _fake_with_verdict({0: True})
+    reflect_findings([_HIGH], _CTX, _CFG, provider)
+    assert "map().sort()" not in provider.calls[0]["messages"][0]["content"]
+
+
+def test_performance_audit_checks_whether_the_sort_runs_before_return() -> None:
+    provider = _fake_with_verdict({0: False})
+    ctx = _CTX.model_copy(
+        update={
+            "diff": "@@ -0,0 +1,2 @@\n+if (last) return Math.max(...xs);\n+xs.sort(cmp);\n",
+            "changed_files": ["stats.js"],
+        }
+    )
+    issue = _HIGH.model_copy(update={"path": "stats.js", "category": "performance"})
+    reflect_findings([issue], ctx, _CFG, provider)
+    system = " ".join(provider.calls[0]["messages"][0]["content"].split())
+    assert "same execution path" in system
+    assert "before the sort" in system
+    assert "after the sort" in system
+
+
+def test_normalization_audit_distinguishes_operands() -> None:
+    ctx = _CTX.model_copy(
+        update={"diff": "+name.toLowerCase().trim().includes(query.toLowerCase().trim())"}
+    )
+    provider = _fake_with_verdict({0: False})
+    reflect_findings([_HIGH.model_copy(update={"category": "complexity"})], ctx, _CFG, provider)
+    assert "different input values" in provider.calls[0]["messages"][0]["content"]

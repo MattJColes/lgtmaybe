@@ -124,6 +124,7 @@ from .stages import (
     triage_patches,
 )
 from .static_analysis import MAX_SCAN_FINDINGS, UNANCHORABLE_SCAN_CATEGORIES, ToolFinding
+from .suggestions import checked_suggestion
 from .suppress import apply_suppressions
 from .symbol_slice import outline_views
 from .withdraw import apply_withdrawals
@@ -690,6 +691,11 @@ class LLMReviewEngine:
         #     the rest. Last, so the cap counts only what would otherwise post.
         checkpoint("filter", filtered)
         filtered, completeness_cut = cap_findings(filtered)
+        filtered = [
+            checked
+            for f in filtered
+            if (checked := checked_suggestion(f, ctx.file_contents)) is not None
+        ]
         checkpoint("returned", filtered)
 
         return filtered, _summarise(
@@ -804,6 +810,7 @@ class LLMReviewEngine:
         lenses = _build_lenses(
             cfg,
             has_intent=clean_intent is not None,
+            diff=clean_diff,
             has_spec=clean_spec is not None,
         )
 
@@ -1739,10 +1746,23 @@ def _snap_findings(findings: list[ReviewFinding], diff: str) -> list[ReviewFindi
     LLMs miscount diff line numbers, so a finding's ``line`` often drifts a few
     rows off the code it describes. Each finding carries the verbatim text of the
     line it flagged. Prefer the named file. A unique, substantial verbatim
-    line can also correct a defect reported against a sibling file.
+    line can also correct a defect reported against a sibling file. Drop a
+    non-scan RIGHT claim quoting a deleted line only if no new-side match exists.
     """
     index = _prepare_candidates(changed_line_index(diff))
-    return [_snap_one(f, index) for f in findings]
+    # Only a verbatim old-side match is evidence of a stale claim. A real
+    # deletion report on LEFT, or a line re-added elsewhere, remains reviewable.
+    kept = []
+    for finding in findings:
+        snapped = _snap_one(finding, index)
+        if not snapped.anchored and finding.side == "RIGHT" and not _is_scan_finding(finding):
+            anchor = (finding.anchor or "").strip()
+            removed = index.get((finding.path, "LEFT"), [])
+            if anchor and any(anchor == row[2] for row in removed):
+                _log.info("dropping deleted-only anchor", extra={"path": finding.path})
+                continue
+        kept.append(snapped)
+    return kept
 
 
 # Below this length an anchor is too generic for a substring match to be safe

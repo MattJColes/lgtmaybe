@@ -1369,3 +1369,27 @@ def test_feature_completeness_example_points_at_a_site_not_the_diff() -> None:
     assert example["path"] == "src/app/factory.py"
     assert example["severity"] == "medium"
     assert example["failure_scenario"].startswith("A user sets provider zai")
+
+
+def test_correctness_separates_sort_order_from_array_ownership() -> None:
+    for prompt in (
+        _built_in_prompt(ReviewCategory.correctness),
+        prompt_module.build_correctness_block(include_intent=False),
+    ):
+        assert "Array.prototype.sort()" in prompt
+        assert "lexical order" in prompt
+        assert "10 before 2" in prompt
+        assert "map()" in prompt and "new array" in prompt
+        assert "filter()" in prompt
+        assert "alias" in prompt
+
+
+def test_repeated_work_requires_a_shared_execution_path() -> None:
+    diff = "+if (last) return Math.max(...xs);\n+xs.sort(cmp);"
+    text = " ".join(prompt_module.sort_path_check(diff).split())
+    assert "same execution path" in text
+    assert "early return" in text
+    assert "before the sort" in text
+    assert "after the sort" in text
+    assert not prompt_module.sort_path_check("+xs.sort(cmp);")
+    assert not prompt_module.sort_path_check("+return Math.max(...xs);")
