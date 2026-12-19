@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.4.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.3.0...lgtmaybe-v4.4.0) (2026-12-19)
+
+
+### Features
+
+* **review:** suppress duplicate shadow additions across review checks ([8b54641](https://github.com/MattJColes/lgtmaybe/commit/8b54641cc61e4202e08984158a62a363c06edaf8))
+* **review:** verify cross-file findings on large Python changes ([c667697](https://github.com/MattJColes/lgtmaybe/commit/c6676975748af9c562107dc8c6b4c9adbe9b685e))
+* **review:** verify cross-file findings on large Python changes ([c863f87](https://github.com/MattJColes/lgtmaybe/commit/c863f8730d5e780cd4c07f95e50b121c5d57d1b5))
+* **review:** verify repeated scan evidence and work counts in shadow ([ea3c0dc](https://github.com/MattJColes/lgtmaybe/commit/ea3c0dcac16daf44aff88f96d90d2f391d082d0c))
+* **review:** verify shadow loop scans from confidence eight ([#1000](https://github.com/MattJColes/lgtmaybe/issues/1000)) ([7130be6](https://github.com/MattJColes/lgtmaybe/commit/7130be63bdac160104bf084bf4753b7641a7d1d6))
+* **review:** verify stale writes before dropping broad shadow findings ([a36901a](https://github.com/MattJColes/lgtmaybe/commit/a36901a7610e0534c2bcc47aaed5bb5cbcea490e))
+
+
+### Bug Fixes
+
+* **review:** withhold unsafe JavaScript extrema suggestions on large arrays ([#1002](https://github.com/MattJColes/lgtmaybe/issues/1002)) ([dbf0436](https://github.com/MattJColes/lgtmaybe/commit/dbf04362dfbeef6c9911868cdc688d05aeb3aa9f))
+
 ## [4.3.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.2.1...lgtmaybe-v4.3.0) (2026-12-19)
 
 
