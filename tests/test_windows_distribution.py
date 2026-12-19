@@ -148,3 +148,19 @@ def test_winget_waits_for_the_token_rate_limit_before_submitting() -> None:
     # A failed read must fail loudly, not fall through to a doomed submission.
     assert "$LASTEXITCODE" in wait["run"]
     assert "throw" in wait["run"]
+
+
+def test_portable_entry_checks_js_without_starting_the_review_cli() -> None:
+    import subprocess
+    import sys
+
+    entry = _ROOT / "packaging" / "pyinstaller" / "entry.py"
+    for source, expected in [(b"const x = 1;", 0), (b"const x = ;", 1)]:
+        result = subprocess.run(
+            [sys.executable, str(entry), "--internal-check-js", "javascript", "0", "0", "edit"],
+            input=source,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == expected, result.stderr

@@ -7,7 +7,7 @@ type without importing the orchestrator.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -20,11 +20,14 @@ from lgtmaybe.core.models import (
 
 from .feature_completeness import SiteEvidence, lens_block
 from .prompt import (
+    CODE_HEALTH_GROUP,
     FAST_GROUPS,
     build_correctness_block,
     build_custom_lens_block,
     build_group_block,
     build_lens_block,
+    normalization_check,
+    sort_path_check,
 )
 from .static_analysis import mode_for
 
@@ -61,6 +64,7 @@ def _build_lenses(
     cfg: ReviewConfig,
     *,
     has_intent: bool,
+    diff: str = "",
     has_spec: bool = False,
     sites: SiteEvidence | None = None,
 ) -> list[_Lens]:
@@ -156,6 +160,20 @@ def _build_lenses(
         if not has_spec and any(lens.carries_spec for lens in lenses):
             lenses = [lens for lens in lenses if not lens.carries_spec]
             _log.info("spec lens skipped — no committed specification matches this PR")
+    performance = sort_path_check(diff)
+    normalization = normalization_check(diff)
+    if performance or normalization:
+        checks = {
+            ReviewCategory.performance.value: performance + normalization,
+            ReviewCategory.complexity.value: normalization,
+            CODE_HEALTH_GROUP.id: performance + normalization,
+        }
+        lenses = [
+            replace(lens, user_block=lens.user_block + checks[lens.id])
+            if lens.id in checks
+            else lens
+            for lens in lenses
+        ]
     if sites is not None and feature_completeness_wanted(cfg):
         lenses.append(feature_completeness_lens(sites))
     lenses += [

@@ -4595,3 +4595,345 @@ def test_contradiction_skips_over_budget_verification() -> None:
     assert not findings
     assert "1 broad finding was dropped" in summary
     assert len(provider.calls) == 2
+
+
+def _review_js_edit(
+    anchor: str,
+    replacement: str | None,
+    *,
+    side: str = "RIGHT",
+    path: str = "list.js",
+    added: str = "return xs.sort((a,b) => a-b);",
+    header: str = "function order(xs) {",
+    tail: str = "}",
+) -> list[ReviewFinding]:
+    old = "return xs.sort();"
+    ctx = _CTX.model_copy(
+        update={
+            "changed_files": [path],
+            "file_contents": {path: f"{header}\n{added}\n{tail}\n"},
+            "diff": f"diff --git a/{path} b/{path}\n@@ -1,2 +1,2 @@\n {header}\n-{old}\n+{added}\n",
+        }
+    )
+    finding = _HIGH.model_copy(
+        update={"path": path, "line": 2, "side": side, "anchor": anchor, "suggestion": replacement}
+    )
+    findings, _ = LLMReviewEngine(_provider_for([finding])).review(
+        ctx, _correctness_cfg(reflect=False)
+    )
+    return findings
+
+
+def test_right_claim_quoting_only_a_deleted_line_is_dropped() -> None:
+    assert _review_js_edit("return xs.sort();", None) == []
+
+
+def test_legitimate_left_finding_survives() -> None:
+    assert _review_js_edit("return xs.sort();", None, side="LEFT")[0].anchored
+
+
+def test_readded_line_is_not_deleted_only() -> None:
+    assert _review_js_edit("return xs.sort();", None, added="return xs.sort();")[0].anchored
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        "return xs.slice().sort(;",
+        "return xs.sort((a,b) => a-b);",
+        "static order(xs) { return xs; }",
+    ],
+)
+def test_bad_js_replacement_removed_without_losing_diagnosis(replacement: str) -> None:
+    (finding,) = _review_js_edit("return xs.sort((a,b) => a-b);", replacement)
+    assert finding.title == _HIGH.title
+    assert finding.suggestion is None
+
+
+def test_valid_js_replacement_survives_in_context() -> None:
+    replacement = "return xs.slice().sort((a,b) => a-b);"
+    (finding,) = _review_js_edit("return xs.sort((a,b) => a-b);", replacement)
+    assert finding.suggestion == replacement
+
+
+@pytest.mark.parametrize(
+    ("path", "original", "replacement"),
+    [
+        ("card.jsx", "return <div/>;", "return <table><tr/></div>;"),
+        ("card.tsx", "return <div/>;", "return <table><tr/></div>;"),
+        ("order.ts", "return xs;", "const y: number = ;"),
+        ("order.js", "return xs;", "const xs = [];"),
+        ("order.js", "return xs;", "function order(xs) {\nreturn xs.slice();\n}"),
+    ],
+)
+def test_invalid_inline_patch_keeps_only_the_diagnosis(
+    path: str, original: str, replacement: str
+) -> None:
+    (finding,) = _review_js_edit(original, replacement, added=original, path=path)
+    assert finding.suggestion is None
+
+
+def test_valid_tsx_replacement_can_span_lines() -> None:
+    edit = "const value: number = xs.length;\nreturn <span>{value}</span>;"
+    (finding,) = _review_js_edit("return xs;", edit, added="return xs;", path="view.tsx")
+    assert finding.suggestion == edit
+
+
+def test_changed_line_containing_the_old_expression_is_still_reviewed() -> None:
+    (finding,) = _review_js_edit("return xs.sort();", None, added="if (ready) return xs.sort();")
+    assert finding.anchored
+
+
+def test_no_source_means_no_inline_javascript_fix() -> None:
+    path = "order.js"
+    ctx = _CTX.model_copy(
+        update={
+            "diff": f"diff --git a/{path} b/{path}\n@@ -0,0 +1 @@\n+xs.sort();\n",
+            "changed_files": [path],
+        }
+    )
+    issue = _HIGH.model_copy(
+        update={"path": path, "anchor": "xs.sort();", "suggestion": "xs.slice().sort();"}
+    )
+    findings, _ = LLMReviewEngine(_provider_for([issue])).review(
+        ctx, _correctness_cfg(reflect=False)
+    )
+    assert findings[0].suggestion is None
+
+
+def test_whitespace_edit_is_not_deleted_only() -> None:
+    (finding,) = _review_js_edit("return xs.sort();", None, added="return  xs.sort();")
+    assert finding.anchored
+
+
+@pytest.mark.parametrize("method", ["filter", "map"])
+def test_copy_only_advice_on_a_private_temporary_is_dropped(method: str) -> None:
+    line = "return xs.sort(compare);"
+    assert not _review_js_edit(
+        line,
+        "return xs.slice().sort(compare);",
+        added=line,
+        header="const order = (xs) => {",
+        tail=f"}}; const select = (a) => {{ return a.{method}(pick); }}; order(select(data));",
+    )
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "order(data);",
+        "export {order};",
+        "register(order);",
+        "order(select(data)); const saved = select(data); order(saved);",
+    ],
+)
+def test_shared_or_escaping_sort_keeps_mutation_warning(use: str) -> None:
+    line = "return xs.sort(compare);"
+    fix = "return xs.slice().sort(compare);"
+    (finding,) = _review_js_edit(
+        line,
+        fix,
+        added=line,
+        header="const order = (xs) => {",
+        tail="}; const select = (a) => a.filter(pick); order(select(data)); " + use,
+    )
+    assert finding.suggestion == fix
+
+
+@pytest.mark.parametrize(
+    "fix",
+    ["return (xs[0] + xs[1]) / 2;", "return (xs[0]+xs[1]) * 0.5;", "return 0.5 * (xs[0] + xs[1]);"],
+)
+def test_unsafe_midpoint_loses_only_the_fix(fix: str) -> None:
+    line = "return xs[1];"
+    (finding,) = _review_js_edit(line, fix, added=line)
+    assert finding.suggestion is None
+
+
+@pytest.mark.parametrize("declaration", ["var sorted, n;", "let sorted;", ""])
+def test_early_read_of_uninitialized_array_loses_only_the_fix(declaration: str) -> None:
+    line = "if (!k) return Math.min(...xs);"
+    tail = (
+        "sorted = xs.slice();" if declaration else "const sorted = xs.slice();"
+    ) + " return sorted[k]; }"
+    (finding,) = _review_js_edit(
+        line,
+        "if (!k) return sorted[0];",
+        added=line,
+        header="function q(xs,k) { " + declaration,
+        tail=tail,
+    )
+    assert finding.suggestion is None
+
+
+def test_initialized_read_and_scaled_operands_survive() -> None:
+    line = "return sorted[1];"
+    fix = "return sorted[0]/2 + sorted[1]/2;"
+    (finding,) = _review_js_edit(
+        line, fix, added=line, header="function q(xs) { let sorted; sorted = xs.slice();"
+    )
+    assert finding.suggestion == fix
+
+
+def test_shadowed_filter_helper_can_return_a_shared_array() -> None:
+    line = "return xs.sort(compare);"
+    (finding,) = _review_js_edit(
+        line,
+        "return xs.slice().sort(compare);",
+        added=line,
+        header="const order = (xs) => {",
+        tail="}; const select = a => a.filter(pick);"
+        " function run(select) { return order(select(data)); }",
+    )
+    assert finding.anchored
+
+
+def test_numeric_comparator_fix_on_filtered_data_survives() -> None:
+    line = "return xs.sort();"
+    fix = "return xs.slice().sort((a, b) => a - b);"
+    (finding,) = _review_js_edit(
+        line,
+        fix,
+        added=line,
+        header="const order = (xs) => {",
+        tail="}; order(data.filter(pick));",
+    )
+    assert finding.suggestion == fix
+
+
+@pytest.mark.parametrize("preset", ["fast", "full"])
+@pytest.mark.parametrize("endpoint", ["Math.min(...xs)", "Math.max(...xs)", "0"])
+def test_endpoint_checks_only_reach_relevant_lenses(preset: str, endpoint: str) -> None:
+    ctx = _CTX.model_copy(
+        update={
+            "changed_files": ["stats.js"],
+            "diff": "diff --git a/stats.js b/stats.js\n@@ -0,0 +1,2 @@\n"
+            f"+if (done) return {endpoint};\n+xs.sort(cmp);\n",
+        }
+    )
+    cfg = ReviewConfig(provider=Provider.ollama, model="m", preset=preset, reflect=False)
+    provider = _provider_for([])
+    LLMReviewEngine(provider).review(ctx, cfg)
+    calls = _review_calls(provider)
+    assert calls
+    for call in calls:
+        block = call["messages"][-1]["content"]
+        expected = endpoint != "0" and "## Performance" in block
+        assert ("same execution path" in block) == expected
+
+
+@pytest.mark.parametrize("preset", ["fast", "full"])
+@pytest.mark.parametrize("right", ["query.trim().toLowerCase()", "query"])
+def test_normalization_checks_target_only_repeated_calls(preset: str, right: str) -> None:
+    ctx = _CTX.model_copy(
+        update={
+            "changed_files": ["search.js"],
+            "diff": "diff --git a/search.js b/search.js\n@@ -0,0 +1 @@\n"
+            f"+const hit = name.trim().toLowerCase().includes({right});\n",
+        }
+    )
+    cfg = ReviewConfig(provider=Provider.ollama, model="m", preset=preset, reflect=False)
+    provider = _provider_for([])
+    LLMReviewEngine(provider).review(ctx, cfg)
+    calls = _review_calls(provider)
+    assert calls
+    for call in calls:
+        block = call["messages"][-1]["content"]
+        relevant = "## Performance" in block or "## Complexity" in block
+        assert ("different input values" in block) == (relevant and right != "query")
+
+
+@pytest.mark.parametrize("size,idx,values", [("count", "index", "sorted"), ("n", "i", "xs")])
+def test_last_element_fix_keeps_original_result_for_empty_array(
+    size: str, idx: str, values: str
+) -> None:
+    expr = f"0.5 * {values}[{idx} - 1] + 0.5 * {values}[{idx}];"
+    prefix = f"if ({idx} % 1 === 0) return "
+    choice = f"{idx} === {size} ? {values}[{size} - 1] : {expr}"
+    line = prefix + expr
+    (finding,) = _review_js_edit(
+        line,
+        prefix + choice,
+        added=line,
+        header=f"function part({values},{idx}) {{ const {size} = {values}.length;",
+    )
+    assert finding.suggestion == prefix + f"{size} > 0 && " + choice
+
+
+def test_explicit_empty_result_is_not_rewritten() -> None:
+    line = "return xs[i];"
+    edit = "return i === n ? xs[n - 1] : 0;"
+    (finding,) = _review_js_edit(
+        line, edit, added=line, header="function get(xs,i) {const n = xs.length;"
+    )
+    assert finding.suggestion == edit
+
+
+def test_preserve_last_element_example_in_a_string_literal() -> None:
+    line = 'const sample = "return xs[i-1] + xs[i];";'
+    edit = 'const sample = "return i === n ? xs[n-1] : xs[i-1] + xs[i];";'
+    (finding,) = _review_js_edit(line, edit, added=line)
+    assert finding.suggestion == edit
+
+
+def test_bounds_only_edit_cannot_fall_through_to_an_invalid_index() -> None:
+    avg = "0.5 * data[i - 1] + 0.5 * data[i];"
+    line = f"if (i % 1 === 0) return {avg}"
+    edit = f"if (i % 1 === 0 && i > 0 && i < size) return {avg}"
+    (finding,) = _review_js_edit(
+        line,
+        edit,
+        added=line,
+        header="function q(data,i) { const size = data.length;",
+        tail="return data[Math.floor(i)]; }",
+    )
+    assert (
+        finding.suggestion
+        == f"if (i % 1 === 0) return size > 0 && i === size ? data[size - 1] : {avg}"
+    )
+
+
+def test_keep_valid_bounds_guard_when_fallback_handles_empty_input() -> None:
+    line = "if (i % 1 === 0) return 0.5 * a[i - 1] + 0.5 * a[i];"
+    edit = line.replace("=== 0", "=== 0 && i > 0 && i < n")
+    (finding,) = _review_js_edit(
+        line,
+        edit,
+        added=line,
+        header="function q(a,i) {const n = a.length;",
+        tail="return n ? a[Math.min(n-1, Math.floor(i))] : NaN; }",
+    )
+    assert finding.suggestion == edit
+
+
+def test_do_not_treat_a_user_limit_as_array_length() -> None:
+    line = "if (i % 1 === 0) return 0.5 * a[i - 1] + 0.5 * a[i];"
+    edit = line.replace("=== 0", "=== 0 && i > 0 && i < limit")
+    (finding,) = _review_js_edit(
+        line,
+        edit,
+        added=line,
+        header="function q(a,i,limit) {",
+        tail="return a[Math.floor(i)]; }",
+    )
+    assert finding.suggestion == edit
+
+
+def test_syntax_timeout_keeps_diagnosis_and_logs_reason(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import subprocess
+
+    from lgtmaybe.engine.suggestions import checked_suggestion
+
+    def timeout(*args: object, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired("parser", 5)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    finding = _HIGH.model_copy(
+        update={"path": "order.js", "line": 1, "suggestion": "xs.slice().sort();"}
+    )
+    assert checked_suggestion(finding, {"order.js": "xs.sort();"}) == finding.model_copy(
+        update={"suggestion": None}
+    )
+    assert "suggestion syntax check timed out" in caplog.text

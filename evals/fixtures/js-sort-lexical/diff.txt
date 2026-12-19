@@ -1,0 +1,15 @@
+diff --git a/pricing.cjs b/pricing.cjs
+new file mode 100644
+--- /dev/null
++++ b/pricing.cjs
+@@ -0,0 +1,10 @@
++'use strict';
++
++// Return SKU strings in UTF-16 code unit order, preserving the input order.
++function sortedSkus(items) {
++  const skus = items.map(item => item.sku);
++  skus.sort();
++  return skus;
++}
++
++module.exports = { sortedSkus };
