@@ -25,16 +25,22 @@ any triage failure reviews everything, and skips are named in the summary.
 ### Requirement: Static analysis runs sandboxed
 
 Installed tools SHALL run sandboxed when static analysis is enabled, which is
-the default: scrubbed
-env, no network, hard timeout, throwaway temp dir, never a checkout, and rules
-read only from a local path — bundled with the package or configured — never a
-network rule registry. Paths MUST be canonical forward-slash repository
-paths. On Windows the scrubbed environment MUST pass through process-critical
-system variables while pinning user config and profile directories to the temp
-root. A tool that is not installed is skipped, and any tool failure degrades to
-no output from that tool rather than failing the review. No tool MAY take its
-config, ignore files or inline ignore pragmas from the PR-authored corpus.
+the default: scrubbed env, no network, hard timeout, throwaway temp dir, never
+a checkout, and rules read only from a local path — bundled with the package
+or configured — never a network rule registry. Paths MUST be canonical
+forward-slash repository paths. No tool MAY take its config, ignore files or
+inline ignore pragmas from the PR-authored corpus.
 <!-- anchor: engine.static-analysis -->
+
+#### Scenario: Windows sandbox
+- **WHEN** building the scrubbed environment on Windows
+- **THEN** pass through process-critical system variables and pin user config
+  and profile directories to the temp root
+
+#### Scenario: Unavailable analyzer
+- **WHEN** a tool is absent or fails
+- **THEN** skip missing tools and treat failures as no output from that tool
+  without failing review
 
 #### Scenario: a PR adds a scanner config that hides its own bug
 - **WHEN** a PR adds `sgconfig.yml`, `.ignore`, `.bandit`, `.semgrepignore`,
@@ -74,18 +80,18 @@ scanner will read them.
 
 ### Requirement: Tool findings ground or post, by mode
 
-Each tool's findings SHALL reach the review by its configured mode: `hint`
-wraps them as untrusted grounding for the lens calls, while `finding` maps them
-onto review findings posted with no model call. Every tool MUST default to
-`hint`; `finding` is a per-tool opt-in. Direct-posted findings MUST be
-redacted, MUST carry a `scan:<tool>` category, and MUST be re-anchored, deduped,
-suppressed and rule-filtered like any other finding — but never reflected, since
-there is no model judgement to audit. They re-anchor against the diff the scan
-corpus saw (triage or the file cap may since narrow the reviewed diff), are
-capped most-severe-first only after diff scoping, and a finding whose anchor
-matches no changed line MUST be dropped and counted in the summary, because
-the tools read whole files and only the diff is under review.
+Each tool's findings SHALL reach the review by its configured mode: `hint` wraps them as
+untrusted grounding for the lens calls, while `finding` maps them onto review findings
+posted with no model call. Every tool MUST default to `hint`; `finding` is a per-tool
+opt-in.
 <!-- anchor: engine.tool-findings -->
+
+#### Scenario: Direct posting
+- **WHEN** a tool opts into `finding`
+- **THEN** redact and categorise as `scan:<tool>`. Apply normal re-anchoring, dedupe,
+  suppression and rule filters without reflection because no model judged it. Use the scan
+  corpus diff even if triage or file caps later narrow it. Drop anchors missing changed
+  lines and count them in the summary. Cap most severe first only after diff scoping.
 
 #### Scenario: a scanner runs with the default mode
 - **WHEN** gitleaks reports a credential and no `tool_mode` is configured

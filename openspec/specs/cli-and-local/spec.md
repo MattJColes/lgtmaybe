@@ -35,8 +35,24 @@ The split is rendering only: every option parses the same either way.
 
 ### Requirement: One orchestrator behind every entrypoint
 
-`run_review` SHALL orchestrate the shared flow — completed-head read, whole-PR risk assessment, same-head and unchanged-diff no-op, incremental vs full decision, explicit earlier-finding validation, engine call, posting, and completion stamping — so `review`, `comment`, `action`, and `gitlab-ci` never duplicate review logic. Automatic synchronize runs SHALL use the hybrid incremental path, and so SHALL every `gitlab-ci` pipeline with `incremental` unset (GitLab CI has no synchronize action; the missing watermark makes the first pipeline full); explicit `incremental: false`, `gitlab-ci --no-incremental` / `LGTMAYBE_INCREMENTAL=false`, and `/review full` SHALL run a full review. `run_review` SHALL live outside the CLI package, in `lgtmaybe.review`, which imports nothing from `lgtmaybe.cli`, so a new entry point calls it rather than copying the flow.
+`run_review` SHALL orchestrate the shared flow — completed-head read, whole-PR
+risk assessment, same-head and unchanged-diff no-op, incremental vs full
+decision, explicit earlier-finding validation, engine call, posting, and
+completion stamping — so `review`, `comment`, `action`, and `gitlab-ci` never
+duplicate review logic.
 <!-- anchor: cli.run-review -->
+
+#### Scenario: Shared entry point
+- **WHEN** a new entry point needs a review
+- **THEN** it calls `lgtmaybe.review.run_review`, which imports nothing from
+  `lgtmaybe.cli`
+
+#### Scenario: Choosing review scope
+- **WHEN** a synchronize run starts or `gitlab-ci` leaves incremental unset
+- **THEN** use hybrid incremental review, full on the first pipeline without a
+  watermark. GitLab CI has no synchronize action. Explicit `incremental:
+  false`, `gitlab-ci --no-incremental`, `LGTMAYBE_INCREMENTAL=false` or
+  `/review full` force full review.
 
 #### Scenario: Action synchronize event
 - **WHEN** the Action runs on `synchronize` with `incremental` unset after a completed review
@@ -54,13 +70,15 @@ The split is rendering only: every option parses the same either way.
 
 The CLI SHALL turn the first SIGINT/SIGTERM into a graceful wind-down that
 posts what the review already produced. The handler sets the same state the
-`max_review_seconds` deadline sets, so queued model calls are skipped, in-flight
-ones finish, and the summary carries the partial-results notice — naming the
-interruption rather than a ceiling nobody hit. It is installed by the CLI
-entrypoint only (importing lgtmaybe as a library never touches a host's
-handlers), is a no-op off the main thread or where the platform lacks the
-signal, and restores the previous handler as it fires.
+`max_review_seconds` deadline sets, so queued model calls are skipped,
+in-flight ones finish, and the summary carries the partial-results notice —
+naming the interruption rather than a ceiling nobody hit.
 <!-- anchor: cli.graceful-interrupt -->
+
+#### Scenario: Signal handler lifetime
+- **WHEN** the CLI runs on the main thread and the signal exists
+- **THEN** it installs a handler that restores its predecessor as it fires.
+  Library imports, other threads and missing signals leave handlers alone.
 
 #### Scenario: the CI job is cancelled or exceeds timeout-minutes
 - **WHEN** the runner signals the process mid-review
@@ -74,17 +92,22 @@ signal, and restores the previous handler as it fires.
 
 ### Requirement: Local review needs no GitHub
 
-`lgtmaybe review` in a repo SHALL build the context from git alone: branch
-diff against the resolved base (`origin/HEAD` → `origin/main` →
-`origin/master` → `main` → `master`, `--base` overrides), `--working` for the
-whole worktree vs the merge-base, `--uncommitted` for edits vs HEAD, with
-commit subjects feeding the intent lens. Both worktree modes include untracked
-files (`.gitignore` honoured) as new-file patches, since `git diff` never
-reports them; branch mode reviews committed history only. Paths are resolved
-against the worktree's top level, not the caller's directory. An empty diff
-SHALL make no model call and print no LGTM; it exits non-zero, naming
-`--base`, when no default base existed and the comparison fell back to HEAD.
+`lgtmaybe review` in a repo SHALL build the context from git alone: branch diff against
+the resolved base (`origin/HEAD` → `origin/main` → `origin/master` → `main` → `master`,
+`--base` overrides), `--working` for the whole worktree vs the merge-base, `--uncommitted`
+for edits vs HEAD, with commit subjects feeding the intent lens. Paths are resolved
+against the worktree's top level, not the caller's directory.
 <!-- anchor: cli.local-context -->
+
+#### Scenario: Untracked files
+- **WHEN** either worktree mode sees untracked files
+- **THEN** include them as new-file patches respecting `.gitignore`, even though `git
+  diff` omits them. Branch mode sees committed history only.
+
+#### Scenario: Empty comparison
+- **WHEN** the diff is empty
+- **THEN** make no model call and print no LGTM. If no default base existed and the
+  comparison fell back to HEAD, exit non-zero naming `--base`.
 
 #### Scenario: developer reviews before pushing
 - **WHEN** `lgtmaybe review --working` runs in a repo with no PR
@@ -128,15 +151,17 @@ the Action's merge gate and never changes a local exit status.
 
 ### Requirement: Diagnostics never corrupt machine output
 
-stdout SHALL carry only the review's deliverable. The opt-in profile table is a
-human artefact, so it SHALL move to stderr whenever the findings themselves are
-machine-readable — otherwise a run asking for both emits neither cleanly. The
-profile SHALL also be available as data, written to a path rather than a stream
-so it collides with no output format, carrying a schema version so a consumer
-can pin against it, and reporting an unknown count as null rather than a
-sentinel a parser must string-match. A diagnostic that cannot be written SHALL
-NOT fail a review that produced findings.
+stdout SHALL carry only the review's deliverable. The opt-in profile table is
+a human artefact, so it SHALL move to stderr whenever the findings themselves
+are machine-readable — otherwise a run asking for both emits neither cleanly.
+A diagnostic that cannot be written SHALL NOT fail a review that produced
+findings.
 <!-- anchor: cli.profile-output -->
+
+#### Scenario: Machine-readable profile
+- **WHEN** a consumer requests profile data
+- **THEN** write to a separate path to avoid stream collisions, with a schema
+  version and null for unknown counts
 
 #### Scenario: machine-readable findings with the profile enabled
 - **WHEN** a review is asked for JSON findings and the profile together
@@ -152,20 +177,27 @@ NOT fail a review that produced findings.
 
 ### Requirement: Coding agents review over MCP
 
-`lgtmaybe mcp` SHALL serve the local review to Model Context Protocol clients
-over stdio, through the same engine path (`run_local_review`) and config layers
-as `lgtmaybe review`, re-read on every call. Two read-only tools take a diff
-`mode` (branch, working, uncommitted) plus optional `base`, `min_severity` and
-`preset`: `review_changes` returns the `json` format's findings with the summary
-line and an incomplete flag, `review_instructions` the `agent` format. stdout
-SHALL carry only the protocol. A failed review SHALL be a tool error naming the
-reason, never an empty result or a dead server. The SDK is the optional `mcp`
-extra, imported only by the command, which names the extra when it is missing.
-The tool description and the `confidence_scale` field of each `review_changes`
-result SHALL explain that confidence ranges from 0 to 10, with 10 highest and
-null unscored.
-The server SHALL stop on SIGTERM rather than take the CLI's wind-down.
+`lgtmaybe mcp` SHALL serve the local review to Model Context Protocol clients over stdio,
+through the same engine path (`run_local_review`) and config layers as `lgtmaybe review`,
+re-read on every call. stdout SHALL carry only the protocol. The SDK is the optional `mcp`
+extra, imported only by the command, which names the extra when it is missing. The server
+SHALL stop on SIGTERM rather than take the CLI's wind-down.
 <!-- anchor: cli.mcp-server -->
+
+#### Scenario: Read-only tools
+- **WHEN** a client specifies diff `mode` (branch, working, uncommitted) plus optional
+  `base`, `min_severity` and `preset`
+- **THEN** `review_changes` returns JSON-format findings, summary line and incomplete
+  flag. `review_instructions` returns the `agent` format.
+
+#### Scenario: Interpreting confidence
+- **WHEN** a client reads the tool description or any `review_changes` result's
+  `confidence_scale`
+- **THEN** both explain 0 to 10, highest 10, null unscored
+
+#### Scenario: Tool failure
+- **WHEN** a review fails
+- **THEN** return a tool error with the reason and keep serving
 
 #### Scenario: an agent asks for a review of its edits
 - **WHEN** a client calls `review_changes` with `mode: working`
@@ -185,16 +217,19 @@ The server SHALL stop on SIGTERM rather than take the CLI's wind-down.
 
 ### Requirement: Local findings export as SARIF
 
-`lgtmaybe review --format sarif` SHALL print a deterministic SARIF 2.1.0 log of
-one run, for code-scanning upload. Each lens id is one rule; each finding's
+`lgtmaybe review --format sarif` SHALL print a deterministic SARIF 2.1.0 log
+of one run, for code-scanning upload. Each lens id is one rule; each finding's
 level folds the Severity scale (critical/high error, medium warning, low/info
 note), and its `partialFingerprints` carry the versioned finding fingerprint
-and identity the forge adapters embed. A result SHALL carry a line region only
-when the line is real in the checked-out file: an unanchored or LEFT-side
-finding names the file alone. A suggestion stays in the property bag, never a
-`fixes` entry, because free text replaces no region. A run that did not
-complete every lens reports `executionSuccessful: false`.
+and identity the forge adapters embed. A run that did not complete every lens
+reports `executionSuccessful: false`.
 <!-- anchor: cli.sarif-output -->
+
+#### Scenario: Finding locations and suggestions
+- **WHEN** a finding has no anchor or refers to the LEFT side
+- **THEN** name the file alone. Only a real line in the checkout gets a
+  region. Keep suggestions in the property bag because free text does not
+  define a `fixes` replacement.
 
 #### Scenario: findings uploaded to code scanning
 - **WHEN** a review runs with `--format sarif`
@@ -211,12 +246,14 @@ specific wins), and the user-level store persists only non-secret defaults —
 API keys stay in the environment, never written to disk. An explicitly chosen
 config path (`--config` / the Action's `config_path`) must exist and parse to
 a mapping — a typo'd path fails loudly rather than silently running with
-defaults; the default `.lgtmaybe.yml` probe stays lenient when absent. There
-is no built-in provider or model: when no layer sets both, loading fails
-before any diff or model work with a two-line pointer phrased for the
-entrypoint (`config init` locally, the `provider`/`model` inputs in the
-Action, flags or `.lgtmaybe.yml` for `gitlab-ci` / `comment`).
+defaults; the default `.lgtmaybe.yml` probe stays lenient when absent.
 <!-- anchor: cli.config -->
+
+#### Scenario: Missing provider or model
+- **WHEN** the merged config lacks either value
+- **THEN** fail before diff or model work. There are no built-ins. Give a
+  two-line pointer to `config init` locally, `provider`/`model` inputs in the
+  Action or flags or `.lgtmaybe.yml` for `gitlab-ci` and `comment`.
 
 #### Scenario: user tries to persist a key
 - **WHEN** `lgtmaybe config set` targets an API key
@@ -237,15 +274,18 @@ Action, flags or `.lgtmaybe.yml` for `gitlab-ci` / `comment`).
 ### Requirement: First-run setup detects, then verifies
 
 `lgtmaybe config init` SHALL detect provider API keys, a stored ChatGPT
-sign-in, cheaply visible ambient cloud credentials, and a running ollama (with its pulled models) before
-asking anything, offer the strongest detection as the default, validate the
-provider against the enum, and suggest a current model from a table kept in
-step with the how-to guides. Unless `--no-verify` is given, it SHALL make one
-tiny completion through the review's own credential resolver and provider
-factory before writing, so a bad key or model fails during setup with the
-same "how to auth" message a review would show. Only provider, model and
-api_base are written; keys stay in the environment.
+sign-in, cheaply visible ambient cloud credentials, and a running ollama (with
+its pulled models) before asking anything, offer the strongest detection as
+the default, validate the provider against the enum, and suggest a current
+model from a table kept in step with the how-to guides. Only provider, model
+and api_base are written; keys stay in the environment.
 <!-- anchor: cli.config-init -->
+
+#### Scenario: Checking credentials
+- **WHEN** the user has not passed `--no-verify`
+- **THEN** make one tiny completion before writing through the review
+  credential resolver and provider factory. Bad keys or models produce the
+  review's own authentication guidance.
 
 #### Scenario: a machine with a running ollama
 - **WHEN** `config init` runs and ollama answers `/api/tags`

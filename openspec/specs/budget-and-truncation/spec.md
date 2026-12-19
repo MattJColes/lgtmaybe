@@ -17,9 +17,13 @@ provider reports for its model (feature-detected `input_budget()`; the litellm
 adapter reads litellm's model map, or ollama's `num_ctx`, less the output
 ceiling it sends), before batching. A value the user configured SHALL be left
 alone, a provider with no method or no opinion SHALL change nothing, and the
-fit is only ever downward — the default is also a spend ceiling. Without it a
-100k batch is refused by a 65k-window model and silently truncated by ollama.
+fit is only ever downward — the default is also a spend ceiling.
 <!-- anchor: engine.input-budget -->
+
+#### Scenario: Small context window
+- **WHEN** a default 100k batch would exceed a 65k model window
+- **THEN** the engine shrinks the batch before refusal or silent ollama
+  truncation
 
 #### Scenario: the model's window is smaller than the default
 - **WHEN** `max_input_tokens` is unset and the provider reports a smaller budget
@@ -55,12 +59,11 @@ within budget are reviewed whole.
 
 ### Requirement: An oversized batch is retried smaller, never repeated
 
-A lens call that exhausts a per-request budget SHALL be retried on smaller
-pieces of the same batch rather than re-sent unchanged: one split level, the
-pieces reviewed concurrently, the shrink disclosed in the summary. Three budgets
-trigger it: the wall clock, the `max_tokens` ceiling an answer hits, and the
-context window a prompt is refused by (`ProviderInputTooLarge`, nothing to
-salvage). Findings completed before a truncation SHALL be kept; the lens fails.
+A lens call over its per-request budget SHALL retry the batch in smaller
+concurrent pieces, splitting only once and disclosing the shrink in the
+summary. Three budgets trigger it: the wall clock, the answer's `max_tokens`
+ceiling, and context-window refusal (`ProviderInputTooLarge`, nothing to
+salvage). Findings completed before truncation SHALL be kept. The lens fails.
 <!-- anchor: engine.timeout-split -->
 
 #### Scenario: a multi-file batch times out
@@ -96,16 +99,16 @@ salvage). Findings completed before a truncation SHALL be kept; the lens fails.
 ### Requirement: A truncation is remedied however it was detected
 
 A response cut off mid-answer SHALL enter the same remedy ladder whether the
-adapter raised on it or the parser found its body unterminated. Which detector
-fires is a fact about what the route reports, not about the failure: a route
-that declares `length`, or spends a ceiling we set, is caught by the adapter,
-while one whose finish reason litellm cannot map arrives looking clean and is
-caught only by the JSON never closing. Detected the second way the lens used to
-be lost outright, so an identical cut cost a whole lens on one model and merely
-a slower review on another. The salvage, the reasoning-bound decision, the
-split, the effort step-down and the model escalation SHALL be the same on both
-paths.
+adapter raised on it or the parser found its body unterminated. The salvage,
+the reasoning-bound decision, the split, the effort step-down and the model
+escalation SHALL be the same on both paths.
 <!-- anchor: engine.truncation-detection -->
+
+#### Scenario: Routes report different finish reasons
+- **WHEN** a route declares `length` or spends our ceiling
+- **THEN** the adapter detects the cut. If litellm cannot map the finish
+  reason and the response looks clean, the parser catches the unclosed JSON
+  instead. Both paths preserve the lens's chance to recover.
 
 #### Scenario: the route declares the cut
 - **WHEN** a lens call fails with a truncation the adapter raised
@@ -128,16 +131,17 @@ paths.
 ### Requirement: A split is only attempted when covering less can help
 
 A truncation that spent essentially the whole ceiling reasoning SHALL NOT be
-split, and SHALL name both a lower `reasoning_effort` and a higher `max_tokens`
-as the levers: a smaller payload does not shrink a thinking budget, so the split
-would re-spend the whole `max_tokens` ceiling on every piece and fail
-identically — but these counts cannot say whether the thinking expands to fill
-any ceiling given it or merely outgrew this one, and those two have opposite
-fixes. The decision reads the two counts, never any message, and the ceiling it
-divides by is the one the request carried, not however much the model wrote.
-Findings completed before the cut are kept on this path too, and a failure that
-says nothing about size is not split at all.
+split: smaller payloads would spend the same thinking budget repeatedly. It
+SHALL suggest both lower `reasoning_effort` and higher `max_tokens`, since
+counts cannot distinguish thinking that fills any ceiling from thinking that
+outgrew this one.
 <!-- anchor: engine.reasoning-ceiling -->
+
+#### Scenario: Classifying a cut
+- **WHEN** the engine assesses a truncation
+- **THEN** it uses only the two counts, never messages, dividing by the
+  request ceiling rather than the model's actual output. Keep completed
+  findings. Never split failures without size evidence.
 
 #### Scenario: the ceiling went on thinking
 - **WHEN** a lens call truncates having spent nearly the whole ceiling reasoning
@@ -159,16 +163,11 @@ says nothing about size is not split at all.
 
 ### Requirement: A reasoning-bound truncation is retried once at a lower effort
 
-A lens whose truncation was reasoning-bound SHALL be re-run once with its
-`reasoning_effort` stepped down to the nearest lower level the model accepts
-(per litellm's map; any rung where it is silent), merging its findings with
-the cut call's salvage. Exactly one attempt, always downward, never on a
-payload-bound truncation. With no effort configured the step SHALL be to a named
-floor, kept strictly below the model's default where the map names one; where
-the route would discard the override the original failure SHALL be reported
-instead of an identical request, and every such judgement SHALL fail open. The
-retry SHALL re-check the deadline, token budget and interrupt first, and a lens
-that only answered after stepping down SHALL be named in the summary.
+Only reasoning-bound truncations SHALL retry once at the nearest lower
+`reasoning_effort` allowed by litellm's map (any rung if silent), merging
+salvage. Without configured effort, use a named floor below any mapped
+default. Report the original failure if the route would discard the override.
+These judgments fail open. Recheck deadline, token budget and interrupt first.
 <!-- anchor: engine.reasoning-step-down -->
 
 #### Scenario: the lower effort fits
@@ -199,19 +198,21 @@ that only answered after stepping down SHALL be named in the summary.
 
 ### Requirement: A step-down that is itself reasoning-bound is retried once with reasoning off
 
-A step-down retry that spends its ceiling on reasoning again SHALL be re-run
-exactly once with reasoning switched off, before any change of model, and only
-where the provider can express "off" in its own shape and litellm's map does not
-declare a level set without it. Measured on GLM 5.3
-through OpenRouter: `low` and `minimal` both spent a 12,288-token ceiling on
-thought in 10 retries of 11, and the fallback model then did the same at ten
-times the price — that model treats effort as a switch, and the graded step
-lands nowhere. The off retry SHALL NOT be sent when the step-down already was
-off, when the step-down cut for a reason other than reasoning, or past the
-deadline, token budget or interrupt. A lens that only answered with reasoning
-off SHALL be named in the summary as such, apart from lenses that answered at a
-lower setting, because it is a different claim about the findings.
+A step-down retry that spends its ceiling on reasoning again SHALL be re-run exactly once
+with reasoning switched off, before any change of model, and only where the provider can
+express "off" in its own shape and litellm's map does not declare a level set without it.
+The off retry SHALL NOT be sent when the step-down already was off, when the step-down cut
+for a reason other than reasoning, or past the deadline, token budget or interrupt.
 <!-- anchor: engine.reasoning-off -->
+
+#### Scenario: A model treats effort as a switch
+- **WHEN** `low` and `minimal` still exhaust the ceiling
+- **THEN** try off before fallback. GLM 5.3 via OpenRouter spent 12,288 tokens on thought
+  in 10 of 11 retries, then the fallback did the same at ten times the price.
+
+#### Scenario: Reporting recovery
+- **WHEN** only reasoning off worked
+- **THEN** name the lens separately in the summary from lenses recovered at lower effort
 
 #### Scenario: off answers where the dial did not
 - **WHEN** the step-down retry is reasoning-bound and the route can switch off
@@ -235,16 +236,11 @@ lower setting, because it is a different claim about the findings.
 
 ### Requirement: A truncation escalates to a second model only as a last resort
 
-A truncated lens SHALL be re-run once on `fallback_model` only after the remedy
-its token counts named has been tried on the primary and failed — a smaller
-payload for a payload-bound truncation, a lower `reasoning_effort` and then
-reasoning off for a reasoning-bound one. Switching model says nothing about the failure: it re-sends
-the same request at the same ceiling, so it is last. Exactly one attempt, spent
-by the whole batch and never by each piece, skipped with no fallback configured,
-and re-checking the deadline, token budget and interrupt first. Lens calls SHALL
-therefore hand a truncation back rather than let the adapter switch model
-beneath them. A lens a second model answered SHALL be named in the summary
-alongside that model, however the switch happened.
+Lens calls SHALL return truncations to the engine. After smaller payloads or
+lower effort then reasoning off fail on the primary, retry once per batch on a
+configured `fallback_model`. Switching last avoids repeating the same request
+and ceiling too soon. Check deadline, token budget and interrupt first. Name
+both lens and answering model in the summary for every switch.
 <!-- anchor: engine.model-escalation -->
 
 #### Scenario: the aimed remedy runs first

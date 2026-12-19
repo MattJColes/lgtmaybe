@@ -35,10 +35,3 @@ jobs:
 
       - name: Check spec drift
         run: uv run python scripts/check_spec_drift.py --base "origin/${{ github.base_ref }}"
-
-      # Advisory shape check with the real OpenSpec CLI. The equivalent
-      # structural rules are enforced deterministically (node-free) in
-      # tests/specs/test_anchors.py; this catches divergence from upstream.
-      - name: openspec validate (advisory)
-        run: npx -y @fission-ai/openspec@latest validate --specs
-        continue-on-error: true

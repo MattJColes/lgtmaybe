@@ -121,14 +121,17 @@ SHALL fold into the correctness call rather than consume its own.
 Extra instructions and reference files SHALL be scopeable to part of the repo
 via `ReviewConfig.directory_rules`. A rule's path globs select the files it
 applies to (an empty list applies it everywhere) using the same matcher as the
-path filters; its instructions and the text of its `context_files` are handed to
-every lens reviewing a batch that touches a matched file, and to no other batch.
-Context text SHALL be read from the checked-out workspace — trusted base content
-on `pull_request_target`, never the PR head — redacted and bounded by the
-retrieval budget and file cap, with unreadable paths skipped. The rendered block
-SHALL join the per-batch cacheable prefix, leaving the cross-batch system
-preamble byte-identical to a review with no rules configured.
+path filters; its instructions and the text of its `context_files` are handed
+to every lens reviewing a batch that touches a matched file, and to no other
+batch.
 <!-- anchor: prompt.directory-rules -->
+
+#### Scenario: Loading scoped context
+- **WHEN** a batch needs context files
+- **THEN** read from the checked-out workspace (trusted base on
+  `pull_request_target`, never the PR head), redact and bound by retrieval
+  budget and file cap, skipping unreadable paths. Put the block in the
+  per-batch cacheable prefix without changing the cross-batch system preamble.
 
 #### Scenario: a rule matches one batch
 - **WHEN** a rule scoped to `payments/**` is configured and a review batches
@@ -150,13 +153,15 @@ preamble byte-identical to a review with no rules configured.
 
 Each review call SHALL name the PR's changed files absent from the diff it is
 given, and the intent rubric SHALL rule that a claim about such a file is not
-shown, not undone. The list SHALL be derived by subtracting the batch's paths
-from the PR's changed files — covering the skip filter, path globs, file cap,
-triage, incremental scope, and batching alike — capped once for every block that
-renders it, and carried inside a neutralised block: the intent and spec blocks
-for the lenses that judge a whole-PR promise, and a per-batch block on the
-shared cacheable prefix for every lens. Nothing hidden SHALL emit no block.
+shown, not undone. Nothing hidden SHALL emit no block.
 <!-- anchor: prompt.intent-visibility -->
+
+#### Scenario: Partial diff
+- **WHEN** filtering, globs, file caps, triage, incremental scope or batching
+  hide changed files
+- **THEN** subtract batch paths from PR paths. Apply one shared cap and
+  neutralise the list in the whole-PR intent and spec blocks and every lens's
+  per-batch cacheable prefix.
 
 #### Scenario: a generated file the skip filter dropped
 - **WHEN** a PR states it regenerated a file that `is_reviewable` excludes
@@ -199,17 +204,21 @@ architecture findings SHALL return `null` rather than invent a causal story.
 ### Requirement: The model is not asked what a scanner answers better
 
 The review prompt SHALL drop an ask whenever a deterministic scanner is
-configured to report that class of finding itself. Dependency claims resting on
-knowledge published after training — whether a version has a known advisory,
-whether a package is abandoned — go when a vulnerability scanner reports them,
-from both the focused and the merged lens. The committed-secret ask goes when a
-secret scanner reports them: redaction has already rewritten matched secrets to
-the reviewer's own marker, so the lens is asked for what it was prevented from
-seeing. Claims no scanner answers (deprecated APIs, end-of-life runtimes,
-typosquats, licence conflicts; secrets reaching a log) MUST remain. The decision
-SHALL derive from configuration, not from which binaries happen to be installed,
-so prompts stay reproducible.
+configured to report that class of finding itself. Claims no scanner answers
+(deprecated APIs, end-of-life runtimes, typosquats, licence conflicts; secrets
+reaching a log) MUST remain. The decision SHALL derive from configuration, not
+from which binaries happen to be installed, so prompts stay reproducible.
 <!-- anchor: prompt.dependency-health -->
+
+#### Scenario: Scanner coverage
+- **WHEN** a vulnerability scanner reports known advisories or abandonment
+- **THEN** omit those post-training dependency asks from focused and merged
+  lenses
+
+#### Scenario: Redacted secrets
+- **WHEN** a scanner reports committed secrets
+- **THEN** drop the corresponding ask because redaction replaces matches with
+  the reviewer's own marker
 
 #### Scenario: a vulnerability scanner posts findings
 - **WHEN** a scanner is configured to report dependency advisories directly
@@ -225,15 +234,18 @@ so prompts stay reproducible.
 
 ### Requirement: The spec lens judges the diff against a committed specification
 
-The spec lens SHALL report unmet requirements and uncovered behaviour for
-matching OpenSpec, Spec Kit, Kiro and `spec_paths` specs. Probe the root and,
-for OpenSpec, up to 128 ancestor directories of changed files, shallowest first.
-Rank edits and branch or intent mentions deterministically. Without a match,
-skip the call and prompt bytes. Only the spec call SHALL carry the neutralised,
-untrusted block from workspace files and changed files' head text. Flag a
-changed assertion at low only if a concrete violation passes. Accept equivalent
-checks and omit findings with incomplete evidence.
+The spec lens SHALL report unmet requirements and uncovered behaviour for matching
+OpenSpec, Spec Kit, Kiro and `spec_paths` specs. Probe the root and, for OpenSpec,
+up to 128 ancestor directories of changed files, shallowest first. Rank edits and
+branch or intent mentions deterministically. Without a match, skip the call and
+prompt bytes.
 <!-- anchor: prompt.spec-lens -->
+
+#### Scenario: Evaluating a matched spec
+- **WHEN** the spec lens runs
+- **THEN** only this call gets the neutralised untrusted block from workspace files
+  and changed files' head text. Flag changed assertions at low only if a concrete
+  violation passes. Accept equivalent checks and skip incomplete evidence.
 
 #### Scenario: no spec system in the repository
 - **WHEN** the workspace holds no known spec layout

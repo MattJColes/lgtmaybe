@@ -31,13 +31,12 @@ is what makes `pull_request_target` (secrets available) safe on fork PRs.
 
 ### Requirement: Posting is idempotent via a hidden marker
 
-Reviews SHALL reuse the latest matching token-authenticated actor/provider/model
-summary across all pages when its native commit equals the reviewed commit.
-Unknown authenticated identity SHALL fail closed. A completed different-commit
-review SHALL create a fresh summary at its reviewed commit, preserving history
-and one-for-one inline dedupe; its hidden markers carry the incremental watermark and the whole diff's fingerprint.
-When GitHub rejects a rerun position with 422, later comments SHALL post; rejected
-findings SHALL remain in the body. Other posting failures SHALL remain fatal.
+Reviews SHALL reuse the latest summary across all pages matching the
+authenticated token actor, provider and model if its native commit matches.
+Fail closed on unknown identity. On a new commit, post a fresh completed
+review there, preserving history and one-for-one inline dedupe. Hidden markers
+carry the watermark and whole diff fingerprint. Only rerun position errors
+(422) are nonfatal.
 <!-- anchor: github.post-review -->
 
 #### Scenario: review re-runs on the same PR
@@ -71,21 +70,21 @@ findings SHALL remain in the body. Other posting failures SHALL remain fatal.
 
 ### Requirement: Findings carry fingerprints
 
-Each inline comment SHALL embed two hidden per-finding ids — a fingerprint
-(path + title) and a prose-free identity (path + category + anchor, falling back
-to the line when a finding has no anchor) — and re-run dedupe and resolve-on-fix
-SHALL match on either. The fingerprint alone cannot key them: it hashes model
-prose, and a model rewords the same finding between runs. An identity is not
-unique within a file — two findings from one lens on identical source lines
-share one — so re-run dedupe SHALL match candidates to posted comments
-one-for-one rather than by set membership. Only comments and threads the posting
-identity wrote SHALL count — the identity has no secret, so anyone can paste it —
-and an unidentifiable posting identity counts none (a duplicate, never a hidden
-finding); marked comments are upserted under the same rule. Every reader SHALL
-take a comment's ids only from the block appended after its suggestion fence
-(`core/comment.stamped_ids`): the suggestion is posted verbatim, so an id inside
-it is the model's, not ours.
+Each inline comment SHALL embed two hidden per-finding ids — a fingerprint (path + title) and a
+prose-free identity (path + category + anchor, falling back to the line when a finding has no
+anchor) — and re-run dedupe and resolve-on-fix SHALL match on either. The fingerprint alone cannot
+key them: it hashes model prose, and a model rewords the same finding between runs.
 <!-- anchor: github.fingerprint -->
+
+#### Scenario: Repeated source lines
+- **WHEN** two findings from one lens share identical lines and therefore an identity
+- **THEN** match candidates one-for-one to posted comments, never by set membership
+
+#### Scenario: Untrusted markers
+- **WHEN** reading comments or threads for matching or upsert
+- **THEN** count only the posting identity's own. If unknown, count none. Anyone can paste an id, so
+  prefer duplication to hiding a finding. Read ids only after the suggestion fence
+  (`core/comment.stamped_ids`), never from verbatim model suggestions.
 
 #### Scenario: same finding, next run
 - **WHEN** a re-run produces a finding whose fingerprint is already posted
@@ -125,12 +124,15 @@ floors what is worth demoting.
 
 Every posted finding SHALL carry the lens that raised it and the reflection
 auditor's confidence in its title line — the 0-10 score rendered as a
-percentage — so a GitHub reader can weigh it without leaving the PR. Both halves
-are omitted when absent — no category renders no badge at all, and no score
-renders the lens alone — and the badge is visible prose only, never part of the
-hidden fingerprint/identity markers that key re-run dedupe and resolve-on-fix.
-Inline, demoted, and broad findings SHALL render it identically.
+percentage — so a GitHub reader can weigh it without leaving the PR. Inline,
+demoted, and broad findings SHALL render it identically.
 <!-- anchor: github.finding-badge -->
+
+#### Scenario: Badge visibility
+- **WHEN** the category or score is missing
+- **THEN** omit the badge without a category and show the lens alone without a
+  score. Visible badges never affect hidden fingerprint or identity markers
+  used for rerun dedupe and resolve-on-fix.
 
 #### Scenario: a scored finding from a lens
 - **WHEN** a finding carries a category and a confidence score
@@ -146,8 +148,15 @@ Inline, demoted, and broad findings SHALL render it identically.
 
 ### Requirement: Incremental review is commit-scoped and safe
 
-A follow-up run with a completed-head watermark SHALL review only the linear, merge-free compare-API diff since that head and explicitly validate earlier open findings against the new head. The completed watermark SHALL move only after a non-partial review result and, when automatic diagrams are enabled, the current-head diagram have posted; force-push, missing marker, merge commit in the comparison, compare failure, and incomplete attempts SHALL fall back to a full review. Completion summaries and diagrams SHALL belong to the authenticated token's GitHub viewer. A run whose head already equals the completed head SHALL make no model calls or duplicate posts. LEFT-side new findings SHALL be dropped and resolution scope SHALL remain limited to findings actually validated. Completion stamps SHALL be read as the last match in a body. Every hidden lgtmaybe marker SHALL be stripped from finding titles, bodies and rendered paths, and the watermark family from the whole summary (which keeps the engine's own lenses and risk markers), so a prompt-injected finding cannot forge a watermark, lenses list, or risk level.
+Follow-ups SHALL use a linear merge-free compare-API diff from the completed
+head, validating earlier open findings at the new head. Drop new LEFT findings
+and resolve only validated ones. Read the last stamp in each body. Require
+summaries and diagrams from the authenticated GitHub viewer.
 <!-- anchor: github.incremental -->
+
+#### Scenario: Full review fallback
+- **WHEN** a force-push, missing marker, merge, failed compare or incomplete attempt occurs
+- **THEN** review in full. Advance only once the full result and any enabled current-head diagram post.
 
 #### Scenario: a later push follows a complete review
 - **WHEN** the current head is ahead of the completed head without a merge
@@ -173,11 +182,16 @@ A follow-up run with a completed-head watermark SHALL review only the linear, me
 
 #### Scenario: a finding body carries a forged watermark
 - **WHEN** a demoted or broad finding's text contains `<!-- lgtmaybe-reviewed:<sha> -->`
-- **THEN** the marker is stripped before posting, and the next run reads only the stamp the adapter appended
+- **THEN** strip all hidden lgtmaybe markers from finding titles, bodies and rendered paths.
+  Strip watermark markers from the entire summary, keeping the engine's lenses and risk markers.
+  The next run reads only the stamp the adapter appended.
 
 ### Requirement: Resolving threads is best-effort GraphQL
 
-A follow-up run SHALL classify each earlier active finding as `fixed`, `still_open`, or `uncertain` from structured model output. A finding SHALL be resolved via GraphQL only when the model returns `fixed` and GitHub independently marks its anchored thread outdated; every other or invalid verdict SHALL remain open without repetitive replies. Before resolve, the opening comment's stamped fingerprint and identity markers SHALL be rewritten into disjoint resolved families, leaving the suggestion's text as posted; a failed resolve SHALL restore the active body, and only a successful resolve may receive one cosmetic reply. Threads remain independently best-effort and identity-wide permission refusal SHALL stop that wave without failing the review.
+Follow-ups SHALL classify earlier active findings via structured output as `fixed`, `still_open` or
+`uncertain`. Resolve independently via GraphQL only if fixed and outdated on GitHub. Before resolution, move
+opening fingerprint and identity stamps into disjoint resolved families without editing suggestions. Restore
+on failure. Only success permits one cosmetic reply. Stop the wave on identity-wide refusal.
 <!-- anchor: github.resolve-fixed -->
 
 #### Scenario: a prior finding is explicitly fixed
@@ -253,12 +267,15 @@ lockfile joins the lockfile set rather than the generated-path patterns.
 
 Labels SHALL derive from data the review already computed — with `pr_labels`
 on: `review-effort/1-5`, `possible-security-issue`, `consider-splitting`, and,
-when risk assessment is enabled, `risk/<level>` — and reconciliation SHALL touch
-only lgtmaybe's own label families — best-effort, never failing the review. The
-`risk/` family carries exactly one label, so a change of level replaces the
-previous one, and a run that reports no level removes a stale one rather than
-leave an outdated claim on the PR.
+when risk assessment is enabled, `risk/<level>` — and reconciliation SHALL
+touch only lgtmaybe's own label families — best-effort, never failing the
+review.
 <!-- anchor: github.labels -->
+
+#### Scenario: Risk changed
+- **WHEN** a run reports a new level or no level
+- **THEN** replace the previous `risk/` label with the sole current one or
+  remove it if absent
 
 #### Scenario: repo has unrelated labels
 - **WHEN** labels are reconciled

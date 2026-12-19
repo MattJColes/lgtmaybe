@@ -12,14 +12,13 @@ homepage present it.
 
 ### Requirement: Slash commands route to the same engine
 
-`issue_comment` events SHALL parse into commands — `/review` (with `full`
-forcing a full re-review), `/improve`, `/ask <q>` replying in-thread from a
-task-specific answer object, `/describe` upserting a standalone structured
-description, and `/diagram` upserting the change overview (description, high
-impact areas, and Mermaid diagrams rendered locally from structured graph
-data) — all dispatched to the same engine and provider stack. A command SHALL
-run only for a commenter the gateway confirms has write access; anyone else's
-(or an unverifiable one) is ignored, exit zero, with no model call.
+The gateway SHALL confirm write access before dispatching `issue_comment`
+commands through the shared engine and provider stack. Ignore unverified or
+unauthorized commands with exit zero and no model call. Support `/review`
+(`full` forces full review), `/improve`, `/ask <q>` (task-specific answer
+in-thread), `/describe` (upsert structured standalone description) and
+`/diagram` (upsert description, high impact areas and local Mermaid from graph
+data).
 <!-- anchor: cli.slash -->
 
 #### Scenario: reviewer comments /review full
@@ -105,14 +104,17 @@ GitHub, so an obsolete workflow trigger cannot spend tokens or post output.
 
 The change overview's diagram call SHALL render two complementary views: a
 Mermaid flowchart of the components the change touches, and a Mermaid sequence
-diagram of the ordered run-time interactions it alters. A summary SHALL head the
-comment — the description when one is enabled, otherwise the diagram's own —
-leading with the highest-impact change, keeping one change per sentence, and
-omitting preamble, process recap, filler, and tangents. Steps referencing
-unknown components SHALL be dropped, the step count SHALL be bounded,
-participant and message text SHALL be escaped with Mermaid entity codes, and the
-sequence view SHALL be omitted when the model reports no run-time flow.
+diagram of the ordered run-time interactions it alters. A summary SHALL head
+the comment — the description when one is enabled, otherwise the diagram's own
+— leading with the highest-impact change, keeping one change per sentence, and
+omitting preamble, process recap, filler, and tangents.
 <!-- anchor: cli.diagram-sequence -->
+
+#### Scenario: Safe sequence rendering
+- **WHEN** the model supplies a sequence
+- **THEN** drop steps naming unknown components, bound the step count and
+  escape participant and message text with Mermaid entity codes. Omit the
+  sequence view if no run-time flow is reported.
 
 #### Scenario: change alters a run-time flow
 - **WHEN** the provider returns a change summary and ordered steps between known
@@ -135,16 +137,20 @@ sequence view SHALL be omitted when the model reports no run-time flow.
 ### Requirement: The change overview calls out high impact areas
 
 The change overview SHALL carry a High Impact Areas section from its own
-structured call, naming the changes whose blast radius reaches beyond the diff —
-infrastructure, security posture, availability, data migrations, backups and
+structured call, naming the changes whose blast radius reaches beyond the diff
+— infrastructure, security posture, availability, data migrations, backups and
 recovery, compatibility, observability, dependencies, cost, and compliance.
-Deterministic path signals SHALL ground that call as untrusted data and SHALL
-floor its result, so an area implicated by a changed path is named even when the
-model reports nothing for it. A failed or unparseable call SHALL still render
-those signals rather than dropping the section, an empty result SHALL name what
-was checked, model-reported paths absent from the change SHALL be dropped, and
-the section SHALL never fail the run.
 <!-- anchor: cli.overview-high-impact -->
+
+#### Scenario: Grounding the assessment
+- **WHEN** the model receives deterministic path signals as untrusted data
+- **THEN** always name areas those paths implicate and drop reported paths
+  outside the change
+
+#### Scenario: Unavailable or empty assessment
+- **WHEN** the call fails or cannot be parsed
+- **THEN** still render the path signals. An empty result names what was
+  checked. The section never fails the run.
 
 #### Scenario: model reports nothing for a changed sensitive path
 - **WHEN** the change edits an infrastructure path and the model returns no area for it
@@ -161,8 +167,23 @@ the section SHALL never fail the run.
 
 ### Requirement: The automatic overview defers to an existing one
 
-The Action SHALL NOT post its automatic change overview when the pull request already diagrams the change: a fenced Mermaid block (the diagram kind every forge renders) in the PR description or in a conversation comment it did not post itself. Its own earlier overview (this provider/model's diagram marker) SHALL keep the slot and keep refreshing, and another lgtmaybe setup's overview SHALL count as existing. A skipped overview SHALL be named in the review summary with the `/diagram` command that posts one, and the posted review result alone SHALL be the completion watermark for that run. A failed comment listing SHALL still check the description and otherwise post as usual. Slash commands SHALL never consult the check.
+The Action SHALL NOT post its automatic change overview when the pull request
+already diagrams the change: a fenced Mermaid block (the diagram kind every
+forge renders) in the PR description or in a conversation comment it did not
+post itself. Its own earlier overview (this provider/model's diagram marker)
+SHALL keep the slot and keep refreshing, and another lgtmaybe setup's overview
+SHALL count as existing.
 <!-- anchor: cli.existing-overview -->
+
+#### Scenario: Skipping automatic diagrams
+- **WHEN** an existing diagram suppresses the overview
+- **THEN** name the skip and `/diagram` in the review summary and use the
+  posted review result alone as the completion watermark
+
+#### Scenario: Bypassing the check
+- **WHEN** comment listing fails
+- **THEN** still check the description, otherwise post normally. Slash
+  commands always bypass this check.
 
 #### Scenario: another tool already posted a walkthrough diagram
 - **WHEN** an `opened` or `synchronize` run finds a Mermaid fence in another author's PR comment
@@ -178,8 +199,18 @@ The Action SHALL NOT post its automatic change overview when the pull request al
 
 ### Requirement: Starter workflows enable the automatic change overview
 
-The supplied GitHub Actions starter workflows SHALL rely on the automatic change overview being enabled by default, and the dogfood workflow SHALL keep the same setting while using the faster default review preset. When enabled, the overview SHALL refresh on `opened`, `reopened`, and `synchronize` events, and on an `edited` event that moves the base branch, from the full current PR context (unless the PR already diagrams the change, below), post after the review result, and carry the head marker that proves the end-to-end run completed. When explicitly disabled, the posted review result alone SHALL be the completion watermark.
+The supplied GitHub Actions starter workflows SHALL rely on the automatic
+change overview being enabled by default, and the dogfood workflow SHALL keep
+the same setting while using the faster default review preset. When explicitly
+disabled, the posted review result alone SHALL be the completion watermark.
 <!-- anchor: cli.starter-workflow-diagrams -->
+
+#### Scenario: Refreshing the automatic overview
+- **WHEN** an enabled run sees `opened`, `reopened`, `synchronize` or an
+  `edited` event changing the base
+- **THEN** unless the PR already diagrams the change, use full current PR
+  context and post after the review result with the head marker proving
+  end-to-end completion
 
 #### Scenario: New repository adopts a supplied workflow
 - **WHEN** a maintainer copies a supplied provider workflow into a repository

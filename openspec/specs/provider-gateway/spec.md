@@ -14,11 +14,14 @@ shaped for its route (params, schema mechanism) lives in
 `build_provider` SHALL map `(provider, model)` plus optional key/base/fallback
 to a configured client - provider strategy selection lives here, not in the
 engine. All model slots (triage, review, reflect) share one provider and one
-set of credentials. The GitHub Action setup SHALL show that Marketplace users
-select the provider, model, and matching authentication inputs in workflow
-configuration. It SHALL also state that the Action uses GitHub Actions' built-in
-token and does not require a separate GitHub App.
+set of credentials.
 <!-- anchor: provider.factory -->
+
+#### Scenario: Marketplace setup
+- **WHEN** a user configures the GitHub Action
+- **THEN** show the provider, model and matching workflow authentication
+  inputs. Explain that the built-in token suffices without a separate GitHub
+  App.
 
 #### Scenario: user picks a provider
 - **WHEN** `--provider bedrock` is given
@@ -39,14 +42,19 @@ token and does not require a separate GitHub App.
 Resolution SHALL try the chosen provider's native mode first (ambient cloud
 creds for bedrock/vertex/azure), then an API key from flag/env; ollama needs
 neither; openai-compatible needs an `api_base` with the key optional
-(placeholder when absent). Vertex ambient credential probing MUST prefer
-`CLOUDSDK_CONFIG`, then use `%APPDATA%\gcloud` on Windows or
-`~/.config/gcloud` on POSIX, then defer to google-auth's own chain. Keyless
-Azure MUST hand litellm a refreshing token provider, not one fetched token.
-Static cloud keys (AWS keys, service-account JSON)
+(placeholder when absent). Static cloud keys (AWS keys, service-account JSON)
 are never accepted or required; exhaustion fails with a clear "how to auth
 this provider" message.
 <!-- anchor: provider.credentials -->
+
+#### Scenario: Probing Vertex ambient credentials
+- **WHEN** locating gcloud credentials
+- **THEN** prefer `CLOUDSDK_CONFIG`, then `%APPDATA%\gcloud` on Windows or
+  `~/.config/gcloud` on POSIX, then google-auth's chain
+
+#### Scenario: Keyless Azure
+- **WHEN** supplying litellm credentials
+- **THEN** pass a refreshing token provider instead of a single token
 
 #### Scenario: nothing resolves
 - **WHEN** a provider has neither ambient creds nor a key
@@ -88,13 +96,11 @@ fan-out, and fail at start-up naming the login command when it cannot.
 
 ### Requirement: Completion calls retry, fall back, cache, and time out
 
-`LiteLLMProvider.complete` SHALL enforce the configured request timeout at the
-adapter boundary, retry transient failures within its bounded budget, switch to
-`fallback_model` only if its resolved model ID differs, and place explicit cache
-breakpoints on the shared prefix for supported routes. Cache usage SHALL land
-on `ProviderResult`, as SHALL the reasoning-token count where the route reports
-one — on successful calls, not only on the truncated ones that name it as a
-cause, since a ceiling-hitting call offers no healthy call to compare against.
+`LiteLLMProvider.complete` SHALL enforce request timeout at the adapter, bound
+transient retries and switch only to a distinct resolved `fallback_model` ID.
+Set explicit shared-prefix cache breakpoints where supported. Record cache
+usage and available reasoning counts on `ProviderResult` even for successes to
+compare against truncations.
 <!-- anchor: provider.complete -->
 
 #### Scenario: provider SDK ignores its timeout
@@ -128,18 +134,18 @@ cause, since a ceiling-hitting call offers no healthy call to compare against.
 
 ### Requirement: A caller may own a truncation and name the model
 
-The adapter SHALL let a caller that holds a better remedy for a truncation ask
-for that one failure back rather than switching model beneath it, and SHALL let
-one call name the model it runs on. Both exist for the engine, which holds the
-payload and the token counts a truncation carries and so can shrink the payload
-or lower the thinking budget on the model the user chose — remedies this adapter
-cannot reach. The resolved fallback SHALL be readable, so the caller can spend
-the escalation itself instead of re-billing the primary to reach it; a call that
-already names its model SHALL NOT fall back again, and every failure the caller
-did not claim SHALL still try a distinct fallback. The answering model SHALL land on
-`ProviderResult`: it is unknowable outside this adapter, and it is the only
-thing separating a rescued review from an ordinary one.
+The adapter SHALL let a caller that holds a better remedy for a truncation ask for that
+one failure back rather than switching model beneath it, and SHALL let one call name the
+model it runs on. Both exist for the engine, which holds the payload and the token counts
+a truncation carries and so can shrink the payload or lower the thinking budget on the
+model the user chose — remedies this adapter cannot reach.
 <!-- anchor: provider.escalation -->
+
+#### Scenario: Explicit escalation
+- **WHEN** the engine reads the resolved fallback and names it directly to avoid
+  re-billing the primary
+- **THEN** never fall back again. Otherwise try a distinct fallback on every unclaimed
+  failure. Report the answering model on `ProviderResult` to identify rescued calls.
 
 #### Scenario: the caller owns the truncation remedy
 - **WHEN** a call asking to defer truncation runs out of output tokens
@@ -224,11 +230,14 @@ one, else the `max_input_tokens` litellm's model map records for the resolved
 model string, less the output ceiling the adapter will send; None when the map
 has no entry or no window, so an unknown model never shrinks a budget. A
 ceiling that fills the whole window SHALL cap the budget at half the window,
-with a warning naming both, never None. A
-prompt the backend refuses for its window SHALL be raised as
-`ProviderInputTooLarge` — never retried in place, never stamped unrecoverable,
-and handed to a caller that owns the remedy exactly as a truncation is.
+with a warning naming both, never None.
 <!-- anchor: provider.input-budget -->
+
+#### Scenario: Backend rejects the prompt size
+- **WHEN** the prompt exceeds the backend window
+- **THEN** raise `ProviderInputTooLarge` without retrying in place or stamping
+  unrecoverable. Hand it back like a truncation when the caller owns the
+  remedy.
 
 #### Scenario: an ollama model
 - **WHEN** the factory sent `num_ctx` and a finite `max_tokens`
@@ -244,16 +253,17 @@ and handed to a caller that owns the remedy exactly as a truncation is.
 
 ### Requirement: A blown output ceiling is named, not retried
 
-A completion that stopped because it ran out of output tokens SHALL be raised
-as its own failure naming `max_tokens` as the ceiling reached — usually a value
-the user set, not the model's own — plus the reasoning-token count where the
-route reports it, and SHALL carry the cut-off body so the engine can salvage the
-findings finished before the cut, and both counts as data so a caller can tell a
-long answer from exhausted thinking without reading the message. It SHALL NOT be
-retried — at temperature 0 the identical request reaches the identical ceiling,
-and each attempt costs a full ceiling-length generation — while a configured
-fallback model is still tried.
+An output-token cutoff SHALL raise a distinct failure naming the reached
+`max_tokens` (usually user-set, not the model limit) and any reported
+reasoning-token count. Include both counts as data to distinguish reasoning
+from payload exhaustion without parsing messages. Carry the cut body for
+salvage of completed findings.
 <!-- anchor: provider.truncation -->
+
+#### Scenario: Avoiding identical retries
+- **WHEN** a call exhausts its output ceiling
+- **THEN** skip identical retries that cost another full generation and at
+  temperature 0 hit the same cap. Still try a configured fallback.
 
 #### Scenario: the model generates to its output limit
 - **WHEN** a completion returns with a `length` finish reason
@@ -273,14 +283,16 @@ fallback model is still tried.
 ### Requirement: A ceiling hit is detected even when the route will not say
 
 Detection SHALL read the finish reason where the route reports it plainly, and
-SHALL additionally treat a response that generated to a ceiling lgtmaybe itself
-configured as a ceiling hit. litellm rewrites a finish reason it does not
-recognise to `stop`, and ollama reports nothing useful, so on those routes
-spending the whole cap is the only evidence there is — and without this a cut-off
-call renders in the profile as a clean, cheap success, which is what had
-benchmark tooling counting zero truncations. Judged only against a ceiling
-lgtmaybe set: with none configured a long answer is just a long answer.
+SHALL additionally treat a response that generated to a ceiling lgtmaybe
+itself configured as a ceiling hit. Judged only against a ceiling lgtmaybe
+set: with none configured a long answer is just a long answer.
 <!-- anchor: provider.ceiling-detection -->
+
+#### Scenario: Unreliable finish reasons
+- **WHEN** litellm rewrites an unknown finish reason to `stop` or ollama gives
+  none
+- **THEN** count full use of our cap as truncation so profiles and benchmarks
+  do not report a clean cheap success
 
 #### Scenario: the route misreports why it stopped
 - **WHEN** a provider reports a ceiling hit under a name litellm maps to `stop`
@@ -297,13 +309,11 @@ lgtmaybe set: with none configured a long answer is just a long answer.
 
 ### Requirement: Defaults are provider-aware
 
-Timeouts SHALL default long for providers that may front a slow model —
-local-capable ones (ollama/openai-compatible) and openrouter, a gateway to
-arbitrary models including slow reasoning ones — and short for direct cloud
-providers; a local-capable default SHALL additionally scale with the fan-out
-width, bounded by the whole-review deadline, because a queued call spends that
-budget waiting rather than working; the litellm model string is derived per
-provider so users give bare model ids.
+Timeouts SHALL default long for ollama, openai-compatible and openrouter,
+which may serve slow local or reasoning models, and short for direct cloud
+providers. Local-capable defaults also scale with fan-out width up to the
+whole-review deadline because queued calls spend timeout budget waiting.
+Derive the litellm model string per provider from bare model ids.
 <!-- anchor: provider.defaults -->
 
 #### Scenario: no timeout configured
@@ -337,16 +347,21 @@ provider so users give bare model ids.
 ### Requirement: A runaway-prone route gets a finite output ceiling
 
 `max_tokens` unset SHALL resolve to one finite ceiling for ollama,
-openai-compatible and openrouter, and to none for the first-party APIs, because a
-model under structured output can decode without terminating and the only thing
-that would otherwise stop it is the deliberately generous per-call timeout.
-The failure follows from the model and the structured-output task rather than
-from where the model runs: measured, a hosted route returned a 393k-token
-response that parsed into 699 false positives on a diff with nothing wrong in it. A configured value SHALL win,
-`0` SHALL mean explicitly uncapped, and the resolved ceiling and its source SHALL
-be announced before the first call so a truncation is not read as a number the
-user chose.
+openai-compatible and openrouter, and to none for the first-party APIs,
+because a model under structured output can decode without terminating and the
+only thing that would otherwise stop it is the deliberately generous per-call
+timeout.
 <!-- anchor: provider.output-ceiling -->
+
+#### Scenario: Choosing a ceiling
+- **WHEN** resolving output limits
+- **THEN** configured values win and `0` means explicitly uncapped. Announce
+  the ceiling and source before the first call.
+
+#### Scenario: Hosted runaway generation
+- **WHEN** a hosted model also risks nontermination under structured output
+- **THEN** apply the same gateway cap. A hosted response of 393k tokens
+  yielded 699 false positives on a clean diff.
 
 #### Scenario: no ceiling configured on a runaway-prone route
 - **WHEN** `max_tokens` is unset and the provider is ollama, openai-compatible or

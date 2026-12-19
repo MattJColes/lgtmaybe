@@ -50,18 +50,24 @@ findings without a confident anchor, a commentable line or known diff refs.
 
 ### Requirement: The summary lives in an editable note
 
-The summary SHALL be posted as a merge request note carrying the hidden marker,
-upserted in place on a re-run, with disjoint marker families for the summary,
-the description, and the diagram. Findings with hidden ids in unresolved
-discussions SHALL NOT be posted again. Resolved discussions SHALL NOT suppress
-recurring findings. Only a note the token's own user
-wrote SHALL count for dedupe, active findings, 👎 feedback, or be edited or have
-its stamps carried forward; anyone can post a note carrying a marker, so a note
-by anyone else is ignored and, with no own note, a fresh one is posted.
-System events SHALL never be used as summary, description or diagram notes.
-An unmarked edit SHALL keep the stamp from the latest successful write to that
-note, including an edit earlier in the same run.
+The summary SHALL be posted as a merge request note carrying the hidden
+marker, upserted in place on a re-run, with disjoint marker families for the
+summary, the description, and the diagram. Findings with hidden ids in
+unresolved discussions SHALL NOT be posted again. Resolved discussions SHALL
+NOT suppress recurring findings. System events SHALL never be used as summary,
+description or diagram notes.
 <!-- anchor: gitlab.upsert -->
+
+#### Scenario: Note ownership
+- **WHEN** deduplicating, reading active findings or 👎 feedback, editing or
+  carrying stamps forward
+- **THEN** use only notes by the token's user. Ignore copied markers and post
+  fresh if none of ours exists.
+
+#### Scenario: Preserving stamps
+- **WHEN** an edit is unmarked
+- **THEN** keep the stamp from the latest successful write to that note,
+  including earlier in the same run
 
 #### Scenario: a re-run edits rather than duplicates
 - **WHEN** a review runs a second time on the same merge request
@@ -78,18 +84,18 @@ note, including an edit earlier in the same run.
 ### Requirement: Threads resolve over REST, only when validated
 
 Resolve-on-fix SHALL reply in and then resolve only the discussions the caller
-has explicitly validated as fixed, via the discussion resolve endpoint — GitLab
-needs no GraphQL for this, unlike GitHub. With no validated allowlist in the
-submission, or no completed head (a partial run, a failure notice), nothing
-SHALL be resolved. GitLab exposes no "the lines moved" flag, so the
-adapter SHALL derive one: a discussion is outdated only when the straight diff
-from the note's head to the current head removes its line or deletes its file.
-The adapter SHALL match the note's path against both sides of a rename.
-An unknown head, a LEFT-side note, or a failed comparison leaves the discussion
-current. On an incremental run only discussions on files
-the increment re-reviewed SHALL be resolved. Resolving SHALL never fail the
-review.
+has explicitly validated as fixed, via the discussion resolve endpoint —
+GitLab needs no GraphQL for this, unlike GitHub. With no validated allowlist
+in the submission, or no completed head (a partial run, a failure notice),
+nothing SHALL be resolved. Resolving SHALL never fail the review.
 <!-- anchor: gitlab.resolve -->
+
+#### Scenario: Detecting outdated discussions
+- **WHEN** checking a note for resolution without a native moved-lines flag
+- **THEN** require a straight diff from the note's head to the current head
+  removing its line or deleting its file. Match both sides of a rename.
+  Unknown heads, LEFT notes and failed comparisons stay current. Incremental
+  runs may only resolve discussions on re-reviewed files.
 
 #### Scenario: a nearby edit leaves the flagged line unchanged
 - **WHEN** the line appears only as context in a later hunk
@@ -113,13 +119,15 @@ A follow-up run SHALL review only the repository compare diff since the head
 recorded in the summary note's watermark, reassembled into a unified diff. The
 watermark SHALL be read only from a note the token's own user wrote, SHALL be
 written only on the success path, and an unmarked post (a failure notice or a
-partial run) SHALL keep the previous watermark rather than move it. Because
-GitLab has no "ahead" status, the increment SHALL be used only when the commit
-list chains through single parents from the head back to the watermark; a
-force-push or rebase, a merge, an unknown SHA, a timed-out or truncated compare
-(a withheld patch, or a file list at GitLab's smallest diff limit), an unsafe
-path, or any API failure SHALL return no increment so the run is a full review.
+partial run) SHALL keep the previous watermark rather than move it.
 <!-- anchor: gitlab.incremental -->
+
+#### Scenario: Verifying ancestry without ahead status
+- **WHEN** the compare API returns commits
+- **THEN** require a single-parent chain from head back to watermark. Return
+  no increment and review in full on force-push, rebase, merge, unknown SHA,
+  timeout, truncation (withheld patch or file list at GitLab's smallest diff
+  limit), unsafe path or API failure.
 
 #### Scenario: a plain push after a complete review
 - **WHEN** the head descends linearly from the watermark

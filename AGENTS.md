@@ -608,9 +608,11 @@ what the spec describes.
   non-blocking by design. It warns when anchored code changed but its section
   did not, and when a rule that matched at the merge-base now matches nothing.
   Fix the rule *and* re-read the section; do not just patch the regex.
-- `openspec validate --specs` must stay green (`npx -y
-  @fission-ai/openspec@latest validate --specs`). Its parser reads only the
-  first line of a requirement for the SHALL/MUST check, so lead with it.
+- Match CI with `npx -y @fission-ai/openspec@2.4.1 validate --all --strict`.
+  Keep requirement text including the anchor within 500 characters. Lead
+  with SHALL/MUST on the first line and put edge cases in scenarios. CI
+  also archives each active change in isolation and strictly validates
+  the resulting specs.
 
 ## Code Quality and Dependency Hygiene
 
