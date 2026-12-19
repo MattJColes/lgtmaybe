@@ -27,7 +27,15 @@ partitions, tiny fixed collections and unshown helpers. In addition to scenario
 and evidence each proof MUST include integer iterations, items and inspections
 for one reachable example respecting all bounds (inspections = iterations * items),
 and a nonempty alternative describing a feasible way to preserve ordering, filtering
-and boundary conditions while avoiding those repeated scans.""",
+and boundary conditions while avoiding those repeated scans.
+List callers of the loop in "callers". For each, copy the calling line from evidence
+as "site" (path, line, text). Trace the actual arguments and branches from that site.
+Set "repeats" true only if the loop can run at least twice and "scans" true only if
+the full scan runs on each iteration of that same invocation. Cite the controlling
+arguments and guards in evidence. Reject if no single invocation proves both.
+Never combine a batch using a cache with a singleton using a scan. Do not invent
+calls to a helper. For a direct loop with no caller-dependent choices, cite the
+loop itself as the site. Omit the proof if reachability is uncertain.""",
     "edit-base": """Trace a stale write. Give the actual timeline of the original read,
 another author's intervening save, an autosave or refresh that advances the expected
 version independently of the stale contents, and the conditional update that accepts it.
@@ -77,11 +85,25 @@ class _Result(_Strict):
     proofs: list[_EditProof]
 
 
+class _Caller(_Strict):
+    site: _Citation
+    repeats: bool
+    scans: bool
+
+
 class _ScanProof(_Proof):
+    callers: list[_Caller] = Field(min_length=1)
     iterations: int = Field(ge=2)
     items: int = Field(ge=2)
     inspections: int = Field(ge=4)
     alternative: str
+
+    def supported(self) -> bool:
+        return (
+            self.iterations * self.items == self.inspections
+            and all(c.site in self.evidence for c in self.callers)
+            and any(c.repeats and c.scans for c in self.callers)
+        )
 
 
 class _ScanResult(_Strict):
@@ -114,7 +136,7 @@ def _grounded(proof: _Proof, finding: ReviewFinding, shown: dict[tuple[str, int]
             finding.line,
         ):
             return False
-    if isinstance(proof, _ScanProof) and proof.iterations * proof.items != proof.inspections:
+    if isinstance(proof, _ScanProof) and not proof.supported():
         return False
     cited = {(c.path, c.line) for c in proof.evidence}
     return (

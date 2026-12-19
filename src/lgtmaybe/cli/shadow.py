@@ -36,8 +36,10 @@ reversal, or if the required order or data flow is unshown. Do not flag sorting 
 definitions. Look for a full scan of the same underlying collection on each iteration,
 even when each call asks for a different range or key. Show the loop, call chain,
 actual scan and aggregate cost in terms of iterations and collection size. Respect
-bounds. Show a feasible indexed or batched alternative that preserves filtering and
-ordering. Anchor at the changed loop call or scan. Omit indexed lookups, disjoint
+bounds. For a loop in a helper, trace one shown caller whose arguments both allow
+multiple iterations and select the full scan. Never combine different callers or
+mutually exclusive branches. Show a feasible indexed or batched alternative that preserves
+filtering and ordering. Anchor at the changed loop call or scan. Omit indexed lookups, disjoint
 partitions, tiny fixed collections, speculative costs and unshown implementations.""",
 }
 
