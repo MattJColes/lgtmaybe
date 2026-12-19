@@ -517,3 +517,24 @@ def test_doc_projection_preserves_both_reports(
     assert records[0]["matches"] == ({"1": 0} if omit else {})
     assert records[-1]["status"] == status
     assert "Empty mean" not in json.dumps(records)
+
+
+@pytest.mark.parametrize("structured", [True, False])
+def test_pair_comparison_requires_structure_and_budget(structured: bool) -> None:
+    from lgtmaybe.core.models import Provider, ReviewConfig
+    from lgtmaybe.engine.review_pairs import compare_reports
+
+    cfg = ReviewConfig(
+        provider=Provider.ollama, model="test", structured_output=structured, max_input_tokens=10000
+    )
+    provider = FakeProvider()
+    f = ReviewFinding(
+        path="a.py",
+        line=1,
+        severity=Severity.medium,
+        title="Issue",
+        body="large " * (15000 if structured else 1),
+    )
+    with pytest.raises(ValueError, match="Comparison unavailable"):
+        compare_reports([f, f], cfg, provider)
+    assert not provider.calls

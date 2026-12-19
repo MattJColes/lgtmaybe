@@ -375,10 +375,9 @@ major.
 
 ### Requirement: Local shadow checks
 
-An explicitly requested local shadow check SHALL require an audit file and run
-separately after a complete review. It SHALL report projections or redacted candidates, stages
-and completion status in its own trace namespace. Shadow results SHALL NOT
-affect normal findings, severity gates or forge posts.
+Explicit local checks SHALL require an audit file and follow a complete review.
+Each SHALL trace status and projections or redacted candidate stages separately.
+They SHALL NOT affect normal findings, severity gates or forge posts.
 <!-- anchor: cli.shadow-checks -->
 
 #### Scenario: A refreshed edit token bypasses conflict detection
@@ -388,18 +387,15 @@ affect normal findings, severity gates or forge posts.
 
 #### Scenario: A reordered collection changes the selected event
 - **WHEN** the user selects `event-order`
-- **THEN** the check asks for a reachable reversal that violates the consumer’s
-  chronological contract and changes its result
+- **THEN** a reachable reversal must break chronological order and change the result
 
 #### Scenario: A loop repeatedly scans through helper calls
 - **WHEN** the user selects `loop-scan`
-- **THEN** the check requires a shown repeated traversal, its aggregate cost and
-  a feasible alternative that preserves behavior
+- **THEN** show repeated traversal, aggregate cost and a behavior-preserving remedy
 
 #### Scenario: Verify a broad stale edit
 - **WHEN** reflection keeps an anchored broad edit-base defect at confidence 9 or 10
-- **THEN** only a verified stale write citing the changed anchor and shown source
-  may bypass the broad filter in shadow, without a suggested patch
+- **THEN** only a verified write citing the changed anchor and source may pass, without a patch
 
 #### Scenario: Verify a broad repeated scan
 - **WHEN** reflection keeps an anchored broad loop-scan claim at confidence 8 or higher
@@ -412,3 +408,8 @@ affect normal findings, severity gates or forge posts.
 #### Scenario: Optional suggestions
 - **WHEN** the user selects `optional`
 - **THEN** project zero-based positions of optional tests and docs up to medium without a new call
+
+#### Scenario: Repeated documentation
+- **WHEN** the user selects `doc-duplicates`
+- **THEN** map only documentation resolved by a retained correctness or security fix
+- **AND** on comparison failure propose no omissions
