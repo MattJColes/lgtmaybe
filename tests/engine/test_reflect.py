@@ -2235,3 +2235,77 @@ def test_a_deferred_spec_finding_is_rechecked_with_the_spec() -> None:
     )
 
     assert _SPEC_BLOCK in _user_text(provider.calls[1])
+
+
+_FOCUSED_DIFF = (
+    "diff --git a/app/export.py b/app/export.py\n@@ -1 +1 @@\n+return export_rows(user)\n"
+    "diff --git a/tests/test_export.py b/tests/test_export.py\n@@ -1 +1 @@\n+assert rows\n"
+)
+_COVERAGE_GAP = ReviewFinding(
+    path="app/export.py",
+    line=1,
+    severity=Severity.low,
+    title="Missing export test for a guest",
+    body="The existing test checks only a signed-in user.",
+    category="tests",
+)
+_RELATED = "===TESTS_START===\nassert export_rows(member)\n===TESTS_END==="
+
+
+def test_focused_audits_pair_the_changed_code_and_tests_without_sharing_spec_evidence() -> None:
+    provider = _fake_with_verdict({0: True})
+    weak = _SPEC_FINDING.model_copy(update={"path": "tests/test_export.py"})
+    ctx = _CTX.model_copy(update={"diff": _FOCUSED_DIFF + "diff --git a/a.py b/a.py\n+unrelated\n"})
+
+    kept = reflect_findings(
+        [_COVERAGE_GAP, weak, _HIGH],
+        ctx,
+        _CFG,
+        provider,
+        related_tests=_RELATED,
+        spec_block=_SPEC_BLOCK,
+        focused_diff=_FOCUSED_DIFF,
+    )
+
+    assert len(kept) == 3
+    prompts = [_user_text(call) for call in provider.calls]
+    assert len(prompts) == 3
+    tests = next(p for p in prompts if _COVERAGE_GAP.title in p)
+    spec = next(p for p in prompts if weak.title in p)
+    other = next(p for p in prompts if _HIGH.title in p)
+    for prompt in (tests, spec):
+        assert "return export_rows(user)" in prompt and "assert rows" in prompt
+        assert "unrelated" not in prompt
+    assert _RELATED in tests and _SPEC_BLOCK not in tests
+    assert _SPEC_BLOCK in spec and _RELATED not in spec
+    assert "unrelated" in other and _RELATED not in other and _SPEC_BLOCK not in other
+
+
+def test_focused_audit_retains_other_coverage_findings_in_the_original_context() -> None:
+    outside = _COVERAGE_GAP.model_copy(update={"path": "a.py", "title": "Missing unrelated test"})
+    provider = _fake_with_verdict({0: True})
+    kept = reflect_findings(
+        [outside, _COVERAGE_GAP], _CTX, _CFG, provider, focused_diff=_FOCUSED_DIFF
+    )
+    assert len(kept) == 2
+    assert len(provider.calls) == 2
+    other = next(_user_text(call) for call in provider.calls if outside.title in _user_text(call))
+    assert "+new line" in other and "assert rows" not in other
+
+
+def test_focused_recheck_keeps_the_changed_assertion_alongside_the_fetched_helper() -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["pkg/helper.py"]), _envelope([(0, True)])])
+    kept = reflect_findings(
+        [_COVERAGE_GAP],
+        _CTX,
+        _CFG,
+        provider,
+        focused_diff=_FOCUSED_DIFF,
+        related_tests=_RELATED,
+        fetch_file=_RecordingFetcher({"pkg/helper.py": "helper = 1\n"}),
+    )
+    assert kept == [_COVERAGE_GAP]
+    recheck = _user_text(provider.calls[1])
+    assert "assert rows" in recheck
+    assert _RELATED in recheck
+    assert "helper = 1" in recheck

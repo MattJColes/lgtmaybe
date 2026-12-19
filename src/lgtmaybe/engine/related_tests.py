@@ -243,7 +243,7 @@ def _read_tests(
     lines: Sequence[str],
     budget_tokens: int,
     max_files: int,
-) -> str | None:
+) -> tuple[str, list[str]] | None:
     """Count the final wrapped text so paths and escaped markers also fit."""
     manifest = redact(
         "Changed functions, and the test files that reference them by name:\n" + "\n".join(lines)
@@ -268,7 +268,7 @@ def _read_tests(
             body, block = candidate, wrapped
             shown.append(path)
     _log.info("related tests found", extra={"symbols": len(lines), "shown": sorted(shown)})
-    return block
+    return block, shown
 
 
 def discover_related_tests(
@@ -278,6 +278,7 @@ def discover_related_tests(
     changed_files: Collection[str],
     budget_tokens: int,
     max_files: int = MAX_RELATED_TEST_FILES,
+    shown_sources: set[str] | None = None,
 ) -> str | None:
     """The wrapped related-tests block for *symbols*, or None when there is none.
 
@@ -297,9 +298,17 @@ def discover_related_tests(
         lines = [_symbol_line(name, path, tests, changed) for (path, name), tests in refs.items()]
         weight = Counter(p for tests in refs.values() for p in set(tests) if p not in changed)
         candidates = sorted(weight, key=lambda p: (-weight[p], p))
-        return _read_tests(
+        result = _read_tests(
             candidates, corpus, lines, min(budget_tokens, _MAX_RELATED_TEST_TOKENS), max_files
         )
+        if result is None:
+            return None
+        block, shown = result
+        if shown_sources is not None:
+            shown_sources.update(
+                path for (path, _), paths in refs.items() if set(shown).intersection(paths)
+            )
+        return block
     except Exception:
         # Best-effort: a broken corpus must never fail or change the review.
         _log.warning("related-test discovery failed; reviewing without it", exc_info=True)

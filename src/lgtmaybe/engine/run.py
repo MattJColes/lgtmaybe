@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
     ProviderResult,
+    ReviewCategory,
     ReviewConfig,
     ReviewFinding,
     ReviewResult,
@@ -335,6 +336,10 @@ def _stamp_and_bound(findings: list[ReviewFinding], lens: _Lens, run: _Run) -> l
     against a degenerate response rather than a review budget; see
     `LimitsConfig.max_findings_per_lens`.
     """
+    # Only the companion coverage calls are restricted to the linked patches.
+    # Feature completeness deliberately reports on unchanged sibling sites.
+    if lens.only_paths is not None and lens.id in (ReviewCategory.tests, ReviewCategory.spec):
+        findings = [finding for finding in findings if finding.path in lens.only_paths]
     findings = _stamp_categories(findings, lens)
     # A finding whose prose is the model's note to itself about its output
     # format is corrupted output, not a review — and it is imperative text,

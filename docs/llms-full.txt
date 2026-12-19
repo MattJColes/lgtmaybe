@@ -7097,6 +7097,12 @@ input tokens  ≈  batches × calls per batch × (diff + context padding + hints
   Set `related_tests: false` to save those tokens. Reflection can still
   request more code under its own budget.
 
+- **Focused coverage checks.** At 8,192 diff tokens or more, the reviewer can
+  make one extra tests call for changed code with existing tests and one
+  extra spec call for changed tests naming a function in the spec. They
+  share a smaller diff of at most 8,192 tokens and half the original diff.
+  Reflection can audit each group separately. The normal review still runs.
+
 Two settings look expensive but are not. `max_concurrency` only changes how
 many calls run at once, never how many there are. `temperature` costs nothing.
 

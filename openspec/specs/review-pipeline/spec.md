@@ -351,6 +351,12 @@ block when it judges a tests finding, and zero bytes otherwise. The corpus is
 the trusted base checkout (GitHub) or the local worktree, parsed, never run.
 <!-- anchor: engine.related-tests -->
 
+#### Scenario: large diff (8,192+ tokens)
+- **WHEN** linked patches fit half the diff, 8,192 tokens and the batch budget
+- **THEN** also recheck sources with shown tests (tests lens) and changed tests
+  referencing backtick identifiers (spec lens), once each
+- **AND** audit those categories separately before merging same-line findings
+
 #### Scenario: a changed function has an existing test
 - **WHEN** the diff changes `parse` and `tests/test_parser.py` calls it
 - **THEN** the tests call shows that test, and every other call is unchanged

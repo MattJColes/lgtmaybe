@@ -375,6 +375,10 @@ docstrings.
   checkout or the local worktree only, **never the PR head**; one TESTS block
   on the tests call's own uncached block (and reflection's tests evidence),
   **never the shared prefix**; zero bytes when off or no corpus; best-effort.
+- **Focused test review** (`stages.focused_test_review`): large diffs retain
+  their normal review. At most one extra tests and one extra spec call share
+  the linked patches. Keep competing categories on these paths separate until
+  reflection, then restore one finding per location.
 - **Feature completeness** (`engine/feature_completeness.py`,
   `feature_completeness`, default **on**, evidence-gated under every preset):
   ast-grep finds a member the diff adds to a set of three or more, then a
