@@ -1746,7 +1746,8 @@ def _snap_findings(findings: list[ReviewFinding], diff: str) -> list[ReviewFindi
     LLMs miscount diff line numbers, so a finding's ``line`` often drifts a few
     rows off the code it describes. Each finding carries the verbatim text of the
     line it flagged. Prefer the named file. A unique, substantial verbatim
-    line can also correct a defect reported against a sibling file.
+    line can also correct a defect reported against a sibling file. Drop a
+    non-scan RIGHT claim quoting a deleted line only if no new-side match exists.
     """
     index = _prepare_candidates(changed_line_index(diff))
     # Only a verbatim old-side match is evidence of a stale claim. A real

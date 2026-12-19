@@ -4917,3 +4917,23 @@ def test_do_not_treat_a_user_limit_as_array_length() -> None:
         tail="return a[Math.floor(i)]; }",
     )
     assert finding.suggestion == edit
+
+
+def test_syntax_timeout_keeps_diagnosis_and_logs_reason(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import subprocess
+
+    from lgtmaybe.engine.suggestions import checked_suggestion
+
+    def timeout(*args: object, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired("parser", 5)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    finding = _HIGH.model_copy(
+        update={"path": "order.js", "line": 1, "suggestion": "xs.slice().sort();"}
+    )
+    assert checked_suggestion(finding, {"order.js": "xs.sort();"}) == finding.model_copy(
+        update={"suggestion": None}
+    )
+    assert "suggestion syntax check timed out" in caplog.text

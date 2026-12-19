@@ -94,6 +94,9 @@ def _check(language: str, source: str, start: int, end: int, copy_only: bool) ->
                 timeout=5,
                 check=False,
             )
+    except subprocess.TimeoutExpired:
+        _log.warning("suggestion syntax check timed out")
+        return _Verdict.WITHHOLD
     except (OSError, subprocess.SubprocessError, UnicodeError):
         _log.warning("could not check suggestion syntax")
         return _Verdict.WITHHOLD
@@ -105,7 +108,10 @@ def _check(language: str, source: str, start: int, end: int, copy_only: bool) ->
 
 
 def checked_suggestion(finding: ReviewFinding, files: dict[str, str]) -> ReviewFinding | None:
-    """Keep the diagnosis when an inline replacement cannot be verified."""
+    """Keep the diagnosis without an unverifiable edit.
+
+    Only a proven redundant copy on a private temporary drops the finding.
+    """
     replacement = finding.suggestion
     if replacement is None:
         return finding
