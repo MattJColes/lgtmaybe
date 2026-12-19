@@ -859,15 +859,15 @@ class LLMReviewEngine:
         file_patches, skipped_by_triage = triage_patches(
             file_patches, scan.tool_findings, cfg, provider
         )
-        file_patches, capped_files = cap_files(file_patches, cfg)
+        capped, capped_files = cap_files(file_patches, cfg)
         lenses, related_tests, sources = related_tests_context(
-            file_patches, ctx, cfg, lenses, self._related_tests
+            capped, ctx, cfg, lenses, self._related_tests
         )
         lenses, sibling_sites = feature_completeness_context(
-            file_patches, ctx, cfg, lenses, self._sibling_sites
+            capped, ctx, cfg, lenses, self._sibling_sites
         )
-        lenses = support_lenses(lenses, file_patches, ctx, cfg, self._related_tests)
-        file_patches = expand_context(file_patches, ctx, cfg)
+        file_patches = expand_context(capped, ctx, cfg)
+        lenses = support_lenses(lenses, capped, ctx, cfg, self._related_tests, file_patches)
         batches = batch_patches(file_patches, lenses, cfg)
         dir_contents = directory_context(cfg, self._workspace_root)
 

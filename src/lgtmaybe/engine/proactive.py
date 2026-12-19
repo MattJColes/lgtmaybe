@@ -18,7 +18,7 @@ from .injection import wrap_context
 from .lenses import _Lens
 from .redact import redact
 from .related_tests import ReferenceCorpus, changed_symbols, is_test_path
-from .stages import passes_path_filters
+from .stages import expand_context, passes_path_filters
 
 _CALL = re.compile(r"\b([A-Za-z_][A-Za-z_0-9]{3,})\b\]?\s*\(")
 _WORD = re.compile(r"\b[A-Za-z_][A-Za-z_0-9]{3,}\b")
@@ -138,7 +138,10 @@ def _excerpts(
         yield start, lines[start - 1 : end]
 
 
-def _windows(text: str, path: str, names: set[str], changed: set[int]) -> list[str]:
+_Window = tuple[int, list[str]]
+
+
+def _windows(text: str, path: str, names: set[str], changed: set[int]) -> list[_Window]:
     snippets = _excerpts(text, path, names, changed)
     # Preserve the first four rounds exactly. Only spend what remains on later uses.
     primary = list(islice(snippets, 4))
@@ -152,7 +155,59 @@ def _windows(text: str, path: str, names: set[str], changed: set[int]) -> list[s
         return len(words.intersection(_WORD.findall("\n".join(item[1]))))
 
     extra = sorted(islice(snippets, 20), key=relevance, reverse=True)[:2]
-    return [f"Lines from {start}:\n" + "\n".join(lines) for start, lines in primary + extra]
+    return primary + extra
+
+
+def _trim(window: _Window, visible: set[int]) -> _Window:
+    start, lines = window
+    # Keep the interior intact so that every source line number stays accurate.
+    end = start + len(lines)
+    first = start
+    while first < end and first in visible:
+        first += 1
+    while end > first and end - 1 in visible:
+        end -= 1
+    return first, lines[first - start : end - start]
+
+
+def _pack(
+    items: list[tuple[str, _Window]], budget: int
+) -> tuple[dict[str, str], str, list[tuple[str, _Window]]]:
+    files: dict[str, str] = {}
+    block = ""
+    accepted = []
+    for key, window in items:
+        start, lines = window
+        if not lines:
+            continue
+        snippet = f"Lines from {start}:\n" + "\n".join(lines)
+        content = f"{files[key]}\n\n{snippet}" if key in files else snippet
+        candidate = wrap_context({**files, key: content}, outlined=True)
+        if count_tokens(candidate) <= budget:
+            files[key], block = content, candidate
+            accepted.append((key, window))
+    return files, block, accepted
+
+
+def _reclaim(
+    windows: dict[str, list[_Window]], visible: dict[str, set[int]], budget: int
+) -> tuple[dict[str, str], str]:
+    items = [
+        (key, w)
+        for row in zip_longest(*windows.values())
+        for key, w in zip(windows, row, strict=True)
+        if w is not None
+    ]
+    files, block, accepted = _pack(items, budget)
+    # Give existing evidence priority over newly affordable excerpts.
+    ordered = accepted + [item for item in items if item not in accepted]
+    trimmed = [(key, _trim(w, visible.get(key, set()))) for key, w in ordered]
+    if trimmed == ordered:
+        return files, block
+    new_files, new_block, kept = _pack(trimmed, budget)
+    if any(item[1][1] and item not in kept for item in trimmed[: len(accepted)]):
+        return files, block
+    return new_files, new_block
 
 
 def support_lenses(
@@ -161,6 +216,7 @@ def support_lenses(
     ctx: PRContext,
     cfg: ReviewConfig,
     corpus: ReferenceCorpus | None,
+    expanded: list[tuple[str, str]] | None = None,
 ) -> list[_Lens]:
     audit = current_audit.get()
     if audit is None or audit.shadow != "proactive-context":
@@ -173,23 +229,19 @@ def support_lenses(
         if kind == "+":
             changed[path].add(line)
     budget = min(_MAX_TOKENS, cfg.batching.max_input_tokens // 8)
-    windows: dict[str, list[str]] = {}
+    windows: dict[str, list[_Window]] = {}
     for path, names in _sources(_targets(diff, ctx), corpus, cfg):
         text = ctx.file_contents.get(path) or corpus.read(path)
         if text:
             windows[redact(path)] = _windows(redact(text), path, names, changed[path])
 
-    # Give each file a chance before spending the rest on secondary sites.
-    files: dict[str, str] = {}
-    block = ""
-    for row in zip_longest(*windows.values()):
-        for key, snippet in zip(windows, row, strict=True):
-            if snippet is None:
-                continue
-            content = f"{files[key]}\n\n{snippet}" if key in files else snippet
-            candidate = wrap_context({**files, key: content}, outlined=True)
-            if count_tokens(candidate) <= budget:
-                files[key], block = content, candidate
+    if expanded is None:
+        expanded = expand_context(patches, ctx, cfg)
+    visible: dict[str, set[int]] = defaultdict(set)
+    for path, kind, _, line, _ in walk_diff("\n".join(patch for _, patch in expanded)):
+        if kind != "-":
+            visible[redact(path)].add(line)
+    files, block = _reclaim(windows, visible, budget)
     audit.emit("support", paths=list(files), tokens=count_tokens(block))
     if not block:
         raise NoSupport

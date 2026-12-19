@@ -106,3 +106,11 @@ def test_spare_capacity_keeps_first_four_and_adds_distant_consumer(tmp_path: Pat
     block = _support(tmp_path, "@@ -0,0 +1 @@\n+dispatch(cart)\n", "dispatch(cart)\n")
     assert block.count("dispatch(item)") == 4
     assert "dispatch(final_item)" in block
+
+
+def test_reclaims_context_already_in_expanded_diff(tmp_path: Path) -> None:
+    source = "def submit_order():\n    detail = 431\n    validate(cart)\n    publish(cart)\n"
+    (tmp_path / "worker.py").write_text("def validate(cart):\n    return 692\n", encoding="utf-8")
+    block = _support(tmp_path, "@@ -3 +3 @@\n-    validate(old)\n+    validate(cart)\n", source)
+    assert "detail = 431" not in block
+    assert "return 692" in block
