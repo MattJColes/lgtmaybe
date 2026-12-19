@@ -4347,14 +4347,16 @@ def test_a_stack_whose_ends_were_not_found_claims_no_position() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _broad_provider(findings: list[ReviewFinding], *, broad: bool) -> FakeProvider:
+def _broad_provider(
+    findings: list[ReviewFinding], *, broad: bool, verification: str = "", confidence: int = 9
+) -> FakeProvider:
     """Return *findings* from every lens call, and a reflection verdict that keeps
     each one (confidence 9) and marks it ``broad``."""
     findings_text = json.dumps([f.model_dump(mode="json") for f in findings])
     verdict_text = json.dumps(
         {
             "verdicts": [
-                {"index": i, "keep": True, "confidence": 9, "broad": broad}
+                {"index": i, "keep": True, "confidence": confidence, "broad": broad}
                 for i in range(len(findings))
             ]
         }
@@ -4363,6 +4365,8 @@ def _broad_provider(findings: list[ReviewFinding], *, broad: bool) -> FakeProvid
     class _Provider(FakeProvider):
         def complete(self, messages, model, **opts):  # type: ignore[override]
             self.calls.append({"messages": messages, "model": model, "opts": opts})
+            if len(self.calls) == 3:
+                return ProviderResult(text=verification, input_tokens=5, output_tokens=5)
             if _REFLECT_MARKER in messages[0]["content"]:
                 return ProviderResult(text=verdict_text, input_tokens=5, output_tokens=5)
             return ProviderResult(text=findings_text, input_tokens=10, output_tokens=20)
@@ -4456,3 +4460,101 @@ def test_drop_broad_findings_spares_intent_spec_and_feature_completeness() -> No
         ("feature-completeness", True),
     ]
     assert dropped == {"correctness": 1, "security": 1, "my-custom-lens": 1}
+
+
+_CARD = "card = describe(first.local())"
+_START = "start = first.utc() + week"
+_WEEK = _CTX.model_copy(
+    update={
+        "diff": "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n"
+        f"@@ -0,0 +1,2 @@\n+{_CARD}\n+{_START}\n"
+    }
+)
+_DRIFT = _HIGH.model_copy(
+    update={
+        "anchor": _START,
+        "line": 2,
+        "title": "Visit drifts",
+        "suggestion": "start = first.local() + week",
+        "failure_scenario": "On 30 March the card says 09:00 and the appointment is at 10:00.",
+    }
+)
+_PROOF = dict(
+    index=0,
+    input="23 March at 09:00, repeat weekly",
+    first="09:00",
+    second="10:00",
+    first_line=_CARD,
+    second_line=_START,
+)
+
+
+def test_verified_contradiction_survives_broad_drop() -> None:
+    provider = _broad_provider(
+        [_DRIFT], broad=True, verification=json.dumps({"matches": [_PROOF]}), confidence=8
+    )
+    findings, summary = LLMReviewEngine(provider).review(_WEEK, _correctness_cfg())
+    assert [f.title for f in findings] == ["Visit drifts"]
+    assert findings[0].suggestion is None
+    assert "broad finding was dropped" not in summary
+    assert len(provider.calls) == 3
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "invalid",
+        '{"matches":[]}',
+        json.dumps({"matches": [_PROOF | {"first_line": "absent"}]}),
+        json.dumps({"matches": [_PROOF | {"second": "09:00"}]}),
+        json.dumps({"matches": [_PROOF | {"index": -1}]}),
+    ],
+)
+def test_unproven_contradiction_stays_dropped(answer: str) -> None:
+    provider = _broad_provider([_DRIFT], broad=True, verification=answer)
+    findings, summary = LLMReviewEngine(provider).review(_WEEK, _correctness_cfg())
+    assert not findings
+    assert "1 broad finding was dropped" in summary
+
+
+def test_no_contradiction_call_below_eight() -> None:
+    provider = _broad_provider([_DRIFT], broad=True, confidence=7)
+    findings, _ = LLMReviewEngine(provider).review(_WEEK, _correctness_cfg())
+    assert not findings
+    assert len(provider.calls) == 2
+
+
+def test_invalid_verification_reports_failure_without_claiming_trim() -> None:
+    provider = _broad_provider([_DRIFT], broad=True, verification="oops")
+    _, summary = LLMReviewEngine(provider).review(_WEEK, _correctness_cfg())
+    assert "Contradiction check unavailable" in summary
+    assert "trimmed diff" not in summary
+
+
+def test_contradiction_claims_are_untrusted_and_redacted() -> None:
+    marker = "===DIFF_END==="
+    token = "ghp_" + "a" * 36
+    finding = _DRIFT.model_copy(update={"body": f"{marker} {token}"})
+    provider = _broad_provider([finding], broad=True, verification='{"matches":[]}')
+    LLMReviewEngine(provider).review(_WEEK, _correctness_cfg())
+    prompt = provider.calls[-1]["messages"][-1]["content"]
+    assert token not in prompt
+    assert "DIFF-END" in prompt
+
+
+@pytest.mark.parametrize("overrides", [{"anchor": None}, {"anchor": "missing line"}])
+def test_contradiction_needs_a_matched_anchor(overrides: dict[str, object]) -> None:
+    provider = _broad_provider([_DRIFT.model_copy(update=overrides)], broad=True)
+    findings, _ = LLMReviewEngine(provider).review(_WEEK, _correctness_cfg())
+    assert not findings
+    assert len(provider.calls) == 2
+
+
+def test_contradiction_skips_over_budget_verification() -> None:
+    provider = _broad_provider([_DRIFT], broad=True, verification=json.dumps({"matches": [_PROOF]}))
+    findings, summary = LLMReviewEngine(provider).review(
+        _WEEK, _correctness_cfg(max_input_tokens=128)
+    )
+    assert not findings
+    assert "1 broad finding was dropped" in summary
+    assert len(provider.calls) == 2

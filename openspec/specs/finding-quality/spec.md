@@ -393,12 +393,23 @@ finding on this rule when the finding shows an observable defect.
 When `drop_broad_findings` is on (the default), the engine SHALL drop, after
 reflection and arbitration, every finding the auditor marked `broad`, except
 intent, spec and feature-completeness findings, whose real findings are mostly
-broad. The drops SHALL be counted per lens and named in the summary, never
+broad, and verified contradictions. A broad correctness finding with a matched
+anchor, a failure scenario and confidence of at least 8 MAY be rechecked once
+with other eligible candidates against the reviewed diff within budget.
+A match MUST identify two incompatible visible outputs for the same valid input
+and cite two distinct shown source lines including the anchor. The engine SHALL
+restore only the original finding without its suggested patch. Missing or invalid
+evidence SHALL leave the broad drop in effect.
+The drops SHALL be counted per lens and named in the summary, never
 silent. Scan findings skip reflection, so they are never broad; with
 `--no-reflect` nothing is marked broad and nothing is dropped.
 <!-- anchor: quality.broad-drop -->
 
-#### Scenario: a broad correctness finding
+#### Scenario: a proven contradiction
+- **WHEN** a broad correctness finding meets the evidence requirements and the verifier confirms the contradiction
+- **THEN** the original finding proceeds to the ordinary filters without a suggested patch
+
+#### Scenario: a broad correctness finding without a verified contradiction
 - **WHEN** reflection keeps a correctness finding and marks it broad
 - **THEN** it is not posted, and the summary names `correctness` and the count
 

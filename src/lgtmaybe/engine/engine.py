@@ -45,6 +45,7 @@ from .audit import checkpoint
 from .cochange import co_change_breaks, co_change_findings
 from .compress import count_tokens
 from .conflicts import resolve_conflicts
+from .contradictions import verify_contradictions
 from .feature_completeness import (
     SiteCorpus,
     SiteEvidence,
@@ -663,8 +664,18 @@ class LLMReviewEngine:
         #     whose real findings are mostly broad. After arbitration, so a
         #     dropped broad fix still outranks the opposed advice to cut the
         #     same lines. Only reflected findings: a scan finding is never broad.
+        verification_notices: list[str] = []
         broad_dropped: dict[str, int] = {}
         if cfg.drop_broad_findings:
+            run = prepared.run
+            if (
+                not interrupt_requested()
+                and (run.deadline_at is None or time.perf_counter() < run.deadline_at)
+                and (run.budget_at is None or run.state.tokens_spent() < run.budget_at)
+            ):
+                all_findings = verify_contradictions(
+                    all_findings, reviewed_diff, cfg, run.provider, verification_notices
+                )
             all_findings, broad_dropped = _drop_broad_findings(all_findings)
 
         # 8c. Rejoin the deterministic findings the auditor never saw.
@@ -693,6 +704,7 @@ class LLMReviewEngine:
             off_diff=off_diff,
             reflection_skipped=reflection_skipped,
             reflection_trimmed=bool(reflection_notices),
+            verification_notices=verification_notices,
             risk=risk,
             completeness_cut=completeness_cut,
             broad_dropped=broad_dropped,
@@ -1498,6 +1510,7 @@ def _summarise(
     off_diff: int,
     reflection_skipped: str | None,
     reflection_trimmed: bool,
+    verification_notices: Sequence[str] = (),
     risk: RiskAssessment | None,
     completeness_cut: Sequence[ReviewFinding] = (),
     broad_dropped: dict[str, int] | None = None,
@@ -1548,6 +1561,7 @@ def _summarise(
             broad_dropped=dict(broad_dropped or {}),
         )
     )
+    notices.extend(verification_notices)
     return _compose_summary(
         notices,
         summary_line,
