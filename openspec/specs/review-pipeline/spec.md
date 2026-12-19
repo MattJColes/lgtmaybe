@@ -226,12 +226,12 @@ line is the model's guess.
 
 ### Requirement: Line anchoring never trusts model arithmetic
 
-The engine SHALL match changed lines by exact text, whitespace or unique
-substring, nearest first on ties. Only unmatched single-line defect anchors
-(32+ trimmed characters, reviewed file) may relocate to a same-extension
-sibling by unique exact trimmed side match. Demote misses (`anchored=False`)
-except non-scan RIGHT anchors matching deletions verbatim, which are dropped.
-Withhold unsafe or unverifiable JS/TS edits, retaining diagnoses. Drop redundant copy advice on proven temporary arrays.
+The engine SHALL match by exact text, whitespace or unique substring, nearest
+on ties. Only unmatched single-line defect anchors (32+ trimmed characters,
+reviewed file) may move to a same-extension sibling on a unique exact side
+match. Demote misses except non-scan RIGHT anchors quoting deletions verbatim,
+which are dropped. Retain diagnoses without unsafe JS/TS edits. Drop redundant
+copy advice on proven temporary arrays.
 <!-- anchor: engine.snap -->
 
 #### Scenario: miscount
