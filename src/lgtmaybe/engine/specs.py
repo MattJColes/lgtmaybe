@@ -155,7 +155,11 @@ class _Tree:
         }
 
     def openspec_roots(self) -> list[str]:
-        """Probe only ancestors of changed files, never recurse into another spec tree."""
+        """Probe the root and the first 128 changed-file ancestors outside OpenSpec.
+
+        The limit counts probes, including misses. Prefer shallower directories
+        so deep source trees cannot exhaust the budget before package roots.
+        """
         projects = sorted(
             (p for p in self._added_dirs if "openspec" not in PurePosixPath(p).parts),
             key=lambda p: (p.count("/"), p),

@@ -520,5 +520,12 @@ def test_nested_openspec_reaches_only_the_spec_call(
 
     LLMReviewEngine(provider).review(ctx, _cfg())
 
-    (call,) = [c for c in provider.calls if "insert one blank line" in _prompts_of(c)]
-    assert "## Spec" in _prompts_of(call)
+    prompts = [_prompts_of(call) for call in provider.calls]
+    (spec_prompt,) = [prompt for prompt in prompts if "## Spec" in prompt]
+    assert "===SPEC_START===" in spec_prompt
+    assert "insert one blank line" in spec_prompt
+    siblings = [prompt for prompt in prompts if "## Spec" not in prompt]
+    assert len(siblings) == 5
+    for prompt in siblings:
+        assert "SPEC_START" not in prompt
+        assert "insert one blank line" not in prompt

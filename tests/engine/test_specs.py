@@ -623,7 +623,6 @@ def test_nested_openspec_ignores_parent_and_absolute_paths(tmp_path: Path) -> No
 
 
 def test_nested_openspec_skips_external_symlink(tmp_path: Path) -> None:
-
     repo = tmp_path / "repo"
     repo.mkdir()
     _write(tmp_path, "outside/openspec/specs/export/spec.md")
@@ -636,6 +635,9 @@ def test_nested_openspec_skips_external_symlink(tmp_path: Path) -> None:
 
 def test_nested_openspec_bounds_probes_in_stable_order(tmp_path: Path) -> None:
     _write(tmp_path, "p000/openspec/specs/first/spec.md")
-    _write(tmp_path, "p128/openspec/specs/last/spec.md")
+    _write(tmp_path, "p000/deeper/openspec/specs/deep/spec.md")
+    _write(tmp_path, "p127/openspec/specs/last/spec.md")
+    _write(tmp_path, "p128/openspec/specs/overflow/spec.md")
     paths = [f"p{i:03}/file.py" for i in reversed(range(129))]
-    assert [b.slug for b in detect(tmp_path, changed_files=paths)] == ["first"]
+    paths.append("p000/deeper/file.py")
+    assert [b.slug for b in detect(tmp_path, changed_files=paths)] == ["first", "last"]
