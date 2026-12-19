@@ -38,6 +38,7 @@ from lgtmaybe.cli import (
     resolve_ci_incremental,
     should_auto_diagram,
 )
+from lgtmaybe.cli.shadow import ShadowCheck
 from lgtmaybe.config import detect, store
 from lgtmaybe.config.loader import LOCAL_SETUP_HINT, ProviderNotConfigured, load_config
 from lgtmaybe.core.models import Provider, RequestConfig, ReviewConfig, ReviewPreset, Severity
@@ -574,6 +575,12 @@ local_diff_options = _stack(
     "(default on; --no-risk disables)",
 )
 @click.option(
+    "--shadow-check",
+    type=click.Choice([check.value for check in ShadowCheck]),
+    multiple=True,
+    help="Run a separate experimental review only in --audit-jsonl. Repeat for more checks.",
+)
+@click.option(
     "--audit-jsonl",
     type=click.Path(dir_okay=False, path_type=Path),
     help="Write redacted candidates, stages and reflection votes to a new JSONL file.",
@@ -620,7 +627,10 @@ def review(**inputs: Any) -> None:
         and audit_path.resolve() == runtime.profile_json.resolve()
     ):
         raise click.UsageError("--audit-jsonl and --profile-json need different files")
-    runtime = replace(runtime, audit_jsonl=audit_path)
+    checks = tuple(ShadowCheck(name) for name in inputs.pop("shadow_check"))
+    if checks and not audit_path:
+        raise click.UsageError("--shadow-check requires --audit-jsonl")
+    runtime = replace(runtime, audit_jsonl=audit_path, shadow_checks=checks)
     static_analysis = inputs.pop("static_analysis")
     risk = inputs.pop("risk")
     base = inputs.pop("base")

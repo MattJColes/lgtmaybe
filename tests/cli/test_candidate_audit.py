@@ -24,6 +24,7 @@ def _review(
     provider: FakeProvider,
     *,
     expected_count: int = 0,
+    options: tuple[str, ...] = (),
 ) -> str:
     ctx = PRContext(
         diff="diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+x = 1\n",
@@ -48,6 +49,7 @@ def _review(
             "--json",
             "--audit-jsonl",
             str(target),
+            *options,
         ],
     )
     assert result.exit_code == 0, result.output
@@ -142,3 +144,81 @@ def test_one_failed_lens_marks_trace_partial(
     trace = _review(tmp_path, monkeypatch, _Timeout(), expected_count=1)
     assert any(json.loads(line)["event"] == "candidate" for line in trace.splitlines())
     assert json.loads(trace.splitlines()[-1])["status"] == "partial"
+
+
+def test_shadow_requires_a_private_trace() -> None:
+    result = CliRunner().invoke(cli.main, ["review", "--shadow-check", "edit-base"])
+    assert result.exit_code == 2
+    assert "requires --audit-jsonl" in result.output
+
+
+@pytest.mark.parametrize(
+    ("check", "proof"),
+    [
+        ("edit-base", "intervening write"),
+    ],
+)
+def test_shadow_is_a_separate_review_only_in_the_trace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    check: str,
+    proof: str,
+) -> None:
+    verdict = ProviderResult(
+        input_tokens=1,
+        output_tokens=2,
+        text='{"verdicts":[{"index":0,"keep":true,"broad":true,"confidence":8}]}',
+    )
+    provider = FakeProvider(results_by_schema={ReflectionResult: verdict})
+    trace = _review(tmp_path, monkeypatch, provider, options=("--shadow-check", check))
+    rows = [json.loads(line) for line in trace.splitlines()]
+    extra = [r["record"] for r in rows if r["event"] == "shadow" and r["check"] == check]
+    assert [r["lens"] for r in extra if r["event"] == "candidate"] == [check]
+    assert any(r["event"] == "verdict" and r["broad"] for r in extra)
+    assert [r["ids"] for r in extra if r.get("stage") == "returned"] == [[]]
+    assert sum(r["event"] == "candidate" for r in rows) == 5
+    assert sum(proof in str(c["messages"]) for c in provider.calls) == 1
+
+
+class _ShadowOnly(FakeProvider):
+    def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        if "intervening write" in str(messages):
+            return super().complete(messages, model, **opts)
+        return ProviderResult(text='{"findings":[]}', input_tokens=1, output_tokens=1)
+
+
+def test_surviving_shadow_finding_never_reaches_review_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        _ShadowOnly(),
+        options=("--shadow-check", "edit-base", "--shadow-check", "edit-base", "--no-reflect"),
+    )
+    rows = [json.loads(line) for line in trace.splitlines()]
+    extra = [r["record"] for r in rows if r["event"] == "shadow"]
+    assert [r["ids"] for r in extra if r.get("stage") == "returned"] == [[1]]
+    assert rows[-1]["event"] == "run_finished"
+
+
+class _FailedShadow(FakeProvider):
+    def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        if "intervening write" in str(messages):
+            raise TimeoutError("shadow timeout")
+        return super().complete(messages, model, **opts)
+
+
+def test_shadow_failure_is_visible_and_keeps_the_normal_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        _FailedShadow(),
+        expected_count=1,
+        options=("--shadow-check", "edit-base"),
+    )
+    rows = [json.loads(line) for line in trace.splitlines()]
+    assert any(r["event"] == "shadow" and r["record"].get("status") == "failed" for r in rows)
+    assert rows[-1]["status"] == "completed"

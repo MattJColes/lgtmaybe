@@ -599,3 +599,18 @@ window. To shrink it, you can:
 [vllm]: https://docs.vllm.ai/
 [ollama]: https://ollama.com/
 [wf]: https://github.com/MattJColes/lgtmaybe/blob/main/examples/workflows/review-openai-compatible.yml
+
+### Try a review check privately
+
+Add `--shadow-check edit-base --audit-jsonl experiment.jsonl` to check
+whether a later write can silently advance an editor's expected version.
+This runs a separate model review after a complete local review. It reuses
+the selected provider, diff and filters, without repeating static scans.
+Expect extra tokens and time. It never changes returned findings or the
+severity gate. Omit the option to avoid all extra calls.
+
+Read the `shadow` events in the private trace. Each names its `check` and
+contains a nested `record` with its own candidate IDs, stages and final
+status. Only IDs in that check's `returned` stage survived filtering.
+Check for a completed status before scoring. A failed experiment is
+reported separately from the normal review.
