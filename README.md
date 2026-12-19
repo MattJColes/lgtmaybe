@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme-header.png" alt="lgtmaybe. AI code review. Your choice of model. A blue robot reviews code in a cyberpunk city that fades from day to night." width="100%">
+  <img src="docs/assets/readme-header.png" alt="lgtmaybe. AI code review. Your choice of model. A lighthouse shines across a bay at dusk." width="100%">
 </p>
 
 AI code review for **GitHub, GitLab, Gitea, and Azure DevOps**, or your local

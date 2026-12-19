@@ -1,10 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">lgtmaybe logo: code brackets around a green check and an amber question mark</title>
-  <g fill="none" stroke="#fff8e8" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M46 84 14 128 46 172"/>
-    <path d="m210 84 32 44-32 44"/>
-  </g>
-  <path d="m72 130 22 23 40-52" fill="none" stroke="#079660" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M151 104c0-27 43-28 43 0 0 19-23 18-23 39" fill="none" stroke="#ff8900" stroke-width="16" stroke-linecap="round"/>
-  <circle cx="171" cy="170" r="9" fill="#ff8900"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><title>lgtmaybe — code brackets around a check and question mark</title>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="16">
+<path stroke="#fff8e8" d="m46 84-32 44 32 44m164-88 32 44-32 44"/>
+<path stroke="#63e4c5" d="m68 128 21 24 34-48"/>
+<path stroke="#ffbc75" d="M148 99c0-30 43-30 43 0 0 20-22 21-22 43m0 30v1"/>
+</g></svg>
