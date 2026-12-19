@@ -405,6 +405,12 @@ They SHALL NOT affect normal findings, severity gates or forge posts.
 - **WHEN** a shadow finding overlaps an existing finding at the same site or across files
 - **THEN** only distinct additions survive and the original review stays unchanged
 
+#### Scenario: Proactive context in a private review
+- **WHEN** the user selects `proactive-context` with a private audit trace
+- **THEN** only the shadow lens receives a redacted, delimited block of supporting
+  source excerpts capped at 4,000 tokens and one eighth of the input budget
+- **AND** unavailable evidence skips the extra review and no finding changes normal output
+
 #### Scenario: Optional suggestions
 - **WHEN** the user selects `optional`
 - **THEN** project zero-based positions of optional tests and docs up to medium without a new call

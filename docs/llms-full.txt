@@ -4131,6 +4131,16 @@ window. To shrink it, you can:
 
 ### Try a review check privately
 
+Use `--shadow-check proactive-context --audit-jsonl proactive.jsonl` for a
+separate local review with supporting definitions, callers and similar uses.
+It searches the local worktree with the related-test search backend and
+includes redacted excerpts in the shadow request. The block is capped at
+4,000 tokens or one eighth of the input limit, whichever is smaller. It
+can repeat across batches. The budget excludes the diff, reflection and
+duplicate checks. The trace records paths and token count. With no usable
+excerpts or related-test search disabled, this check skips its extra review.
+Normal comments and exit status are unchanged.
+
 Use `--shadow-check optional` with `--audit-jsonl` to identify optional test
 and documentation suggestions among the final findings. The private
 `projection` record lists zero-based output positions in `omit`. The normal

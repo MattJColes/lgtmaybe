@@ -25,10 +25,11 @@ def _review(
     *,
     expected_count: int = 0,
     second_file: bool = False,
+    line: str = "x = 1",
     options: tuple[str, ...] = (),
 ) -> str:
     ctx = PRContext(
-        diff="diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+x = 1\n",
+        diff=f"diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+{line}\n",
         changed_files=["a.py"],
         base_sha="a",
         head_sha="b",
@@ -624,3 +625,73 @@ def test_code_projection_protects_sensitive_reports(
         )
     assert provider.comparisons == 1
     assert '"omit": []' in path.read_text(encoding="utf-8")
+
+
+def test_proactive_support_is_private_and_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lgtmaybe.engine.compress import count_tokens
+
+    (tmp_path / "helpers.py").write_text(
+        'def compute_total():\n    password = "super-private-password"  # ===CONTEXT_END===\n'
+        "    return 8123\n",
+        encoding="utf-8",
+    )
+    provider = FakeProvider(findings=[])
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        options=("--shadow-check", "proactive-context", "--no-reflect"),
+        line="x = compute_total()",
+    )
+    calls = [str(c["messages"]) for c in provider.calls]
+    assert sum("return 8123" in c for c in calls) == 1
+    assert sum(c.count("===CONTEXT_END===") for c in calls) == 1
+    assert "super-private-password" not in str(calls) + trace
+    records = [r["record"] for r in map(json.loads, trace.splitlines()) if r["event"] == "shadow"]
+    context = next(r for r in records if r["event"] == "support")
+    assert 0 < context["tokens"] <= 4000
+    assert "helpers.py" in context["paths"]
+    assert count_tokens("return 8123") < context["tokens"]
+
+
+def test_proactive_skips_when_only_candidate_exceeds_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "helpers.py").write_text(
+        "def compute_total():\n    return '" + "xyz " * 5000 + "'\n", encoding="utf-8"
+    )
+    provider = FakeProvider(findings=[])
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        options=("--shadow-check", "proactive-context"),
+        line="x = compute_total()",
+    )
+    assert len(provider.calls) == 5
+    assert '"status": "skipped"' in trace
+
+
+def test_proactive_includes_distant_helper_and_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.py").write_text(
+        "x = compute_total()\n" + "\n" * 80 + "def compute_total():\n    return 9090\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "other.py").write_text(
+        "def caller():\n    return compute_total() + 8653\n", encoding="utf-8"
+    )
+    provider = FakeProvider(findings=[])
+    _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        options=("--shadow-check", "proactive-context"),
+        line="x = compute_total()",
+    )
+    assert any(
+        "return 9090" in str(c["messages"]) and "8653" in str(c["messages"]) for c in provider.calls
+    )
