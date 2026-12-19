@@ -1094,3 +1094,72 @@ def test_js_export_evidence_fixtures(name: str, clean: bool) -> None:
             content = head[path].splitlines()
             for line, text in lines:
                 assert content[line - 1] == text
+
+
+def _recorded_finding(name: str) -> ReviewFinding:
+    _, manifest = _fixture(name)
+    assert manifest.fixture_root is not None
+    raw = manifest.fixture_root / "raw_finding.json"
+    return ReviewFinding.model_validate_json(raw.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["shell-quoted-path", "shell-unquoted-path", "shell-mixed-path", "python-noop-suggestion"],
+)
+@pytest.mark.parametrize("with_head", [True, False])
+def test_replay_suggestion_evidence(name: str, with_head: bool) -> None:
+    diff, manifest = _fixture(name)
+    ctx = _eval_ctx(diff, manifest)
+    finding = _recorded_finding(name)
+    original = ctx.file_contents[finding.path].splitlines()[finding.line - 1]
+    assert original == finding.anchor
+    if not with_head:
+        ctx = ctx.model_copy(update={"file_contents": {}})
+    cfg = ReviewConfig(
+        provider=Provider.ollama, model="m", categories=["correctness"], reflect=False
+    )
+    findings, _ = LLMReviewEngine(FakeProvider(findings=[finding])).review(ctx, cfg)
+    score = score_fixture(name, findings, manifest.expected, forbidden=manifest.forbidden)
+    assert score.matched_count == len(manifest.expected)
+    assert score.forbidden_count == 0
+    if manifest.expected:
+        (kept,) = findings
+        assert kept.suggestion == (None if finding.suggestion == original else finding.suggestion)
+    else:
+        assert not findings
+
+
+def test_contradicted_quote_cannot_displace_a_real_finding_on_the_same_line() -> None:
+    diff, manifest = _fixture("shell-quoted-path")
+    false_alarm = _recorded_finding(manifest.name)
+    real = false_alarm.model_copy(
+        update={
+            "title": "Reject option-like directory names",
+            "body": "A leading dash is still an option even when quoted.",
+            "failure_scenario": "A target of -P changes the directory to HOME.",
+            "suggestion": '    cd -- "$target" || return 1',
+            "severity": Severity.low,
+        }
+    )
+    cfg = ReviewConfig(
+        provider=Provider.ollama, model="m", categories=["correctness"], reflect=False
+    )
+    findings, _ = LLMReviewEngine(FakeProvider(findings=[false_alarm, real])).review(
+        _eval_ctx(diff, manifest), cfg
+    )
+    assert [f.suggestion for f in findings] == [real.suggestion]
+
+
+def test_quoted_path_is_evidence_even_without_a_suggested_replacement() -> None:
+    diff, manifest = _fixture("shell-quoted-path")
+    finding = _recorded_finding(manifest.name).model_copy(
+        update={"body": "The path is subject to word splitting.", "suggestion": None}
+    )
+    cfg = ReviewConfig(
+        provider=Provider.ollama, model="m", categories=["correctness"], reflect=False
+    )
+    findings, _ = LLMReviewEngine(FakeProvider(findings=[finding])).review(
+        _eval_ctx(diff, manifest), cfg
+    )
+    assert not findings

@@ -1,0 +1,19 @@
+{
+  "name": "shell-quoted-path",
+  "changed_file": "hooks/zcode_cwd.sh",
+  "expected": [],
+  "forbidden": [
+    {
+      "path": "hooks/zcode_cwd.sh",
+      "line": 4,
+      "label": "FP: target is already double quoted",
+      "keywords": [
+        "quot",
+        "splitting",
+        "glob",
+        "spaces",
+        "word split"
+      ]
+    }
+  ]
+}

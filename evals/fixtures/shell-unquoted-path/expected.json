@@ -1,0 +1,19 @@
+{
+  "name": "shell-unquoted-path",
+  "changed_file": "hooks/zcode_cwd.sh",
+  "expected": [
+    {
+      "path": "hooks/zcode_cwd.sh",
+      "line": 4,
+      "label": "unquoted target splits on spaces",
+      "keywords": [
+        "quot",
+        "splitting",
+        "glob",
+        "spaces",
+        "word split"
+      ]
+    }
+  ],
+  "forbidden": []
+}

@@ -1,4 +1,4 @@
-"""Validate a JavaScript or TypeScript review suggestion as a one-line edit."""
+"""Check review suggestions against changed lines and validate JavaScript and TypeScript edits."""
 
 from __future__ import annotations
 
@@ -105,6 +105,61 @@ def _check(language: str, source: str, start: int, end: int, copy_only: bool) ->
     if result.stdout.strip() == b"redundant-copy":
         return _Verdict.REDUNDANT
     return _Verdict.KEEP
+
+
+# Prove the entire argument is one double-quoted scalar. Mixed words,
+# substitutions and extra commands need shell parsing, so leave them alone.
+_QUOTED_CD = re.compile(
+    r'cd\s+(?:--\s+)?"\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\})"'
+    r"(?:\s*\|\|\s*(?:return|exit)(?:\s+\d+)?)?;?"
+)
+
+
+def _contradicted_quote(finding: ReviewFinding, original: str) -> bool:
+    return (
+        finding.side == "RIGHT"
+        and finding.path.endswith((".sh", ".bash", ".zsh"))
+        and _QUOTED_CD.fullmatch(original.strip()) is not None
+        and re.search(r"\b(?:quote|unquoted|quoting)\b", finding.title, re.I) is not None
+        and re.search(
+            r"\b(?:unquoted|word splitting|globbing)\b", f"{finding.title} {finding.body}", re.I
+        )
+        is not None
+    )
+
+
+def check_changed_lines(
+    findings: list[ReviewFinding],
+    index: dict[tuple[str, str], list[tuple[int, str, str, str]]],
+) -> list[ReviewFinding]:
+    """Check snapped suggestions against their original changed lines before deduplication."""
+    kept = []
+    for snapped in findings:
+        if snapped.anchored:
+            rows = index.get((snapped.path, snapped.side), [])
+            original = next((text for line, text, _, _ in rows if line == snapped.line), None)
+            if original is not None:
+                checked = check_changed_line(snapped, original)
+                if checked is None:
+                    continue
+                snapped = checked
+        kept.append(snapped)
+    return kept
+
+
+def check_changed_line(finding: ReviewFinding, original: str) -> ReviewFinding | None:
+    """Reject a disproved diagnosis before it can win deduplication on this line."""
+    if _contradicted_quote(finding, original):
+        _log.info("dropping contradicted unquoted cd claim", extra={"path": finding.path})
+        return None
+    # A no-op alone says nothing about the diagnosis. Preserve indentation:
+    # replacing a single line with a differently indented one can fix a bug.
+    edit = finding.suggestion
+    if edit is None:
+        return finding
+    if edit.removesuffix("\n").removesuffix("\r") == original.removesuffix("\r"):
+        return finding.model_copy(update={"suggestion": None})
+    return finding
 
 
 def checked_suggestion(finding: ReviewFinding, files: dict[str, str]) -> ReviewFinding | None:

@@ -129,7 +129,7 @@ from .stages import (
     triage_patches,
 )
 from .static_analysis import MAX_SCAN_FINDINGS, UNANCHORABLE_SCAN_CATEGORIES, ToolFinding
-from .suggestions import checked_suggestion
+from .suggestions import check_changed_lines, checked_suggestion
 from .suppress import apply_suppressions
 from .symbol_slice import outline_views
 from .withdraw import apply_withdrawals
@@ -1789,7 +1789,7 @@ def _snap_findings(findings: list[ReviewFinding], diff: str) -> list[ReviewFindi
                 _log.info("dropping deleted-only anchor", extra={"path": finding.path})
                 continue
         kept.append(snapped)
-    return kept
+    return check_changed_lines(kept, index)
 
 
 # Below this length an anchor is too generic for a substring match to be safe

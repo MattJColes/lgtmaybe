@@ -1,0 +1,17 @@
+{
+  "name": "python-noop-suggestion",
+  "changed_file": "stats.py",
+  "expected": [
+    {
+      "path": "stats.py",
+      "line": 3,
+      "label": "empty input divides by zero",
+      "keywords": [
+        "zero",
+        "empty",
+        "division"
+      ]
+    }
+  ],
+  "forbidden": []
+}

@@ -1,0 +1,10 @@
+{
+  "path": "hooks/zcode_cwd.sh",
+  "line": 4,
+  "title": "Quote the path: cd $target splits on spaces and globs",
+  "severity": "high",
+  "body": "`$target` is unquoted, so bash performs word splitting and pathname expansion on it before `cd` runs. A directory path containing a space (e.g. `/Users/me/My Projects`) is split into two arguments and `cd` fails or lands in the wrong place; a path containing `*` or `?` can be expanded to unrelated filenames. Quoting keeps the value as a single literal path. Note also that with no argument, the unquoted form collapses to a bare `cd`, which changes to `$HOME` rather than failing.",
+  "failure_scenario": "Calling `zcode_cd \"/tmp/my dir\"` splits the argument into `cd /tmp/my dir`, so bash reports \"too many arguments\" (or changes to the wrong directory) and the caller's working directory is not set as intended.",
+  "anchor": "    cd $target || return 1",
+  "suggestion": "    cd \"$target\" || return 1"
+}
