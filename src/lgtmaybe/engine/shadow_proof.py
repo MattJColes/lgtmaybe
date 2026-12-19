@@ -24,6 +24,11 @@ _TASKS = {
 another author's intervening save, an autosave or refresh that advances the expected
 version independently of the stale contents, and the conditional update that accepts it.
 Cite where the refresh happens, where the version is derived and where the guard uses it.
+Each proof must also have a "selection" object (path, line, text) copied from the
+evidence. Cite the actual implementation that selects the new version, such as the query
+predicate, separately from the changed anchor. A helper name, signature, call site,
+comment, documentation or placeholder cannot establish which version is selected.
+If its implementation is missing or ambiguous omit the proof.
 Reject if an earlier check prevents the write, the token is unused or preserved, the text
 was rebased, or any link is missing. Do not infer an overwrite from a timestamp alone.""",
 }
@@ -56,8 +61,12 @@ class _Proof(_Strict):
     evidence: list[_Citation] = Field(min_length=3)
 
 
+class _EditProof(_Proof):
+    selection: _Citation
+
+
 class _Result(_Strict):
-    proofs: list[_Proof]
+    proofs: list[_EditProof]
 
 
 def _source(diff: str) -> tuple[str, dict[tuple[str, int], str], set[tuple[str, int]]]:
@@ -79,6 +88,13 @@ def _source(diff: str) -> tuple[str, dict[tuple[str, int], str], set[tuple[str, 
 
 
 def _grounded(proof: _Proof, finding: ReviewFinding, shown: dict[tuple[str, int], str]) -> bool:
+    if isinstance(proof, _EditProof):
+        selection = proof.selection
+        if selection not in proof.evidence or (selection.path, selection.line) == (
+            finding.path,
+            finding.line,
+        ):
+            return False
     cited = {(c.path, c.line) for c in proof.evidence}
     return (
         len(cited) >= 3

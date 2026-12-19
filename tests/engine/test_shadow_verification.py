@@ -8,6 +8,7 @@ import pytest
 from lgtmaybe.core.models import (
     CustomLens,
     PRContext,
+    Provider,
     ProviderResult,
     ReflectionResult,
     ReviewConfig,
@@ -22,6 +23,7 @@ _EDIT = [
     "expected = latest_at(draft.saved)",
     "if current.version == expected:",
     "    store(draft.body)",
+    "def latest_at(t): return max(v.number for v in versions if v.time <= t)",
 ]
 
 
@@ -30,16 +32,20 @@ class _Review(FakeProvider):
         super().__init__()
         self.lines = lines
         self.confidence = confidence
-        self.proof = {
+        self.evidence: list[dict[str, object]] = [
+            {"path": "a.py", "line": i, "text": line.strip()} for i, line in enumerate(lines, 1)
+        ]
+        self.proof: dict[str, object] = {
             "index": 0,
             "scenario": "A reads 1, B saves 2, A refreshes and saves stale text against 2.",
-            "evidence": [
-                {"path": "a.py", "line": i, "text": line.strip()} for i, line in enumerate(lines, 1)
-            ],
+            "evidence": self.evidence,
         }
+        if lines[0] == _EDIT[0] and len(lines) >= 5:
+            self.proof["selection"] = self.evidence[4]
         self.requests: list[str] = []
 
     def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        data: dict[str, object]
         if opts.get("response_format") is ReflectionResult:
             data = {"verdicts": [dict(index=0, keep=True, confidence=self.confidence, broad=True)]}
         elif "Verify a broad" in str(messages):
@@ -54,6 +60,7 @@ class _Review(FakeProvider):
                         anchor=self.lines[1],
                         severity="high",
                         title="Wrong calculation",
+                        suggestion="rewrite everything",
                         body="Bad result",
                         failure_scenario="A valid request loses data.",
                     )
@@ -75,7 +82,7 @@ def _run(path: Path, provider: _Review, check: str | None = "edit-base") -> list
     )
 
     cfg = ReviewConfig(
-        provider="ollama",
+        provider=Provider.ollama,
         model="test",
         categories=[],
         extra_lenses=[CustomLens(id=check or "edit-base", instructions="inspect")],
@@ -87,6 +94,7 @@ def _run(path: Path, provider: _Review, check: str | None = "edit-base") -> list
             findings, _ = LLMReviewEngine(provider).review(ctx, cfg)
         finally:
             current_audit.reset(token)
+    assert all(f.suggestion is None for f in findings)
     return [f.title for f in findings]
 
 
@@ -94,6 +102,21 @@ def test_shadow_rechecks_broad_edit_against_shown_lines(tmp_path: Path) -> None:
     provider = _Review(_EDIT)
     assert _run(tmp_path / "trace", provider) == ["Wrong calculation"]
     assert "intervening" in provider.requests[0]
+    rows = map(json.loads, (tmp_path / "trace").read_text(encoding="utf-8").splitlines())
+    proof = next(row["record"] for row in rows if row.get("record", {}).get("event") == "proof")
+    assert proof["confirmed"] == [1]
+    assert ["a.py", 5] in proof["sources"][0]
+
+
+def test_call_site_without_version_selection_fails_closed(tmp_path: Path) -> None:
+    provider = _Review(_EDIT[:4])
+    assert _run(tmp_path / "trace", provider) == []
+
+
+def test_call_site_cannot_stand_in_for_selection_logic(tmp_path: Path) -> None:
+    provider = _Review(_EDIT[:4])
+    provider.proof["selection"] = provider.evidence[1]
+    assert _run(tmp_path / "trace", provider) == []
 
 
 @pytest.mark.parametrize("check,score", [(None, 10), ("edit-base", 8), ("event-order", 10)])
@@ -106,14 +129,60 @@ def test_no_proof_outside_eligible_shadow(tmp_path: Path, check: str | None, sco
 @pytest.mark.parametrize("field,value", [("line", 99), ("path", "other.py"), ("text", "not shown")])
 def test_ungrounded_proof_fails_closed(tmp_path: Path, field: str, value: object) -> None:
     provider = _Review(_EDIT)
-    provider.proof["evidence"][1][field] = value
+    provider.evidence[1][field] = value
     assert _run(tmp_path / "trace", provider) == []
     assert len(provider.requests) == 1
 
 
+class _Timeout(_Review):
+    def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        if "Verify a broad" in str(messages):
+            raise TimeoutError("network timeout")
+        return super().complete(messages, model, **opts)
+
+
+def test_failed_proof_call_leaves_broad_filter_in_place(tmp_path: Path) -> None:
+    path = tmp_path / "trace"
+    assert _run(path, _Timeout(_EDIT)) == []
+    assert '"status": "failed"' in path.read_text(encoding="utf-8")
+
+
+def test_proof_over_budget_skips_provider(tmp_path: Path) -> None:
+    from lgtmaybe.core.models import BatchingConfig, ReviewFinding, Severity
+    from lgtmaybe.engine.shadow_proof import verify_shadow
+
+    provider = _Review(_EDIT)
+    cfg = ReviewConfig(
+        provider=Provider.ollama, model="test", batching=BatchingConfig(max_input_tokens=100)
+    )
+    claim = ReviewFinding(
+        path="a.py",
+        line=1,
+        anchor=_EDIT[0],
+        title="Stale write",
+        body="Overwrite",
+        failure_scenario="An old draft replaces a newer edit.",
+        broad=True,
+        confidence=9,
+        severity=Severity.high,
+        category="edit-base",
+    )
+    claim._audit_id = 1
+    diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+" + _EDIT[0] + "\n"
+    with capture(tmp_path / "trace") as audit:
+        assert audit
+        token = current_audit.set(CandidateAudit(audit.stream, shadow="edit-base"))
+        try:
+            assert verify_shadow([claim], diff, cfg, provider) == [claim]
+        finally:
+            current_audit.reset(token)
+    assert not provider.requests
+    assert '"status": "over_budget"' in (tmp_path / "trace").read_text(encoding="utf-8")
+
+
 def test_proof_without_candidate_anchor_fails_closed(tmp_path: Path) -> None:
     provider = _Review(_EDIT)
-    del provider.proof["evidence"][1]
+    del provider.evidence[1]
     assert _run(tmp_path / "trace", provider) == []
 
 
