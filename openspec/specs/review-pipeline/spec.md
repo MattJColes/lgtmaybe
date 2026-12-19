@@ -217,11 +217,11 @@ a model finding.
 
 ### Requirement: Line anchoring never trusts model arithmetic
 
-Each finding carries a verbatim `anchor` line; the engine SHALL re-anchor
-`line` to the real changed line whose content matches (exact → whitespace →
-unique substring, nearest-to-model-line tiebreak). An anchor matching nothing
-marks the finding `anchored=False` so the gateway demotes it rather than
-posting on a wrong line.
+The engine SHALL snap anchors to changed lines (exact, whitespace, unique
+substring, nearest line breaks ties). Only defects with an unmatched single
+line of 32+ trimmed characters in a reviewed file may move to a same-extension
+sibling on a unique exact trimmed match across that diff side.
+Otherwise demote unmatched anchors (`anchored=False`).
 <!-- anchor: engine.snap -->
 
 #### Scenario: model miscounts the line
