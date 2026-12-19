@@ -6,6 +6,8 @@ import json
 import logging
 from pathlib import Path
 
+import pytest
+
 from lgtmaybe.core.models import (
     PRContext,
     Provider,
@@ -2592,3 +2594,29 @@ def test_extremum_audit_checks_the_reducer_identity() -> None:
     issue = _HIGH.model_copy(update={"path": "prices.js", "category": "correctness"})
     reflect_findings([issue], ctx, _CFG, provider)
     assert "Math.min(Infinity, -5) = -5" in provider.calls[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("category", "rule"),
+    [
+        ("correctness", "requested export"),
+        ("tests", "requested export"),
+        ("documentation", "JSDoc"),
+    ],
+)
+def test_export_audit_checks_evidence(category: str, rule: str) -> None:
+    provider = _fake_with_verdict({0: False})
+    ctx = _CTX.model_copy(
+        update={"diff": "+const { price } = require('./a');\n+module.exports = { price };"}
+    )
+    issue = _HIGH.model_copy(update={"path": "cart.cjs", "category": category})
+    reflect_findings([issue], ctx, _CFG, provider)
+    assert rule in provider.calls[0]["messages"][0]["content"]
+
+
+def test_js_audit_does_not_treat_a_stale_comment_as_proof_a_test_is_wrong() -> None:
+    provider = _fake_with_verdict({0: False})
+    ctx = _CTX.model_copy(update={"diff": "+module.exports = { price };"})
+    issue = _HIGH.model_copy(update={"path": "cart.test.cjs", "category": "correctness"})
+    reflect_findings([issue], ctx, _CFG, provider)
+    assert "test and implementation agree" in provider.calls[0]["messages"][0]["content"]

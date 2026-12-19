@@ -1399,3 +1399,16 @@ def test_extremum_advice_respects_argument_limits() -> None:
     for diff in ("+xs.sort();", "+Math.min(...xs)", "+Math.max.apply(null, xs)"):
         assert "argument limit" in prompt_module.extremum_check(diff)
     assert not prompt_module.extremum_check("+items.map(price)")
+
+
+def test_export_checks_require_evidence_and_keep_real_gaps() -> None:
+    assert not prompt_module.js_import_check("+const answer = 42;")
+    assert not prompt_module.js_documentation_check("+function privateHelper() {}")
+    imports = prompt_module.js_import_check("+const { x: y } = require('./lib');")
+    assert "relative to the importing file" in imports
+    assert "alias" in imports
+    assert prompt_module.js_import_check("+import { total } from './cart.js';")
+    assert prompt_module.js_import_check("+const cart = require( '../cart' );")
+    assert not prompt_module.js_import_check("+const fs = require('node:fs');")
+    docs = prompt_module.js_documentation_check("+module.exports = { total };")
+    assert "caller" in docs and "stale" in docs and "explicit" in docs

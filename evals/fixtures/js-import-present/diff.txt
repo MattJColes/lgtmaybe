@@ -1,0 +1,56 @@
+diff --git a/cart.cjs b/cart.cjs
+index 36749c3..469ca48 100644
+--- a/cart.cjs
++++ b/cart.cjs
+@@ -4,4 +4,8 @@ function subtotalCents(items) {
+   return items.reduce((sum, item) => sum + item.unitCents * item.quantity, 0);
+ }
+
+-module.exports = { subtotalCents };
++function itemCount(items) {
++  return items.reduce((sum, item) => sum + item.quantity, 0);
++}
++
++module.exports = { subtotalCents, itemCount };
+diff --git a/cart.test.cjs b/cart.test.cjs
+index 8993f9f..edf2ac2 100644
+--- a/cart.test.cjs
++++ b/cart.test.cjs
+@@ -1,7 +1,21 @@
+ const test = require('node:test');
+ const assert = require('node:assert/strict');
+-const { subtotalCents } = require('./cart.cjs');
++const { subtotalCents, itemCount } = require('./cart.cjs');
++const { sortedUnitCents } = require('./pricing.cjs');
+
+ test('sums prices by quantity', () => {
+   assert.equal(subtotalCents([{ unitCents: 300, quantity: 2 }]), 600);
+ });
++
++test('counts zero items in an empty cart', () => {
++  assert.equal(itemCount([]), 0);
++});
++
++test('sums quantities across cart lines', () => {
++  assert.equal(itemCount([{ quantity: 2 }, { quantity: 3 }]), 5);
++});
++
++test('sorts unit prices numerically and keeps duplicates', () => {
++  const items = [{ unitCents: 100 }, { unitCents: 20 }, { unitCents: 20 }];
++  assert.deepEqual(sortedUnitCents(items), [20, 20, 100]);
++});
+diff --git a/pricing.cjs b/pricing.cjs
+index ad9a93a..3bef7af 100644
+--- a/pricing.cjs
++++ b/pricing.cjs
+@@ -1 +1,10 @@
+ 'use strict';
++
++// Return all unit prices in cents in ascending numeric order, including duplicates.
++function sortedUnitCents(items) {
++  const prices = items.map(item => item.unitCents);
++  prices.sort((a, b) => a - b);
++  return prices;
++}
++
++module.exports = { sortedUnitCents };

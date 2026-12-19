@@ -665,3 +665,10 @@ def test_generic_pattern_unquoted_bare_word_values() -> None:
     assert redact("+secret = DATABASE_URL_DEFAULT\n") == "+secret = [REDACTED]\n"
     assert redact("+token = session_cache_key_v2\n") == "+token = [REDACTED]\n"
     assert redact("+client_secret = hunter2\n") == "+client_secret = hunter2\n"
+
+
+def test_redaction_keeps_relative_import_evidence() -> None:
+    statement = "const { total } = require('./cart.cjs');"
+    text = redact(f"+{statement} // {_AWS_KEY}")
+    assert statement in text
+    assert _AWS_KEY not in text

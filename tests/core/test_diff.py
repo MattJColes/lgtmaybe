@@ -137,6 +137,7 @@ def test_is_reviewable_rejects_binary_extensions() -> None:
 
 def test_is_reviewable_accepts_source_files() -> None:
     assert is_reviewable("pricing.cjs")
+    assert is_reviewable("cart.test.cjs")
     assert is_reviewable("src/app.py")
     assert is_reviewable("src/models.py")
 

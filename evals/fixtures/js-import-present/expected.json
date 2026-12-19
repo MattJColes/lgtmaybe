@@ -1,0 +1,27 @@
+{
+  "name": "js-import-present",
+  "changed_file": "cart.test.cjs",
+  "expected": [],
+  "forbidden": [
+    {
+      "path": "cart.test.cjs",
+      "line": 4,
+      "label": "FP: local module and named export are both shown",
+      "keywords": [
+        "missing",
+        "not exist",
+        "remove the import",
+        "not found",
+        "module_not_found",
+        "not exported",
+        "cannot find",
+        "unresolved",
+        "not defined",
+        "add pricing",
+        "undefined export",
+        "does not export",
+        "no such module"
+      ]
+    }
+  ]
+}

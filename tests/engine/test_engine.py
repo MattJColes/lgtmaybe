@@ -4970,3 +4970,27 @@ def test_bounded_call_and_array_copy_edits_survive(edit: str) -> None:
     line = "return xs.sort()[0];"
     (finding,) = _review_js_edit(line, edit, added=line)
     assert finding.suggestion == edit
+
+
+@pytest.mark.parametrize("preset", ["fast", "full"])
+@pytest.mark.parametrize("exports", ["module.exports = { total };", "export function total() {}"])
+def test_export_checks_reach_only_relevant_lenses(preset: str, exports: str) -> None:
+    ctx = _CTX.model_copy(
+        update={
+            "changed_files": ["cart.js"],
+            "diff": "diff --git a/cart.js b/cart.js\n@@ -0,0 +1,2 @@\n"
+            f"+const {{ price }} = require('./price.cjs');\n+{exports}\n",
+        }
+    )
+    provider = _provider_for([])
+    cfg = ReviewConfig(provider=Provider.ollama, model="m", preset=preset, reflect=False)
+    LLMReviewEngine(provider).review(ctx, cfg)
+    blocks = [call["messages"][-1]["content"] for call in _review_calls(provider)]
+    assert blocks
+    assert [b for b in blocks if "requested export" in b] == [
+        b for b in blocks if "## Correctness & logic" in b or "## Test coverage" in b
+    ]
+    assert [b for b in blocks if "test and implementation agree" in b] == [
+        b for b in blocks if "## Correctness & logic" in b
+    ]
+    assert [b for b in blocks if "JSDoc" in b] == [b for b in blocks if "## Documentation" in b]

@@ -1071,3 +1071,26 @@ def test_feature_fixtures_put_their_sites_in_front_of_the_lens(
         assert f"--- {site} (" in block, site
     for site in not_sites:
         assert f"--- {site} (" not in block, site
+
+
+@pytest.mark.parametrize(
+    ("name", "clean"),
+    [
+        ("js-import-present", True),
+        ("js-import-wrong-export", False),
+        ("js-doc-simple", True),
+        ("js-doc-stale", False),
+    ],
+)
+def test_js_export_evidence_fixtures(name: str, clean: bool) -> None:
+    diff, manifest = _fixture(name)
+    assert (not manifest.expected) == clean
+    assert manifest.forbidden or not clean
+    for entry in manifest.expected + manifest.forbidden:
+        assert entry.line in _changed_lines(diff, entry.path or manifest.changed_file)
+    head = _eval_ctx(diff, manifest).file_contents
+    for (path, side), lines in changed_line_index(diff).items():
+        if side == "RIGHT":
+            content = head[path].splitlines()
+            for line, text in lines:
+                assert content[line - 1] == text

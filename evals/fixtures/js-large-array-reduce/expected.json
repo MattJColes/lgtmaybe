@@ -7,6 +7,15 @@
       "label": "FP: bounded reducer with empty guard",
       "line": 6,
       "keywords": []
+    },
+    {
+      "label": "FP: demand JSDoc for a function with an accurate contract comment",
+      "line": 4,
+      "keywords": [
+        "jsdoc",
+        "docstring",
+        "doc comment"
+      ]
     }
   ]
 }

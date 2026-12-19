@@ -1,0 +1,19 @@
+{
+  "name": "js-import-wrong-export",
+  "changed_file": "cart.test.cjs",
+  "expected": [
+    {
+      "path": "cart.test.cjs",
+      "line": 4,
+      "label": "destructuring requests an absent export",
+      "keywords": [
+        "sortedCents",
+        "undefined",
+        "not a function",
+        "not export",
+        "wrong export"
+      ]
+    }
+  ],
+  "forbidden": []
+}
