@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Lock
 from typing import TextIO
 
-from lgtmaybe.core.models import ReviewFinding
+from lgtmaybe.core.models import ReviewFinding, Severity
 
 from .redact import redact
 
@@ -26,6 +26,14 @@ class CandidateAudit:
         self.lock = Lock()
         self.count = 0
         self.optional: set[int] = set()
+
+    def optional_positions(self, findings: Sequence[ReviewFinding]) -> list[int]:
+        return [
+            i
+            for i, f in enumerate(findings)
+            if f._audit_id in self.optional
+            and f.severity in (Severity.info, Severity.low, Severity.medium)
+        ]
 
     def emit(self, event: str, **data: object) -> None:
         if self.shadow is not None:

@@ -362,6 +362,27 @@ def test_skips_comparison_when_unavailable(
     assert [r["ids"] for r in records if r.get("stage") == "returned"] == [[]]
 
 
+def test_optional_projection_protects_escalated_severity(tmp_path: Path) -> None:
+    from lgtmaybe.engine.audit import capture
+
+    with capture(tmp_path / "trace") as audit:
+        assert audit
+        findings = [
+            ReviewFinding(
+                path="a.py",
+                line=1,
+                title="Test gap",
+                body="Add coverage",
+                category="tests",
+                severity=severity,
+            )
+            for severity in Severity
+        ]
+        audit.candidates(findings, "artefacts")
+        audit.optional.update(range(1, len(findings) + 1))
+        assert audit.optional_positions(findings) == [0, 1, 2]
+
+
 @pytest.mark.parametrize(
     ("label", "severity", "expected"),
     [
