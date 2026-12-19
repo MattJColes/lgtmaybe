@@ -1,5 +1,25 @@
 # Changelog
 
+## [4.5.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.4.0...lgtmaybe-v4.5.0) (2026-12-19)
+
+
+### Features
+
+* **review:** compare code reports across files in the private trace ([3f028de](https://github.com/MattJColes/lgtmaybe/commit/3f028de45a31869829b6c7716b9a73a0b90f7eb2))
+* **review:** compare code reports across files in the private trace ([45cc37a](https://github.com/MattJColes/lgtmaybe/commit/45cc37a620de0d8246e0ffd69c57517817ba17ab))
+* **review:** identify redundant documentation reports in shadow ([0bc0bba](https://github.com/MattJColes/lgtmaybe/commit/0bc0bbafdc90e3f4f6ee91f587af8028d083cee5))
+* **review:** identify redundant documentation reports in shadow ([057acb7](https://github.com/MattJColes/lgtmaybe/commit/057acb74613f650aa51f62419e4f8926d2a2eee3))
+* **review:** project optional test and documentation suggestions privately ([e5e217a](https://github.com/MattJColes/lgtmaybe/commit/e5e217a122544c861eb2f70f263b7666f5dffb2b))
+* **review:** project optional test and documentation suggestions privately ([ffa8e09](https://github.com/MattJColes/lgtmaybe/commit/ffa8e090fe379301522ed5df7902e7eecc3d99e0))
+
+
+### Bug Fixes
+
+* check local JavaScript imports and documentation against the diff ([#1008](https://github.com/MattJColes/lgtmaybe/issues/1008)) ([6b330a0](https://github.com/MattJColes/lgtmaybe/commit/6b330a0ab9977b02106695b687d49b5f244f1942))
+* **review:** require one invocation to prove repeated shadow scans ([#1003](https://github.com/MattJColes/lgtmaybe/issues/1003)) ([d070f85](https://github.com/MattJColes/lgtmaybe/commit/d070f85e98da00bec4e70ef94b20e7e089d10101))
+* **review:** verify currency scaling and suppress duplicate cross-file findings ([bc8508f](https://github.com/MattJColes/lgtmaybe/commit/bc8508fb5e122d148a6cd4d1bbf1e813111a08df))
+* **review:** verify currency scaling and suppress duplicate cross-file findings ([0155e5d](https://github.com/MattJColes/lgtmaybe/commit/0155e5d2a9ab516af310773fa540518e20f04112))
+
 ## [4.4.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.3.0...lgtmaybe-v4.4.0) (2026-12-19)
 
 
