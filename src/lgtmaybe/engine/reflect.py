@@ -297,6 +297,7 @@ def reflect_findings(
     find_definitions: DefinitionFinder | None = None,
     requested: Mapping[str, tuple[str, ...]] | None = None,
     sliced: dict[str, list[str]] | None = None,
+    evidence: Mapping[int, set[str]] | None = None,
 ) -> list[ReviewFinding]:
     """Filter *findings* by asking the provider to score confidence.
 
@@ -361,6 +362,9 @@ def reflect_findings(
     be trimmed to fit the input budget. Callers read only whether it grew (the
     summary wording lives in the engine); it stays a list, not a flag, so the
     deferral recursion can mark its own passes through the same out-param.
+
+    ``evidence`` tracks which fetched paths belong to each finding across
+    rechecks. Earlier text only uses spare slots after the new requests.
 
     ``sliced`` is the recursion's record of files shown only as symbol slices
     (``retrieve.resolve_needs``), so a later hop can still fetch another symbol
@@ -442,6 +446,7 @@ def reflect_findings(
 
     survivors: list[ReviewFinding] = []
     deferred: list[ReviewFinding] = []
+    requests: dict[int, tuple[str, ...]] = {}
     deferred_needs: list[str] = []
     for i, finding in enumerate(findings):
         verdict = verdicts.get(i, _KEEP_VERDICT)
@@ -453,12 +458,14 @@ def reflect_findings(
                 broad=verdict.broad,
                 confidence=verdict.confidence,
                 deferred=bool(verdict.needs),
+                needs=[redact(need) for need in verdict.needs],
                 explicit=i in verdicts,
                 **({"shadow": verdict.shadow} if finding.category in _SHADOW_CATEGORIES else {}),
             )
         if verdict.needs:
             # The auditor can't decide without seeing more code — collect it for a
             # recheck rather than acting on this verdict's keep flag now.
+            requests[id(finding)] = verdict.needs
             deferred.append(finding)
             deferred_needs.extend(verdict.needs)
         elif verdict.keep:
@@ -493,6 +500,13 @@ def reflect_findings(
         find = find_definitions or named_definitions
         budget = max(0, cfg.batching.max_input_tokens // 4)  # 1/4 of input per fetch hop
         newly_fetched: dict[str, str] = {}
+        resolved: dict[str, list[str]] = {}
+
+        def track_symbol(name: str) -> list[str]:
+            assert resolve_symbol is not None
+            resolved[name] = resolve_symbol(name)
+            return resolved[name]
+
         own = {finding.path for finding in deferred}
         # The deferred findings' own files are in hand as head text: a deferral
         # naming one of them, or a definition in one, is answered from it.
@@ -517,7 +531,7 @@ def reflect_findings(
                     already=grounded_paths | {path for path, names in in_view.items() if names},
                     budget_tokens=budget,
                     max_files=MAX_FETCH_FILES,
-                    resolve_symbol=resolve_symbol,
+                    resolve_symbol=track_symbol if resolve_symbol is not None else None,
                     sliced=sliced,
                     outliner=_outliner(own) if hop + 1 < MAX_HOPS else None,
                 )
@@ -537,11 +551,16 @@ def reflect_findings(
                 )
             )
         if newly_fetched or in_view:
+            fresh_paths = set(newly_fetched)
+            owners = _retain_evidence(
+                requests, resolved, newly_fetched, fetched or {}, evidence or {}, budget
+            )
             _log.info(
                 "reflection deferral — rechecking with more code",
                 extra={
                     "hop": hop + 1,
-                    "files": sorted(newly_fetched),
+                    "files": sorted(fresh_paths),
+                    "retained": sorted(redact(p) for p in newly_fetched.keys() - fresh_paths),
                     "in_view": sorted(in_view),
                     # How often a path need was answered with an outline, and how
                     # often the auditor then drilled into one, for tuning
@@ -572,6 +591,7 @@ def reflect_findings(
                     resolve_symbol,
                     hop=hop + 1,
                     fetched=newly_fetched,
+                    evidence=owners,
                     scan_hints=scan_hints,
                     related_tests=related_tests,
                     sibling_sites=sibling_sites,
@@ -593,6 +613,41 @@ def reflect_findings(
         extra={"count": len(deferred), "hop": hop, "had_fetcher": fetch_file is not None},
     )
     return survivors
+
+
+def _retain_evidence(
+    requests: Mapping[int, tuple[str, ...]],
+    resolved: Mapping[str, list[str]],
+    fresh: dict[str, str],
+    fetched: Mapping[str, str],
+    evidence: Mapping[int, set[str]],
+    budget: int,
+) -> dict[int, set[str]]:
+    """Append earlier evidence only for findings that still need a verdict.
+
+    Rechecks renumber the same finding objects. Track ownership by identity,
+    including shared requests and bare symbols resolved to repository paths.
+    """
+    owners = {}
+    for key, needs in requests.items():
+        paths = set(evidence.get(key, ()))
+        for need in needs:
+            drill = split_symbol_need(need)
+            paths.add(drill[0] if drill else need)
+            paths.update(resolved.get(need, ()))
+        owners[key] = paths
+    if fetched:
+        remaining = budget - sum(count_tokens(text) for text in fresh.values())
+        for path, text in fetched.items():
+            if len(fresh) >= MAX_FETCH_FILES:
+                break
+            if path in fresh or not any(path in paths for paths in owners.values()):
+                continue
+            cost = count_tokens(text)
+            if cost <= remaining:
+                fresh[path] = text
+                remaining -= cost
+    return {key: paths & fresh.keys() for key, paths in owners.items()}
 
 
 def _audit(

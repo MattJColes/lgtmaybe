@@ -508,7 +508,10 @@ For benchmark investigations, add `--audit-jsonl review.jsonl` to a local
 review. Choose a new file outside the checkout. Each parsed model candidate
 gets a run-local ID. Compare the surviving IDs at each stage to see where a
 finding disappeared. Reflection verdicts include confidence, deferral and
-the broad flag. A missing `run_finished` means the trace is incomplete.
+the broad flag. The redacted `needs` list identifies the files or symbols each
+finding requested. On a later recheck, new evidence takes priority. Earlier
+evidence for findings still under review uses the remaining file and token
+budget. A missing `run_finished` means the trace is incomplete.
 
 When tracing, the reflection call also classifies test and documentation
 suggestions. Its verdict records a `shadow` label. A `defect` identifies a
