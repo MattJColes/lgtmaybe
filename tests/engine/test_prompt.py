@@ -1393,3 +1393,9 @@ def test_repeated_work_requires_a_shared_execution_path() -> None:
     assert "after the sort" in text
     assert not prompt_module.sort_path_check("+xs.sort(cmp);")
     assert not prompt_module.sort_path_check("+return Math.max(...xs);")
+
+
+def test_extremum_advice_respects_argument_limits() -> None:
+    for diff in ("+xs.sort();", "+Math.min(...xs)", "+Math.max.apply(null, xs)"):
+        assert "argument limit" in prompt_module.extremum_check(diff)
+    assert not prompt_module.extremum_check("+items.map(price)")
