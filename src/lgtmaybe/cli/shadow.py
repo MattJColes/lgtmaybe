@@ -5,12 +5,14 @@ from enum import StrEnum
 import click
 
 from lgtmaybe.core.models import CustomLens, PRContext, ReviewConfig, ReviewFinding
-from lgtmaybe.core.ports import ReviewEngine
+from lgtmaybe.core.ports import ProviderClient, ReviewEngine
 from lgtmaybe.engine import INCOMPLETE_MARKER
 from lgtmaybe.engine.audit import CandidateAudit, current_audit
+from lgtmaybe.engine.review_pairs import compare_reports
 
 
 class ShadowCheck(StrEnum):
+    doc_duplicates = "doc-duplicates"
     optional = "optional"
     edit_base = "edit-base"
     event_order = "event-order"
@@ -47,6 +49,7 @@ partitions, tiny fixed collections, speculative costs and unshown implementation
 
 def run_shadow_checks(
     engine: ReviewEngine,
+    provider: ProviderClient,
     ctx: PRContext,
     cfg: ReviewConfig,
     checks: tuple[ShadowCheck, ...],
@@ -67,6 +70,22 @@ def run_shadow_checks(
             omit = audit.optional_positions(normal)
             shadow.emit("projection", omit=omit)
             shadow.emit("run_finished", status="completed")
+            continue
+        if check == ShadowCheck.doc_duplicates:
+            shadow = CandidateAudit(audit.stream, shadow=check.value)
+            docs = {i for i, f in enumerate(normal) if f.category == "documentation"}
+            fixes = {i for i, f in enumerate(normal) if f.category in ("correctness", "security")}
+            status = "completed"
+            pairs: dict[int, int] = {}
+            if docs and fixes:
+                try:
+                    pairs = compare_reports(normal, cfg, provider)
+                except Exception:
+                    status = "failed"
+                    click.echo("Shadow comparison failed; keeping all reports.", err=True)
+            matches = {d: k for d, k in pairs.items() if d in docs and k in fixes}
+            shadow.emit("projection", omit=list(matches), matches=matches)
+            shadow.emit("run_finished", status=status)
             continue
         lens = CustomLens(id=check.value, instructions=_INSTRUCTIONS[check])
         isolated = cfg.model_copy(

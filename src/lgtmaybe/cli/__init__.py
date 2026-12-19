@@ -548,7 +548,7 @@ def run_local_review(
         return [], nothing
     result = engine.review(ctx, cfg)
     if runtime.shadow_checks and INCOMPLETE_MARKER not in result[1]:
-        run_shadow_checks(engine, ctx, cfg, runtime.shadow_checks, result[0])
+        run_shadow_checks(engine, _provider, ctx, cfg, runtime.shadow_checks, result[0])
     return result
 
 
