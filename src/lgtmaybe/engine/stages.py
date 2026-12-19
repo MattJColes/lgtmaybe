@@ -25,6 +25,7 @@ model call per (batch, lens).
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -60,9 +61,15 @@ from .feature_completeness import SiteCorpus, SiteEvidence, discover_sibling_sit
 from .injection import wrap_hints, wrap_intent, wrap_spec
 from .lenses import _Lens, feature_completeness_lens, feature_completeness_wanted
 from .profiling import profiler
-from .prompt import build_shared_preamble, project_context
+from .prompt import build_lens_block, build_shared_preamble, project_context
 from .redact import redact
-from .related_tests import ReferenceCorpus, changed_symbols, discover_related_tests, lens_block
+from .related_tests import (
+    ReferenceCorpus,
+    changed_symbols,
+    discover_related_tests,
+    is_test_path,
+    lens_block,
+)
 from .run import _BlocksFor
 from .static_analysis import (
     ToolFinding,
@@ -627,37 +634,99 @@ def related_tests_context(
     cfg: ReviewConfig,
     lenses: list[_Lens],
     corpus: ReferenceCorpus | None,
-) -> tuple[list[_Lens], str]:
+) -> tuple[list[_Lens], str, set[str]]:
     """Stage 3e: the tests lens carries existing tests of the changed functions.
 
     Returns the lenses (the call carrying the ``tests`` category with the block
     ahead of its own uncached block, every other lens untouched) and the block
-    for reflection's evidence. ``(lenses, "")`` when the switch is off, no corpus
+    for reflection and source paths with shown tests. Empty evidence when off, no corpus
     is wired (a forge with no base checkout), no lens judges tests, or nothing
     references a changed function: the prompt is then byte-identical. Run before
     batching, so the batch budget reserves room for the block.
     """
     if not (cfg.related_tests and corpus is not None and file_patches):
-        return lenses, ""
+        return lenses, "", set()
     if not any(_carries_tests(lens) for lens in lenses):
-        return lenses, ""
+        return lenses, "", set()
     with profiler.stage("related_tests"):
         symbols = changed_symbols("\n".join(patch for _, patch in file_patches), ctx.file_contents)
+        sources: set[str] = set()
         block = discover_related_tests(
             symbols,
             corpus,
             changed_files=ctx.changed_files,
+            shown_sources=sources,
             budget_tokens=max(0, cfg.batching.max_input_tokens // _RELATED_TESTS_BUDGET_DIVISOR),
         )
     if block is None:
-        return lenses, ""
+        return lenses, "", set()
     carried = [
         replace(lens, user_block=lens_block(block, lens.user_block))
         if _carries_tests(lens)
         else lens
         for lens in lenses
     ]
-    return carried, block
+    return carried, block, sources
+
+
+_FOCUS_TOKENS = 8192
+
+
+def focused_test_review(
+    patches: Sequence[_Patch],
+    lenses: list[_Lens],
+    cfg: ReviewConfig,
+    spec: str | None,
+    related: str,
+    sources: set[str],
+) -> tuple[list[_Patch], list[_Lens]]:
+    """Recheck concrete coverage evidence when unrelated files dominate the diff."""
+    spec_lens = next((lens for lens in lenses if lens.carries_spec), None)
+    names = set(re.findall(r"`([A-Za-z_]\w*)(?:\(\))?`", spec or "")) if spec_lens else set()
+    if not (sources or names):
+        return [], []
+    total = sum(count_tokens(text) for _, text in patches)
+    if total < _FOCUS_TOKENS:
+        return [], []
+    linked = (
+        {path: names.intersection(re.findall(r"\w+", text)) for path, text in patches}
+        if names
+        else {}
+    )
+    tested = {name for path, hits in linked.items() if is_test_path(path) for name in hits}
+    paths = sources.union(path for path, hits in linked.items() if tested.intersection(hits))
+    calls = []
+    if sources:
+        calls.append(
+            _Lens(
+                id=ReviewCategory.tests.value,
+                user_block=lens_block(
+                    related,
+                    build_lens_block(ReviewCategory.tests)
+                    + "\nFocus only on changed branches whose result is "
+                    "not asserted by the shown tests. Name the specific input and expected result.",
+                ),
+            )
+        )
+    if tested and spec_lens:
+        calls.append(
+            replace(
+                spec_lens,
+                user_block=spec_lens.user_block
+                + "\nReview only assertions in changed tests against the specification. "
+                "If a wrong result would satisfy an assertion, give a concrete counterexample "
+                "and anchor on that assertion. Omit implementation findings.",
+            )
+        )
+    focus = [(path, text) for path, text in patches if path in paths]
+    if (
+        not calls
+        or not focus
+        or sum(count_tokens(text) for _, text in focus)
+        > min(total // 2, _FOCUS_TOKENS, _batch_budget(calls, cfg))
+    ):
+        return [], []
+    return focus, [replace(call, only_paths=frozenset(paths)) for call in calls]
 
 
 # The sibling-site evidence's share of the input budget, as related tests and spec.
