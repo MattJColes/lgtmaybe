@@ -630,7 +630,7 @@ locations in a `proof` event. Missing or invalid evidence leaves the broad
 filter in place. A confirmed finding loses its patch suggestion and still
 passes through the remaining filters. This affects only shadow results.
 
-The same evidence gate applies to `loop-scan`. The verifier must connect the
+For `loop-scan`, verification starts at 8/10. The verifier must connect the
 loop and traversal, give a bounded example with a consistent inspection count
 and explain how to avoid the repeated work while preserving behavior.
 

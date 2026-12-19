@@ -119,7 +119,9 @@ def test_call_site_cannot_stand_in_for_selection_logic(tmp_path: Path) -> None:
     assert _run(tmp_path / "trace", provider) == []
 
 
-@pytest.mark.parametrize("check,score", [(None, 10), ("edit-base", 8), ("event-order", 10)])
+@pytest.mark.parametrize(
+    "check,score", [(None, 10), ("edit-base", 8), ("loop-scan", 7), ("event-order", 10)]
+)
 def test_no_proof_outside_eligible_shadow(tmp_path: Path, check: str | None, score: int) -> None:
     provider = _Review(_EDIT, score)
     assert _run(tmp_path / "trace", provider, check) == []
@@ -221,8 +223,10 @@ def _scan() -> _Review:
     return provider
 
 
-def test_prove_repeated_scan_in_shadow(tmp_path: Path) -> None:
+@pytest.mark.parametrize("score", [8, 9])
+def test_prove_repeated_scan_in_shadow(tmp_path: Path, score: int) -> None:
     provider = _scan()
+    provider.confidence = score
     assert _run(tmp_path / "trace", provider, "loop-scan") == ["Wrong calculation"]
     assert "full traversal" in provider.requests[0]
 
@@ -232,6 +236,7 @@ def test_prove_repeated_scan_in_shadow(tmp_path: Path) -> None:
 )
 def test_reject_invalid_scan_cost_or_remedy(tmp_path: Path, key: str, value: object) -> None:
     provider = _scan()
+    provider.confidence = 8
     provider.proof[key] = value
     assert _run(tmp_path / "trace", provider, "loop-scan") == []
     assert len(provider.requests) == 1

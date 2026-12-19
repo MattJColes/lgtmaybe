@@ -407,7 +407,7 @@ affect normal findings, severity gates or forge posts.
 
 #### Scenario: Verify a broad repeated scan
 
-- **WHEN** a broad loop-scan claim qualifies for verification
+- **WHEN** reflection keeps an anchored broad loop-scan claim at confidence 8 or higher
 - **THEN** require the repeated traversal, consistent work count and feasible remedy
 
 #### Scenario: A shadow check repeats an existing report

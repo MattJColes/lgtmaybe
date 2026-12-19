@@ -129,7 +129,7 @@ def _eligible(f: ReviewFinding, check: str) -> bool:
         f._audit_id is not None
         and f.category == check
         and f.broad
-        and (f.confidence or 0) >= 9
+        and (f.confidence or 0) >= (8 if check == "loop-scan" else 9)
         and f.anchored
         and f.side == "RIGHT"
         and (f.anchor or "").strip()
