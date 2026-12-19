@@ -12,6 +12,7 @@ from lgtmaybe.engine.audit import CandidateAudit, current_audit
 
 class ShadowCheck(StrEnum):
     edit_base = "edit-base"
+    event_order = "event-order"
 
 
 _INSTRUCTIONS = {
@@ -23,6 +24,13 @@ without incorporating that author's content? Show the exact interleaving, how th
 wrong token is derived and why the guard accepts it. Anchor at the changed derivation
 or use. Omit if the original token survives, the content is rebased, another guard
 prevents the overwrite, or any link is unshown. A timestamp alone is not evidence.""",
+    ShadowCheck.event_order: """Trace a first or last selection back through grouping,
+sorting and event creation. When the caller promises chronological order, check
+whether a helper silently switches to a different key. Give two reachable events
+whose sequence and sort keys disagree, show how both reach the selector, and name
+the wrong user-visible result. Anchor at a changed selection or order transformation.
+Omit if callers want key order, explicitly restore chronology, cannot generate the
+reversal, or if the required order or data flow is unshown. Do not flag sorting alone.""",
 }
 
 
