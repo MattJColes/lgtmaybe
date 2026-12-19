@@ -517,3 +517,50 @@ def test_doc_projection_preserves_both_reports(
     assert records[0]["matches"] == ({"1": 0} if omit else {})
     assert records[-1]["status"] == status
     assert "Empty mean" not in json.dumps(records)
+
+
+@pytest.mark.parametrize(
+    ("second", "docs", "cross"), [("documentation", [1], []), ("correctness", [], [1])]
+)
+def test_normal_duplicate_checks_share_one_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second: str, docs: list[int], cross: list[int]
+) -> None:
+    provider = _Reports(_PAIR, second)
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        expected_count=2,
+        second_file=True,
+        options=(
+            "--no-reflect",
+            "--shadow-check",
+            "cross-file-duplicates",
+            "--shadow-check",
+            "doc-duplicates",
+            "--shadow-check",
+            "cross-file-duplicates",
+        ),
+    )
+    decisions = {
+        r["check"]: r["record"]["omit"]
+        for r in map(json.loads, trace.splitlines())
+        if r.get("record", {}).get("event") == "projection"
+    }
+    assert decisions == {"doc-duplicates": docs, "cross-file-duplicates": cross}
+    assert provider.comparisons == 1
+
+
+def test_no_duplicate_call_for_single_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = FakeProvider()
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        expected_count=1,
+        options=("--no-reflect", "--shadow-check", "cross-file-duplicates"),
+    )
+    assert len(provider.calls) == 5
+    assert '"omit": []' in trace
