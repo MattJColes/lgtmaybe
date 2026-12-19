@@ -293,6 +293,14 @@ class _Run:
     stack_block: str | None = None
     audit: CandidateAudit | None = field(default_factory=current_audit.get)
 
+    def can_verify(self) -> bool:
+        """Check the remaining review budget before each optional verification."""
+        return (
+            not interrupt_requested()
+            and (self.deadline_at is None or time.perf_counter() < self.deadline_at)
+            and (self.budget_at is None or self.state.tokens_spent() < self.budget_at)
+        )
+
 
 class _OnOversized(Protocol):
     """The split a lens call may fall back to: ``(reason, slice_hunks=..., effort=...)``.

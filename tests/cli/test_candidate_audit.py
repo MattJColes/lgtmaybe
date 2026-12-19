@@ -24,6 +24,7 @@ def _review(
     provider: FakeProvider,
     *,
     expected_count: int = 0,
+    second_file: bool = False,
     options: tuple[str, ...] = (),
 ) -> str:
     ctx = PRContext(
@@ -34,6 +35,13 @@ def _review(
         repo="local/local",
         pr_number=0,
     )
+    if second_file:
+        ctx = ctx.model_copy(
+            update={
+                "diff": ctx.diff + ctx.diff.replace("a.py", "b.py"),
+                "changed_files": ["a.py", "b.py"],
+            }
+        )
     monkeypatch.setattr(cli, "local_pr_context", lambda **kw: ctx)
     monkeypatch.setattr(cli, "build_provider", lambda *a, **kw: provider)
     monkeypatch.chdir(tmp_path)
@@ -235,3 +243,87 @@ def test_incomplete_review_skips_requested_shadow_checks(
     rows = [json.loads(line) for line in trace.splitlines()]
     assert rows[-1]["status"] == "partial"
     assert not any(r["event"] == "shadow" for r in rows)
+
+
+def test_shadow_skips_existing_location_without_another_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = FakeProvider()
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        expected_count=1,
+        options=("--shadow-check", "loop-scan", "--no-reflect"),
+    )
+    rows = [json.loads(line) for line in trace.splitlines()]
+    assert [r["record"]["ids"] for r in rows if r.get("record", {}).get("stage") == "returned"] == [
+        []
+    ]
+    assert len(provider.calls) == 6
+
+
+class _Compare(FakeProvider):
+    def __init__(self, answer: str) -> None:
+        super().__init__()
+        self.answer = answer
+
+    def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        if "Compare a shadow" in str(messages):
+            return ProviderResult(text=self.answer, input_tokens=1, output_tokens=1)
+        if "chronological order" in str(messages) and "Trace a first" in str(messages):
+            text = (
+                '{"findings":[{"path":"b.py","line":1,"severity":"high","title":"Changed order",'
+                '"body":"The final selection disagrees.",'
+                '"failure_scenario":"A reverse sort reports the wrong update."}]}'
+            )
+            return ProviderResult(text=text, input_tokens=1, output_tokens=1)
+        return super().complete(messages, model, **opts)
+
+
+@pytest.mark.parametrize(
+    ("answer", "ids"),
+    [
+        ('{"decision":"duplicate","match":0}', []),
+        ('{"decision":"distinct","match":null}', [1]),
+        ('{"decision":"uncertain","match":null}', []),
+        ('{"decision":"duplicate","match":99}', []),
+        ('{"decision":"distinct","match":1}', []),
+        ("bad response", []),
+    ],
+)
+def test_shadow_requires_explicit_distinct_decision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, ids: list[int]
+) -> None:
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        _Compare(answer),
+        expected_count=1,
+        options=("--shadow-check", "event-order", "--no-reflect"),
+        second_file=True,
+    )
+    extra = [r["record"] for r in map(json.loads, trace.splitlines()) if r["event"] == "shadow"]
+    assert [r["ids"] for r in extra if r.get("stage") == "returned"] == [ids]
+    assert any(r["event"] == "duplicate_check" for r in extra)
+
+
+class _TwoChecks(FakeProvider):
+    def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        if "Trace optimistic concurrency" in str(messages) or "Trace a first" in str(messages):
+            return super().complete(messages, model, **opts)
+        return ProviderResult(text='{"findings":[]}', input_tokens=1, output_tokens=1)
+
+
+def test_prior_shadow_result_is_not_added_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        _TwoChecks(),
+        options=("--shadow-check", "edit-base", "--shadow-check", "event-order", "--no-reflect"),
+    )
+    records = [r["record"] for r in map(json.loads, trace.splitlines()) if r["event"] == "shadow"]
+    assert [r["ids"] for r in records if r.get("stage") == "returned"] == [[1], []]
+    assert any(r.get("decision") == "same_site" for r in records)
