@@ -71,6 +71,24 @@ flowchart LR
 
 <!-- whats-new -->
 
+## How lgtmaybe compares
+
+Choose lgtmaybe if you want to keep the same review rules while changing
+[models](how-to/choose-a-review-model.md) or code hosts. For example, run
+Ollama on your laptop and use Bedrock in GitHub Actions with
+[keyless authentication](explanation/auth-model.md). You configure the
+provider and CI job. lgtmaybe posts findings and leaves approval to your team.
+
+| Reviewer | When it fits |
+| --- | --- |
+| [Greptile](https://www.greptile.com/docs/introduction) | You want reviews to follow dependencies through an indexed graph of your repository. |
+| [CodeRabbit](https://docs.coderabbit.ai/knowledge-base/learnings) | You want to teach the reviewer team conventions through feedback in PR conversations. |
+| [Claude Ship](https://claude.com/product/claude-ship) | You want Claude to review PRs, make fixes and apply your team's approval policy. You can enable each step separately. |
+| [Codex](https://developers.openai.com/codex/integrations/github/) | You already keep review rules in `AGENTS.md` and want GitHub reviews automatically or on demand with `@codex review`. |
+
+To compare review quality, try the same PRs with each tool. Include a known
+bug and a clean change so you can check both missed bugs and false alarms.
+
 ## Providers
 
 | Provider | Auth |
