@@ -27,6 +27,7 @@ from lgtmaybe.core.models import (
 from lgtmaybe.core.ports import ProviderClient
 
 from .astgrep import SymbolResolver, block_kinds_for_path, is_identifier
+from .audit import current_audit
 from .boundaries import named_definitions
 from .compress import count_tokens, take_lines
 from .conflicts import PRECEDENCE
@@ -405,6 +406,16 @@ def reflect_findings(
     deferred_needs: list[str] = []
     for i, finding in enumerate(findings):
         verdict = verdicts.get(i, _KEEP_VERDICT)
+        if (trace := current_audit.get()) is not None:
+            trace.emit(
+                "verdict",
+                id=finding._audit_id,
+                keep=verdict.keep,
+                broad=verdict.broad,
+                confidence=verdict.confidence,
+                deferred=bool(verdict.needs),
+                explicit=i in verdicts,
+            )
         if verdict.needs:
             # The auditor can't decide without seeing more code — collect it for a
             # recheck rather than acting on this verdict's keep flag now.
