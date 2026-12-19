@@ -1,0 +1,142 @@
+"""Validate a JavaScript or TypeScript review suggestion as a one-line edit."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from enum import Enum, auto
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from lgtmaybe.core.logging import get_logger
+from lgtmaybe.core.models import ReviewFinding
+
+from .astgrep import block_kinds_for_path
+from .static_analysis import scrubbed_env
+
+_log = get_logger(__name__)
+
+
+_ADJACENT_MEAN = re.compile(
+    r"if\((?P<index>[\w$]+)%1===0\)return"
+    r"0?\.5\*(?P<array>[\w$]+)\[(?P=index)-1\]\+0?\.5\*(?P=array)\[(?P=index)\];?"
+)
+
+
+def _length_alias(lines: list[str], row: int, array: str, index: str) -> str | None:
+    """Require a direct length assignment, optionally followed by index arithmetic."""
+    prior = (lines[i].strip() for i in range(row - 1, -1, -1) if lines[i].strip())
+    statement = next(prior, "")
+    if re.fullmatch(rf"{re.escape(index)}\s*=\s*[\w$*/+. -]+;", statement):
+        statement = next(prior, "")
+    alias = re.fullmatch(
+        rf"(?:const |let |var )?([a-zA-Z_$][\w$]*)\s*=\s*{re.escape(array)}\.length;",
+        statement.rsplit("{", 1)[-1].strip(),
+    )
+    return alias[1] if alias else None
+
+
+def _preserve_empty_input(lines: list[str], row: int, replacement: str) -> str:
+    """Keep the original mean on empty input and fix only the rounded upper endpoint."""
+    original = lines[row].rstrip("\r\n")
+    compact = "".join(original.split())
+    mean = _ADJACENT_MEAN.fullmatch(compact)
+    if not mean:
+        return replacement
+    index, array = mean.group("index", "array")
+    size = _length_alias(lines, row, array, index)
+    if not size:
+        return replacement
+    edit = "".join(replacement.split())
+    last = f"{index} === {size} ? {array}[{size} - 1] :"
+    # A bounds-only edit still falls through to an invalid element at length.
+    bounded = compact.replace(")return", f"&&{index}>0&&{index}<{size})return")
+    if edit == bounded:
+        following = next((line for line in lines[row + 1 :] if line.strip()), "")
+        if not "".join(following.split()).startswith(f"return{array}[Math.floor({index})];"):
+            return replacement
+    elif edit != compact.replace("return", "return" + last.replace(" ", ""), 1):
+        return replacement
+    return original.replace("return", f"return {size} > 0 && {last}", 1)
+
+
+class _Verdict(Enum):
+    KEEP = auto()
+    WITHHOLD = auto()
+    REDUNDANT = auto()
+
+
+def _check(language: str, source: str, start: int, end: int, copy_only: bool) -> _Verdict:
+    try:
+        with TemporaryDirectory() as root:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(Path(__file__).with_name("_syntax.py")),
+                    language,
+                    str(start),
+                    str(end),
+                    "copy" if copy_only else "edit",
+                ],
+                cwd=root,
+                env=scrubbed_env(Path(root)),
+                input=source.encode("utf-8"),
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        _log.warning("could not check suggestion syntax")
+        return _Verdict.WITHHOLD
+    if result.returncode:
+        return _Verdict.WITHHOLD
+    if result.stdout.strip() == b"redundant-copy":
+        return _Verdict.REDUNDANT
+    return _Verdict.KEEP
+
+
+def checked_suggestion(finding: ReviewFinding, files: dict[str, str]) -> ReviewFinding | None:
+    """Keep the diagnosis when an inline replacement cannot be verified."""
+    replacement = finding.suggestion
+    if replacement is None:
+        return finding
+    spec = block_kinds_for_path(finding.path)
+    if not spec or spec[0] not in {"javascript", "typescript", "tsx"}:
+        return finding
+    lines = files.get(finding.path, "").splitlines(keepends=True)
+    if finding.anchored and finding.side == "RIGHT" and 1 <= finding.line <= len(lines):
+        original = lines[finding.line - 1]
+        replacement = _preserve_empty_input(lines, finding.line - 1, replacement)
+        # Repeating the enclosing declaration is often legal syntax but inserts
+        # a second block when applied as a single-line GitHub suggestion.
+        first = replacement.strip().split("\n", 1)[0].strip()
+        repeats = "\n" in replacement.strip() and any(
+            line.strip() == first
+            for line in lines[
+                max(0, finding.line - 1 - len(replacement.splitlines())) : finding.line - 1
+            ]
+        )
+        if not repeats and original.strip() != replacement.strip():
+            lines[finding.line - 1] = replacement + "\n"
+            copy_only = (
+                finding.category == "correctness"
+                and ".sort(" in original
+                and replacement.strip() == original.strip().replace(".sort(", ".slice().sort(", 1)
+            )
+            start = finding.line - 1
+            status = _check(
+                spec[0], "".join(lines), start, start + replacement.count("\n"), copy_only
+            )
+            if status is _Verdict.REDUNDANT and copy_only:
+                _log.info(
+                    "dropping redundant copy on private temporary", extra={"path": finding.path}
+                )
+                return None
+            if status is _Verdict.KEEP:
+                return finding.model_copy(update={"suggestion": replacement})
+    _log.info(
+        "withholding unverified suggestion", extra={"path": finding.path, "line": finding.line}
+    )
+    return finding.model_copy(update={"suggestion": None})

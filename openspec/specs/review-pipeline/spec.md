@@ -226,16 +226,17 @@ line is the model's guess.
 
 ### Requirement: Line anchoring never trusts model arithmetic
 
-The engine SHALL snap anchors to changed lines (exact, whitespace, unique
-substring, nearest line breaks ties). Only defects with an unmatched single
-line of 32+ trimmed characters in a reviewed file may move to a same-extension
-sibling on a unique exact trimmed match across that diff side.
-Otherwise demote unmatched anchors (`anchored=False`).
+The engine SHALL match changed lines by exact text, whitespace or unique
+substring, nearest first on ties. Only unmatched single-line defect anchors
+(32+ trimmed characters, reviewed file) may relocate to a same-extension
+sibling by unique exact trimmed side match. Demote misses (`anchored=False`)
+except non-scan RIGHT anchors matching deletions verbatim, which are dropped.
+Withhold unsafe or unverifiable JS/TS edits, retaining diagnoses. Drop redundant copy advice on proven temporary arrays.
 <!-- anchor: engine.snap -->
 
-#### Scenario: model miscounts the line
-- **WHEN** a finding's `line` is off but its `anchor` text matches a changed line
-- **THEN** the finding snaps to the matching line before posting
+#### Scenario: miscount
+- **WHEN** the anchor matches a different changed line
+- **THEN** snap to that line
 
 ### Requirement: Path filters apply after the skip filter
 
