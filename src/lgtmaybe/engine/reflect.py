@@ -140,6 +140,10 @@ the finding needs a BROAD change — a redesign, an infrastructure/config change
 API/contract change, or one whose correctness needs verification you cannot do from the diff \
 — and false for a safe, self-contained edit a developer can apply on the spot. A dropped \
 finding's "broad" is ignored, so emit false there.
+Judge the smallest safe fix the diff supports. For a self-contained simplification of \
+internal code, set "broad" to false when the fix preserves the public contract, validation \
+and error behaviour. A fix that requires changing callers or removing a public parameter \
+is broad. Drop advice that would bypass required validation.
 
 Keep a finding only if you are confident it is a real issue in the actual changed code.
 Drop it if it is speculative, out of scope, or referring to unchanged lines.
