@@ -465,6 +465,21 @@ class _Reports(FakeProvider):
         return ProviderResult(text=json.dumps({"findings": data}), input_tokens=1, output_tokens=1)
 
 
+def test_no_doc_comparison_for_two_code_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _Reports("timeout", "correctness")
+    _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        expected_count=2,
+        second_file=True,
+        options=("--no-reflect", "--shadow-check", "doc-duplicates"),
+    )
+    assert provider.comparisons == 0
+
+
 _PAIR = '{"pairs":[{"keep":0,"duplicate":1,"reason":"Empty mean"}]}'
 
 
@@ -472,6 +487,7 @@ _PAIR = '{"pairs":[{"keep":0,"duplicate":1,"reason":"Empty mean"}]}'
     ("answer", "status", "omit"),
     [
         (_PAIR, "completed", [1]),
+        ('{"pairs":[{"keep":1,"duplicate":0,"reason":"Reverse"}]}', "completed", []),
         ('{"pairs":[]}', "completed", []),
         (_PAIR.replace('"duplicate":1', '"duplicate":8'), "failed", []),
         (_PAIR.replace('"duplicate":1', '"duplicate":0'), "failed", []),
@@ -498,5 +514,6 @@ def test_doc_projection_preserves_both_reports(
     ]
     assert provider.comparisons == 1
     assert records[0]["omit"] == omit
+    assert records[0]["matches"] == ({"1": 0} if omit else {})
     assert records[-1]["status"] == status
     assert "Empty mean" not in json.dumps(records)
