@@ -18,7 +18,13 @@ from lgtmaybe.core.ports import Message
 from tests.fakes import FakeProvider
 
 
-def _review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> str:
+def _review(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeProvider,
+    *,
+    expected_count: int = 0,
+) -> str:
     ctx = PRContext(
         diff="diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+x = 1\n",
         changed_files=["a.py"],
@@ -45,6 +51,7 @@ def _review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: FakeProvi
         ],
     )
     assert result.exit_code == 0, result.output
+    assert len(json.loads(result.stdout)) == expected_count
     assert "_audit_id" not in result.stdout
     return target.read_text(encoding="utf-8")
 
@@ -106,7 +113,8 @@ def test_trace_cannot_be_overwritten_by_profile(tmp_path: Path) -> None:
 def test_trace_redacts_finding_text_before_writing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    secret = 'password = "test-only-placeholder"'
+    value = "test-only-placeholder"
+    secret = f'password = "{value}"'
     finding = ReviewFinding(
         path="a.py",
         line=1,
@@ -116,8 +124,8 @@ def test_trace_redacts_finding_text_before_writing(
         suggestion=secret,
         failure_scenario=secret,
     )
-    trace = _review(tmp_path, monkeypatch, FakeProvider(findings=[finding]))
-    assert "test-only-placeholder" not in trace
+    trace = _review(tmp_path, monkeypatch, FakeProvider(findings=[finding]), expected_count=1)
+    assert value not in trace
     assert "[REDACTED]" in trace
 
 
@@ -131,5 +139,6 @@ class _Timeout(FakeProvider):
 def test_one_failed_lens_marks_trace_partial(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    trace = _review(tmp_path, monkeypatch, _Timeout(findings=[]))
+    trace = _review(tmp_path, monkeypatch, _Timeout(), expected_count=1)
+    assert any(json.loads(line)["event"] == "candidate" for line in trace.splitlines())
     assert json.loads(trace.splitlines()[-1])["status"] == "partial"
