@@ -360,3 +360,49 @@ def test_skips_comparison_when_unavailable(
     records = [r["record"] for r in map(json.loads, trace.splitlines()) if r["event"] == "shadow"]
     assert [r["decision"] for r in records if r["event"] == "duplicate_check"] == [decision]
     assert [r["ids"] for r in records if r.get("stage") == "returned"] == [[]]
+
+
+@pytest.mark.parametrize(
+    ("label", "severity", "expected"),
+    [
+        ("optional", "low", [0]),
+        ("uncertain", "medium", []),
+        ("required", "low", []),
+        ("defect", "medium", []),
+    ],
+)
+def test_optional_projection_only_in_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, label: str, severity: str, expected: list[int]
+) -> None:
+    class Votes(FakeProvider):
+        def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+            if '"shadow"' in str(messages):
+                data = {"verdicts": [dict(index=0, keep=True, shadow=label)]}
+            else:
+                data = {
+                    "findings": [
+                        dict(
+                            path="a.py",
+                            line=1,
+                            severity=severity,
+                            category="documentation",
+                            title="Clarify",
+                            body="Explain x.",
+                            failure_scenario="A caller misunderstands x.",
+                        )
+                    ]
+                    if "## Supporting artefacts" in str(messages)
+                    else []
+                }
+            return ProviderResult(text=json.dumps(data), input_tokens=1, output_tokens=1)
+
+    trace = _review(
+        tmp_path, monkeypatch, Votes(), expected_count=1, options=("--shadow-check", "optional")
+    )
+    records = [
+        r["record"] for r in map(json.loads, trace.splitlines()) if r.get("check") == "optional"
+    ]
+    assert records == [
+        {"event": "projection", "omit": expected},
+        {"event": "run_finished", "status": "completed"},
+    ]

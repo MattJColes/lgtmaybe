@@ -602,6 +602,11 @@ window. To shrink it, you can:
 
 ### Try a review check privately
 
+Use `--shadow-check optional` with `--audit-jsonl` to identify optional test
+and documentation suggestions among the final findings. The private
+`projection` record lists zero-based output positions in `omit`. The normal
+review keeps every comment. This check reuses reflection without another call.
+
 Add `--shadow-check edit-base --audit-jsonl experiment.jsonl` to check
 whether a later write can silently advance an editor's expected version.
 This runs a separate model review after a complete local review. It reuses

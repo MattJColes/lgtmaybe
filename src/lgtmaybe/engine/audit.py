@@ -25,6 +25,7 @@ class CandidateAudit:
         self.stream = stream
         self.lock = Lock()
         self.count = 0
+        self.optional: set[int] = set()
 
     def emit(self, event: str, **data: object) -> None:
         if self.shadow is not None:

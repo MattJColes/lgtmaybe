@@ -376,7 +376,7 @@ major.
 ### Requirement: Local shadow checks
 
 An explicitly requested local shadow check SHALL require an audit file and run
-separately after a complete review. It SHALL report redacted candidates, stages
+separately after a complete review. It SHALL report projections or redacted candidates, stages
 and completion status in its own trace namespace. Shadow results SHALL NOT
 affect normal findings, severity gates or forge posts.
 <!-- anchor: cli.shadow-checks -->

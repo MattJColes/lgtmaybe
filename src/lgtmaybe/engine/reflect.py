@@ -475,6 +475,10 @@ def reflect_findings(
     for i, finding in enumerate(findings):
         verdict = verdicts.get(i, _KEEP_VERDICT)
         if (trace := current_audit.get()) is not None:
+            if finding._audit_id is not None and finding.category in _SHADOW_CATEGORIES:
+                trace.optional.discard(finding._audit_id)
+                if verdict.keep and not verdict.needs and verdict.shadow == _Shadow.OPTIONAL:
+                    trace.optional.add(finding._audit_id)
             trace.emit(
                 "verdict",
                 id=finding._audit_id,

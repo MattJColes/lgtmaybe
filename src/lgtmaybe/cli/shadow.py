@@ -4,13 +4,14 @@ from enum import StrEnum
 
 import click
 
-from lgtmaybe.core.models import CustomLens, PRContext, ReviewConfig, ReviewFinding
+from lgtmaybe.core.models import CustomLens, PRContext, ReviewConfig, ReviewFinding, Severity
 from lgtmaybe.core.ports import ReviewEngine
 from lgtmaybe.engine import INCOMPLETE_MARKER
 from lgtmaybe.engine.audit import CandidateAudit, current_audit
 
 
 class ShadowCheck(StrEnum):
+    optional = "optional"
     edit_base = "edit-base"
     event_order = "event-order"
     loop_scan = "loop-scan"
@@ -61,6 +62,17 @@ def run_shadow_checks(
         raise ValueError("--shadow-check requires --audit-jsonl")
     prior = list(normal)
     for check in dict.fromkeys(checks):
+        if check == ShadowCheck.optional:
+            shadow = CandidateAudit(audit.stream, shadow=check.value)
+            omit = [
+                i
+                for i, f in enumerate(normal)
+                if f._audit_id in audit.optional
+                and f.severity in (Severity.info, Severity.low, Severity.medium)
+            ]
+            shadow.emit("projection", omit=omit)
+            shadow.emit("run_finished", status="completed")
+            continue
         lens = CustomLens(id=check.value, instructions=_INSTRUCTIONS[check])
         isolated = cfg.model_copy(
             update={
