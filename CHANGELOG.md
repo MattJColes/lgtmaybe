@@ -1,5 +1,33 @@
 # Changelog
 
+## [4.3.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.2.1...lgtmaybe-v4.3.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** trace benchmark candidates and reflection verdicts in JSONL ([#985](https://github.com/MattJColes/lgtmaybe/issues/985)) ([1ec48b0](https://github.com/MattJColes/lgtmaybe/commit/1ec48b09991bbde2a3991e8a403a2ffff17afd63))
+* **review:** classify test and documentation suggestions in local audit traces ([#989](https://github.com/MattJColes/lgtmaybe/issues/989)) ([a6310ed](https://github.com/MattJColes/lgtmaybe/commit/a6310edbb6e350265e5dabbbf2b62502f7bf1eb7))
+* **review:** shadow-check event order across grouping and selection ([#993](https://github.com/MattJColes/lgtmaybe/issues/993)) ([d13d905](https://github.com/MattJColes/lgtmaybe/commit/d13d9057dab2b6c15f57467cef230ff11e547037))
+* **review:** shadow-check repeated scans behind loop calls ([#994](https://github.com/MattJColes/lgtmaybe/issues/994)) ([d689a64](https://github.com/MattJColes/lgtmaybe/commit/d689a64c140497eadb49257145dd96b76790d372))
+* **review:** shadow-check stale edit versions in local audit traces ([#992](https://github.com/MattJColes/lgtmaybe/issues/992)) ([afe48b3](https://github.com/MattJColes/lgtmaybe/commit/afe48b33beb2f3510e8cf192eb8fda7aa63d5866))
+* **review:** verify conflicting outputs before dropping broad correctness findings ([#986](https://github.com/MattJColes/lgtmaybe/issues/986)) ([1cc3ccc](https://github.com/MattJColes/lgtmaybe/commit/1cc3cccae843974d5edf7b43d244a8c89f3a1f78))
+
+
+### Bug Fixes
+
+* **engine:** discover OpenSpec in changed packages ([#984](https://github.com/MattJColes/lgtmaybe/issues/984)) ([543d450](https://github.com/MattJColes/lgtmaybe/commit/543d450e16f2a557bfcef6522a7e308df9352c4e))
+* **engine:** recover defect anchors from a uniquely matching sibling file ([#987](https://github.com/MattJColes/lgtmaybe/issues/987)) ([652a143](https://github.com/MattJColes/lgtmaybe/commit/652a143520bf826fbe86000c7a188c4d4d187b0e))
+* preserve test coverage findings on large changes ([#982](https://github.com/MattJColes/lgtmaybe/issues/982)) ([60e42a4](https://github.com/MattJColes/lgtmaybe/commit/60e42a4ed04ce77a187e91d02df50dc59bed97bb))
+* **review:** distinguish JavaScript sort ownership and guard inline edits ([#995](https://github.com/MattJColes/lgtmaybe/issues/995)) ([fbf44be](https://github.com/MattJColes/lgtmaybe/commit/fbf44be92271106c1d39f08fe3176b70179f89a4))
+* **review:** keep local simplifications within the public contract ([#983](https://github.com/MattJColes/lgtmaybe/issues/983)) ([09d041f](https://github.com/MattJColes/lgtmaybe/commit/09d041f26f74a525fa6f12bbffd1edca3520baaa))
+* **review:** retain relevant evidence across reflection rechecks ([#990](https://github.com/MattJColes/lgtmaybe/issues/990)) ([59b9b50](https://github.com/MattJColes/lgtmaybe/commit/59b9b506a385784969c2492b7d189ec66139bcca))
+
+
+### Documentation
+
+* configure and verify MCP reviews in ZCode, Oh My Pi and Codex ([6736f48](https://github.com/MattJColes/lgtmaybe/commit/6736f48a4c98b90fa0dc2a55c275bfe4cae8ed05))
+* refresh lgtmaybe artwork and logos alongside feature-complete ([#979](https://github.com/MattJColes/lgtmaybe/issues/979)) ([fde8a85](https://github.com/MattJColes/lgtmaybe/commit/fde8a85d0e1c01280fd35bebed01c166c5522eb9))
+
 ## [4.2.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.2.0...lgtmaybe-v4.2.1) (2026-12-19)
 
 
