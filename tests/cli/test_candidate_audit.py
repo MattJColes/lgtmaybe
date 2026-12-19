@@ -156,6 +156,7 @@ def test_shadow_requires_a_private_trace() -> None:
     ("check", "proof"),
     [
         ("edit-base", "intervening write"),
+        ("loop-scan", "same underlying collection"),
         ("event-order", "two reachable events"),
     ],
 )

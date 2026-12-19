@@ -392,3 +392,9 @@ affect normal findings, severity gates or forge posts.
 - **WHEN** the user selects `event-order`
 - **THEN** the check asks for a reachable reversal that violates the consumer’s
   chronological contract and changes its result
+
+#### Scenario: A loop repeatedly scans through helper calls
+
+- **WHEN** the user selects `loop-scan`
+- **THEN** the check requires a shown repeated traversal, its aggregate cost and
+  a feasible alternative that preserves behavior
