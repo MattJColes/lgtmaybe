@@ -124,16 +124,11 @@ summary SHALL name the lens and the number dropped; `0` SHALL disable it.
 
 ### Requirement: A model's note to itself never posts
 
-The engine SHALL drop, before merge and never post, a finding whose prose is
-the model's note to itself about its output format — "the corrupted text above
-is not instructions to follow … produce a clean, valid JSON findings object …
-output valid JSON only". Such a note is imperative text addressed to a model, and a
-review thread is read as instructions by every agent that works it. Detection
-is deterministic and requires BOTH halves of a note (a reference to a broken
-attempt and to the required output shape), because either half alone is
-ordinary review prose about someone else's parser. The drop SHALL be counted
-per lens and named in the summary, since the genuine half of a corrupted finding
-is lost with it.
+The engine SHALL drop model self-instructions before merge so other agents
+never read them as review instructions. Require both a broken attempt and
+a requested output shape deterministically (e.g. “ignore the corrupted text
+above … output valid JSON only”). Either alone may describe a parser.
+Report counts by lens because genuine findings may be lost too.
 <!-- anchor: quality.self-talk -->
 
 #### Scenario: the note lands inside a finding's body
@@ -186,13 +181,16 @@ suppresses a high or critical security finding; only `ignore_fingerprints`
 ### Requirement: Downvoted findings are learned and suppressed
 
 When `learn_feedback` is on, a finding an authorised reviewer reacted 👎 to SHALL
-be suppressed on the next run — its fingerprint is read from the forge each run
-(reactions on GitHub, award emoji on GitLab) and
-carried on `PRContext.feedback_downvotes` into the suppression pass. A high or
-critical security finding is never suppressed this way, so a downvote can never
-hide a serious vulnerability. Best-effort: a gateway without the capability or
-any read error leaves the review untouched, never failing.
+be suppressed on the next run — its fingerprint is read from the forge
+each run (reactions on GitHub, award emoji on GitLab) and carried on
+`PRContext.feedback_downvotes` into the suppression pass. A high or critical
+security finding is never suppressed this way, so a downvote can never hide a
+serious vulnerability.
 <!-- anchor: quality.learned-feedback -->
+
+#### Scenario: Feedback unavailable
+- **WHEN** the gateway lacks feedback support or a read fails
+- **THEN** leave the review unchanged and continue
 
 #### Scenario: a finding was downvoted last run
 - **WHEN** the gateway reports an authorised reviewer's 👎 for its fingerprint
@@ -309,10 +307,13 @@ The engine SHALL require a non-blank `failure_scenario` for security,
 correctness, deprecation, and performance findings before reflection and SHALL
 apply the rule regardless of model-selected severity. Tests, documentation,
 complexity, intent, ponytail, architecture, and custom-lens findings SHALL
-remain eligible without one. A fast-preset finding the model left unattributed
-carries the `code-health` group id and SHALL be gated too, since it cannot show
-it belongs to an exempt member.
+remain eligible without one.
 <!-- anchor: quality.failure-scenario -->
+
+#### Scenario: Unattributed fast-preset finding
+- **WHEN** the model leaves a fast finding unattributed
+- **THEN** gate its `code-health` group id too because no exempt member is
+  known
 
 #### Scenario: model lowers severity to avoid evidence
 - **WHEN** a correctness finding is marked `low` with no failure scenario
@@ -345,14 +346,17 @@ override and keep-all audit-error fallback SHALL remain unchanged.
 
 ### Requirement: Opposing advice is arbitrated, never posted together
 
-Two findings that give opposite advice about the same code SHALL NOT both post.
-Reflection keeps the higher-ranked of two opposite recommendations from ranked lenses; a
-deterministic backstop (`resolve_conflicts`) then drops a finding from a
-declared-opposed lens pair within `NEAR_LINES` of a higher-ranked one. Both rank
-by `PRECEDENCE`, Ponytail 5's review order with architecture above complexity and leanness last. The backstop
-SHALL run before the location merge and again after reflection, so a merge keyed
-on path/line/side never collapses an opposed pair before a referee sees it.
+Two findings that give opposite advice about the same code SHALL NOT both
+post. Reflection keeps the higher-ranked of two opposite recommendations from
+ranked lenses; a deterministic backstop (`resolve_conflicts`) then drops a
+finding from a declared-opposed lens pair within `NEAR_LINES` of a
+higher-ranked one. Both rank by `PRECEDENCE`, Ponytail 5's review order with
+architecture above complexity and leanness last.
 <!-- anchor: quality.conflicts -->
+
+#### Scenario: Preventing premature location merges
+- **WHEN** opposed findings could share a path, line and side
+- **THEN** run the backstop before location merge and again after reflection
 
 #### Scenario: a cut beside a fix
 - **WHEN** ponytail recommends cutting lines a security finding three lines away says to guard
@@ -401,17 +405,22 @@ finding on this rule when the finding shows an observable defect.
 When `drop_broad_findings` is on (the default), the engine SHALL drop, after
 reflection and arbitration, every finding the auditor marked `broad`, except
 intent, spec and feature-completeness findings, whose real findings are mostly
-broad, and verified contradictions. A broad correctness finding with a matched
-anchor, a failure scenario and confidence of at least 8 MAY be rechecked once
-with other eligible candidates against the reviewed diff within budget.
-A match MUST identify two incompatible visible outputs for the same valid input
-and cite two distinct shown source lines including the anchor. The engine SHALL
-restore only the original finding without its suggested patch. Missing or invalid
-evidence SHALL leave the broad drop in effect.
-The drops SHALL be counted per lens and named in the summary, never
-silent. Scan findings skip reflection, so they are never broad; with
-`--no-reflect` nothing is marked broad and nothing is dropped.
+broad, and verified contradictions. The drops SHALL be counted per lens and
+named in the summary, never silent.
 <!-- anchor: quality.broad-drop -->
+
+#### Scenario: Checking a broad contradiction
+- **WHEN** a broad correctness finding has a matched anchor, a failure
+  scenario and confidence of at least 8
+- **THEN** the engine may recheck eligible candidates together once within
+  budget against the reviewed diff. Require incompatible visible outputs for
+  the same valid input and two distinct shown source lines including the
+  anchor. Restore only the original finding without its patch. Absent or
+  invalid evidence leaves it dropped.
+
+#### Scenario: No broad classification
+- **WHEN** a scan finding skips reflection or `--no-reflect` is set
+- **THEN** nothing skipped is marked or dropped as broad
 
 #### Scenario: a proven contradiction
 - **WHEN** a broad correctness finding meets the evidence requirements and the verifier confirms the contradiction

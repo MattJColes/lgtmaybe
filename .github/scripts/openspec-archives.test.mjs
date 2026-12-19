@@ -30,9 +30,7 @@ function copyInput(root, source) {
 }
 
 test('Current specs and change deltas validate', () => {
-  // OpenSpec 2.4 treats long published requirements as style warnings.
-  openspec('.', 'validate', '--all');
-  openspec('.', 'validate', '--changes', '--strict');
+  openspec('.', 'validate', '--all', '--strict');
 });
 
 const changes = 'openspec/changes';
@@ -54,7 +52,7 @@ for (const entry of readdirSync(changes, { withFileTypes: true })) {
       assert.equal(archive.change, name);
       // OpenSpec treats a stale REMOVED target or discarded Purpose as a successful archive.
       assert.deepEqual(archive.warnings ?? [], []);
-      openspec(root, 'validate', '--specs');
+      openspec(root, 'validate', '--specs', '--strict');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

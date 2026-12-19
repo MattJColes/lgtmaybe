@@ -24,14 +24,17 @@ scheme, host and port from the pull request URL.
 
 ### Requirement: The summary lives in an editable comment
 
-A Gitea review object cannot be edited after submission, so the summary SHALL be
-posted as an ordinary issue comment carrying the hidden marker, upserted in
+A Gitea review object cannot be edited after submission, so the summary SHALL
+be posted as an ordinary issue comment carrying the hidden marker, upserted in
 place on a re-run, while the review object carries only inline comments. Each
-comment family — summary, description, diagram — SHALL use a disjoint marker so
-updating one never clobbers another. Only a comment the posting identity
-(`GET /api/v1/user`) wrote SHALL be edited; when that identity is unknown a new
-comment is posted instead.
+comment family — summary, description, diagram — SHALL use a disjoint marker
+so updating one never clobbers another.
 <!-- anchor: gitea.upsert -->
+
+#### Scenario: Editing a marked comment
+- **WHEN** a matching marker exists
+- **THEN** edit only comments by the posting identity (`GET /api/v1/user`).
+  Post anew if unknown.
 
 #### Scenario: a re-run edits rather than duplicates
 - **WHEN** a review runs a second time on the same pull request

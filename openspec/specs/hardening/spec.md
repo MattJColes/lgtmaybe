@@ -125,16 +125,17 @@ placeholder left in the source.
 
 ### Requirement: Parsing recovers leniently, validates strictly
 
-Model output SHALL be parsed as JSON with repair for common wrappers (fences,
-prose preamble), then validated against the strict finding schema one finding
-at a time — recovery never widens what is accepted, an invalid finding is
-dropped (and logged) without its valid siblings, and output with nothing valid
-yields an error, not invented findings. That error SHALL name WHICH fault: no
-JSON attempted, JSON that does not decode, a shape that was never findings, a
-schema refusal, an empty reply, and a cut mid-container are six problems with
-six fixes. The truncated case SHALL NOT be reported as unparseable, nor
-bracket-bearing prose as malformed JSON (its brackets were never a container).
+Model output SHALL be parsed as JSON with repair for common wrappers (fences, prose
+preamble), then validated against the strict finding schema one finding at a time —
+recovery never widens what is accepted, an invalid finding is dropped (and logged) without
+its valid siblings, and output with nothing valid yields an error, not invented findings.
 <!-- anchor: hardening.parse -->
+
+#### Scenario: Classifying invalid output
+- **WHEN** nothing valid can be recovered
+- **THEN** distinguish no JSON attempted, undecodable JSON, non-finding shape, schema
+  refusal, empty reply and cut mid-container. A cut is truncation, and brackets in prose
+  alone do not imply malformed JSON.
 
 #### Scenario: model wraps JSON in a code fence
 - **WHEN** the reply is valid findings JSON inside markdown fences
@@ -165,13 +166,16 @@ bracket-bearing prose as malformed JSON (its brackets were never a container).
 ### Requirement: A parse failure is diagnosable after the fact
 
 A failed review call SHALL report its parse-failure shape wherever the failure
-already travels — the log, the profile row, and the review notice — so the fault
-is nameable without re-running the review, and SHALL report the reply's length
-in the log. The reply body itself SHALL NOT be logged by default, and SHALL be
-redacted and length-capped when debug logging asks for it. Where several calls
-failed, the notice SHALL name the MOST COMMON failure rather than the last, so
-one odd failure cannot mask a wave of identical ones.
+already travels — the log, the profile row, and the review notice — so the
+fault is nameable without re-running the review, and SHALL report the reply's
+length in the log. The reply body itself SHALL NOT be logged by default, and
+SHALL be redacted and length-capped when debug logging asks for it.
 <!-- anchor: hardening.parse-diagnosis -->
+
+#### Scenario: Repeated failures
+- **WHEN** several calls fail
+- **THEN** name the most common failure in the notice so a last unusual fault
+  cannot mask it
 
 #### Scenario: a lens returns output that will not parse
 - **WHEN** a review call succeeds but its reply is not findings JSON

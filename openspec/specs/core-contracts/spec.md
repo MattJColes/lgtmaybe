@@ -23,18 +23,24 @@ a model.
 
 ### Requirement: Review gateway port
 
-`ReviewGateway` SHALL expose change-request context retrieval and review posting
-as the only code-host seam, for every forge. Implementations fetch the diff via
-API only — change-request code is never checked out or executed (fork safety
-under `pull_request_target`). Richer behaviour an adapter may not have — file
-reads, incremental re-review, thread resolution, labels, checks, feedback — is
-declared by a separate optional `Supports*` capability protocol, and a caller
-SHALL degrade gracefully when a gateway does not offer one. `post_review` SHALL
-take one frozen `ReviewSubmission` carrying everything the post acts on (the
-findings, summary and diff, the completed head, the diff fingerprint, the
-incremental scope and the validated-fixed allowlist), so no gateway is primed
-by setter calls or keeps per-review state between posts.
+`ReviewGateway` SHALL expose change-request context retrieval and review
+posting as the only code-host seam, for every forge. Implementations fetch the
+diff via API only — change-request code is never checked out or executed (fork
+safety under `pull_request_target`).
 <!-- anchor: core.gateway-port -->
+
+#### Scenario: Optional forge behavior
+- **WHEN** a caller needs file reads, incremental re-review, thread
+  resolution, labels, checks or feedback
+- **THEN** check the separate optional `Supports*` protocol and degrade
+  gracefully if absent
+
+#### Scenario: Stateless posting
+- **WHEN** a caller invokes `post_review`
+- **THEN** pass one frozen `ReviewSubmission` with findings, summary, diff,
+  completed head, diff fingerprint, incremental scope and validated-fixed
+  allowlist. Gateways require no setter calls and keep no per-review state
+  between posts.
 
 #### Scenario: review round-trip through the port
 - **WHEN** a review runs against a PR
@@ -81,12 +87,17 @@ are rejected — prose is never parsed.
 filters, caps, toggles like `learn_feedback`); `Severity` SHALL order `info <
 low < medium < high < critical` so floors like `min_severity` and `fail_on`
 compare with `>=`. `fail_on` is an optional `Severity` (default `None` = off)
-driving the merge-gate Check Run. Every model slot a review can name — the
-reviewer, the triage skim, the reflection auditor and the fallback — SHALL be
-configurable here, because which model does what is a property of the review and
-not of one invocation of it. Removed fields such as `answer_replies` SHALL be
-rejected by strict configuration validation rather than accepted as no-ops.
+driving the merge-gate Check Run.
 <!-- anchor: core.config -->
+
+#### Scenario: Model routing
+- **WHEN** a review selects reviewer, triage skim, reflection auditor or
+  fallback models
+- **THEN** all four slots are configurable in `ReviewConfig`
+
+#### Scenario: Removed options
+- **WHEN** config contains a removed field such as `answer_replies`
+- **THEN** strict validation rejects it
 
 #### Scenario: severity floor filters findings
 - **WHEN** `min_severity` is `medium`
