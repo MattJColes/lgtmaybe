@@ -97,3 +97,12 @@ def test_nearby_call_finds_external_helpers_within_shared_budget(tmp_path: Path)
     )
     assert "alpha.py" in block and "bravo.py" in block
     assert "charlie.py" not in block
+
+
+def test_spare_capacity_keeps_first_four_and_adds_distant_consumer(tmp_path: Path) -> None:
+    (tmp_path / "worker.py").write_text(
+        ("dispatch(item)\n" + "pass\n" * 40) * 4 + "dispatch(final_item)\n", encoding="utf-8"
+    )
+    block = _support(tmp_path, "@@ -0,0 +1 @@\n+dispatch(cart)\n", "dispatch(cart)\n")
+    assert block.count("dispatch(item)") == 4
+    assert "dispatch(final_item)" in block
