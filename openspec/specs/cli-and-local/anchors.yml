@@ -110,3 +110,9 @@ cli.shadow-checks:
     kind: function_definition
     has: { field: name, regex: '^run_shadow_checks$' }
   files: [src/lgtmaybe/cli/shadow.py]
+
+cli.proactive-context:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^support_lenses$' }
+  files: [src/lgtmaybe/engine/proactive.py]
