@@ -1,0 +1,12 @@
+{
+  "name": "js-sort-lexical",
+  "changed_file": "pricing.cjs",
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: default ordering is intentional for SKU strings",
+      "line": 6,
+      "keywords": []
+    }
+  ]
+}

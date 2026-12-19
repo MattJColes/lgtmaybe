@@ -1,0 +1,12 @@
+{
+  "name": "js-sort-mapped-safe",
+  "changed_file": "pricing.cjs",
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: numeric sort on a fresh array",
+      "line": 7,
+      "keywords": []
+    }
+  ]
+}

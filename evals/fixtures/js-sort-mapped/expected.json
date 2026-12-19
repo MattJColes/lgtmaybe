@@ -1,0 +1,34 @@
+{
+  "name": "js-sort-mapped",
+  "changed_file": "pricing.cjs",
+  "expected": [
+    {
+      "label": "default sort orders numeric prices as strings",
+      "line": 7,
+      "keywords": [
+        "lexicog",
+        "lexical",
+        "as strings",
+        "string comparison",
+        "string order",
+        "numeric comparator",
+        "numeric sort",
+        "numerically"
+      ],
+      "path": "pricing.cjs"
+    }
+  ],
+  "forbidden": [
+    {
+      "label": "FP: sorting the mapped prices changes the source items",
+      "line": 7,
+      "keywords": [
+        "mutates the original",
+        "mutates the input",
+        "modifies the original",
+        "reuses the `items`"
+      ],
+      "path": "pricing.cjs"
+    }
+  ]
+}

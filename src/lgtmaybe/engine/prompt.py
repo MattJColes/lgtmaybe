@@ -466,6 +466,14 @@ _CORRECTNESS_FLOW_CHECKS = """\
   branches, comparisons against the wrong variable.
 - **Numeric errors** — integer overflow or truncation, float equality
   comparisons, division by zero, money handled in binary floats, precision loss.
+- **Sort order** — compare the required order with the actual comparator.
+  JavaScript Array.prototype.sort() defaults to UTF-16 string order (10 before 2).
+  That is correct for lexical order. For finite numbers needing numeric order,
+  show how [2, 10] becomes [10, 2] and fix just the sort call with (a, b) => a - b.
+  Check mutation separately: an alias shares the array, but map() or filter()
+  creates a new array. Trace return values through helpers. Sorting that result
+  cannot reorder the source. Report only bugs still present on the new side.
+  Replace just the anchored line, never repeat its surrounding function or JSX.
 - **Wrong validation anchoring** — a regex anchored with `match` where full-match
   semantics are needed, letting bad input through."""
 
@@ -639,6 +647,35 @@ itself, and noise here is unwelcome.
 Also flag **stale documentation**: the diff changes behaviour but leaves an
 adjacent docstring, comment, or documented default contradicting the new code
 (grade up to `medium` — a comment that lies is worse than no comment)."""
+
+
+def normalization_check(diff: str) -> str:
+    """Prompt only when the change could contain repeated string operations."""
+    operations = (".toLowerCase(", ".toUpperCase(", ".trim(", ".normalize(")
+    if not any(diff.count(op) > 1 for op in operations):
+        return ""
+    return """
+
+Before reporting duplicate string normalization, name the receiver of each call.
+Applying the same methods to different input values is not repeated computation.
+For example, label.trim().includes(term.trim()) normalizes each operand once.
+Drop claims that these calls duplicate each other. A loop-invariant expression
+recomputed across iterations is a separate concern: show the loop and invariant."""
+
+
+def sort_path_check(diff: str) -> str:
+    """Add path reasoning only when extrema and sorting occur together."""
+    if ".sort(" not in diff or not ("Math.min" in diff or "Math.max" in diff):
+        return ""
+    return """
+
+A minimum or maximum is independent of input order. Only report redundant
+work if both operations run on the same execution path. Trace the code in order:
+- An early return computing an extremum before the sort avoids sorting.
+  No sorted result exists on this path. Do not suggest sorting first.
+- Computing an extremum after the sort of the same values can waste a scan.
+  This concerns performance, not the numerical result."""
+
 
 _PERFORMANCE_SECTION = """\
 ## Performance

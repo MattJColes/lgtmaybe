@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from evals import run as run_mod
-from evals.scorer import _eval_ctx
+from evals.scorer import _eval_ctx, score_fixture
 from lgtmaybe.core.diff import is_reviewable
 from lgtmaybe.core.diffparse import changed_line_index, split_by_file
 from lgtmaybe.core.models import (
@@ -45,6 +45,7 @@ _FP_FIXTURES = [
     "unshown-code-fp",
     "counter-advice",
     "mid-file-grounding",
+    "js-sort-mapped",
     "architecture",
 ]
 
@@ -210,6 +211,27 @@ def test_fp_fixture_loads_with_expected_and_forbidden(name: str) -> None:
             f"{name}: line {entry.line} ({entry.label!r}) is not a changed line; "
             f"changed lines are {sorted(changed)}"
         )
+
+
+def test_sort_fixture_does_not_reward_a_correct_comparator_with_a_false_diagnosis() -> None:
+    # The original review proposed a comparator but blamed mutation of the caller.
+    diff, manifest = _fixture("js-sort-mapped")
+    assert {path for path, _ in split_by_file(diff, [])} == {
+        "cart.cjs",
+        "cart.test.cjs",
+        "pricing.cjs",
+    }
+    finding = ReviewFinding(
+        path="pricing.cjs",
+        line=7,
+        severity=Severity.high,
+        title="Sort mutates the array in place",
+        body="If the caller reuses the `items` array, its elements will be out of order.",
+        suggestion="prices.sort((a, b) => a - b);",
+    )
+    score = score_fixture(manifest.name, [finding], manifest.expected, forbidden=manifest.forbidden)
+    assert score.matched_count == 0
+    assert score.forbidden_count == 1
 
 
 def test_split_hunks_fixture_is_multi_hunk() -> None:
