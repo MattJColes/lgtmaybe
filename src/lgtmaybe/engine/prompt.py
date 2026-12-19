@@ -806,7 +806,12 @@ Always fill `failure_scenario` with the step that breaks: who selects the new
 member, and what this site then does. Most sites need nothing; an empty answer
 is the expected one."""
 
-_PONYTAIL_SECTION = """\
+_PONYTAIL_FIX = """\
+Prefer deleting or collapsing internal code. Keep the public signature and
+preserve validation, including rejection of invalid inputs. If the diff shows
+no safe way to do that, omit the finding. Put the smaller replacement in `suggestion`."""
+
+_PONYTAIL_SECTION = f"""\
 ## Ponytail — the laziest senior dev in the room
 
 The best code is the code you never wrote. Before accepting new code, walk the
@@ -833,9 +838,9 @@ boundary: an adapter or pass-through that implements one is not needless. A
 `shortcut:` comment, or a comment that states a deliberate trade-off, is a recorded
 decision, not a finding.
 
-Prefer deleting or collapsing code over adding to it, and put the smaller
-replacement in the `suggestion` field. Do NOT nag about already-minimal code, and
-keep this lens to "should this exist at all?" — leave readability nits to others."""
+{_PONYTAIL_FIX}
+Do NOT nag about already-minimal code, and keep this lens to "should this exist
+at all?" — leave readability nits to others."""
 
 _ARCHITECTURE_SECTION = """\
 ## Architecture — what will this change make hard to change?
@@ -936,7 +941,7 @@ the simpler path is clearly better). Ladder: needed at all → already in this c
 Check the code really is unused and its callers really exist before reporting. Never
 collapse an existing port, layer, or interface boundary — an adapter implementing one
 is not needless.
-Prefer deleting or collapsing code; put the smaller replacement in `suggestion`.
+{_PONYTAIL_FIX}
 
 ### Deprecation & dependency health — category "deprecation"
 
