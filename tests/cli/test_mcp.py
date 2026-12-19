@@ -347,6 +347,7 @@ class TestInProcessServer:
 
         tools = {t.name: t for t in _run(go).tools}
         assert set(tools) == {"review_changes", "review_instructions"}
+        assert "10/10" in (tools["review_changes"].description or "")
         for tool in tools.values():
             assert tool.annotations is not None and tool.annotations.read_only_hint is True
             assert tool.input_schema["properties"]["mode"]["enum"] == [
@@ -360,7 +361,16 @@ class TestInProcessServer:
 
         from lgtmaybe.cli.mcp_server import build_server
 
-        _patch_local(monkeypatch)
+        finding = ReviewFinding(
+            path="pricing.py",
+            line=3,
+            severity=Severity.high,
+            title="Wrong total",
+            body="Addition gives the wrong price.",
+            failure_scenario="Five units at 100 cents cost 105 cents instead of 500.",
+            confidence=10,
+        )
+        _patch_local(monkeypatch, FakeEngine(FakeProvider([finding])))
         server = build_server(_tools())
 
         async def go() -> Any:
@@ -370,8 +380,12 @@ class TestInProcessServer:
         result = _run(go)
         assert result.is_error is False
         assert result.structured_content is not None
-        assert result.structured_content["findings"][0]["title"] == "canned finding"
+        assert result.structured_content["findings"][0]["title"] == finding.title
+        assert result.structured_content["findings"][0]["confidence"] == 10
+        scale = result.structured_content["confidence_scale"]
+        assert "0 to 10" in scale and "10/10" in scale and "null" in scale
         text = json.loads(result.content[0].text)
+        assert text["confidence_scale"] == scale
         assert text["summary"] == "1 findings · model llama3"
 
     def test_review_instructions_round_trip(self, monkeypatch) -> None:
