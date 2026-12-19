@@ -41,6 +41,7 @@ from lgtmaybe.core.models import (
 from lgtmaybe.core.ports import Message, ProviderClient, SupportsRecovery
 
 from .astgrep import SymbolResolver
+from .audit import checkpoint
 from .cochange import co_change_breaks, co_change_findings
 from .compress import count_tokens
 from .conflicts import resolve_conflicts
@@ -598,6 +599,7 @@ class LLMReviewEngine:
         #     Broken co-change rules join them: deterministic too, and unanchored
         #     by construction, so every gateway puts them in the review body.
         all_findings = findings + prepared.scan_findings + co_change
+        checkpoint("collected", all_findings)
 
         # 5d. Feature-completeness findings point at an unchanged sibling site,
         #     never a diff line, so they skip the snap: the gate keeps one only on
@@ -614,6 +616,7 @@ class LLMReviewEngine:
                 all_findings, ctx, prepared, reviewed_diff
             )
         all_findings += sited
+        checkpoint("snap", all_findings)
         if sited:
             hinted_no_line_paths |= {f.path for f in sited}
         all_findings, off_diff = _scope_scans(all_findings)
@@ -622,12 +625,14 @@ class LLMReviewEngine:
         if suppressed:
             _log.info("suppressed findings", extra={"count": suppressed})
         all_findings = _cap_scans(all_findings, off_diff)
+        checkpoint("suppress", all_findings)
 
         # 7b. Evidence gate: built-in defect findings must name a concrete way
         #     the changed code fails. Category is engine-stamped, so lowering the
         #     model-selected severity cannot bypass this check.
         with profiler.stage("failure_scenario"):
             all_findings = _filter_missing_failure_scenarios(all_findings)
+        checkpoint("failure_scenario", all_findings)
 
         # 7c. Merge: a finding can surface under more than one lens (a shell
         #     injection is both a security and a correctness issue), so collapse
@@ -638,6 +643,7 @@ class LLMReviewEngine:
         with profiler.stage("dedupe"):
             separate = frozenset(path for path, _ in prepared.focused_patches if cfg.reflect)
             all_findings = _dedupe(resolve_conflicts(all_findings), separate)
+        checkpoint("dedupe", all_findings)
 
         # 8. Self-reflection; scan findings sit it out (see _reflect).
         scanned = [f for f in all_findings if _is_scan_finding(f)]
@@ -645,11 +651,13 @@ class LLMReviewEngine:
             [f for f in all_findings if not _is_scan_finding(f)], ctx, prepared, reviewed_diff
         )
 
+        checkpoint("reflect", all_findings)
         # 8a. Arbitrate opposing advice: a lens that cuts code yields to one that
         #     fixes the same lines. Reflection was asked to arbitrate too; this is
         #     the deterministic referee, so it also holds under --no-reflect.
         with profiler.stage("arbitrate"):
             all_findings = resolve_conflicts(all_findings)
+        checkpoint("arbitrate", all_findings)
 
         # 8b. Drop the findings reflection marked broad, outside the categories
         #     whose real findings are mostly broad. After arbitration, so a
@@ -661,6 +669,7 @@ class LLMReviewEngine:
 
         # 8c. Rejoin the deterministic findings the auditor never saw.
         all_findings = all_findings + scanned
+        checkpoint("broad", all_findings)
 
         with profiler.stage("filter"):
             filtered = _apply_floors(all_findings, cfg, hinted_no_line_paths)
@@ -668,7 +677,9 @@ class LLMReviewEngine:
                 filtered = _dedupe(filtered)
         # 9c. At most three feature-completeness findings post; the summary names
         #     the rest. Last, so the cap counts only what would otherwise post.
+        checkpoint("filter", filtered)
         filtered, completeness_cut = cap_findings(filtered)
+        checkpoint("returned", filtered)
 
         return filtered, _summarise(
             ctx,

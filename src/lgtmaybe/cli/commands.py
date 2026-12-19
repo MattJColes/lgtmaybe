@@ -574,6 +574,11 @@ local_diff_options = _stack(
     "(default on; --no-risk disables)",
 )
 @click.option(
+    "--audit-jsonl",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write redacted candidates, stages and reflection votes to a new JSONL file.",
+)
+@click.option(
     "--profile-json",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
@@ -608,6 +613,14 @@ def review(**inputs: Any) -> None:
         profile=inputs.pop("profile"),
         profile_json=inputs.pop("profile_json"),
     )
+    audit_path = inputs.pop("audit_jsonl")
+    if (
+        audit_path
+        and runtime.profile_json
+        and audit_path.resolve() == runtime.profile_json.resolve()
+    ):
+        raise click.UsageError("--audit-jsonl and --profile-json need different files")
+    runtime = replace(runtime, audit_jsonl=audit_path)
     static_analysis = inputs.pop("static_analysis")
     risk = inputs.pop("risk")
     base = inputs.pop("base")

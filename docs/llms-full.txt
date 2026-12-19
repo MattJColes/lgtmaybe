@@ -4033,6 +4033,16 @@ To go faster:
 
 Add `--profile` to any run to see the per-call breakdown.
 
+For benchmark investigations, add `--audit-jsonl review.jsonl` to a local
+review. Choose a new file outside the checkout. Each parsed model candidate
+gets a run-local ID. Compare the surviving IDs at each stage to see where a
+finding disappeared. Reflection verdicts include confidence, deferral and
+the broad flag. A missing `run_finished` means the trace is incomplete.
+
+Treat the file as private. It includes redacted finding text and paths,
+including suggestions that never appeared in the review. Keep
+`--profile-json` in a separate file for model names, usage and errors.
+
 ## Troubleshooting
 
 **`Connection refused`**: make sure the server is running and the `--api-base`

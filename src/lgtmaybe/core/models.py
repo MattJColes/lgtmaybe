@@ -12,7 +12,7 @@ from contextlib import suppress
 from enum import StrEnum
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from pydantic.fields import FieldInfo
 
 # Side of the diff a comment attaches to, matching the GitHub review API.
@@ -311,6 +311,8 @@ class ReviewFinding(_Strict):
     # collapsed "Broader observations" section instead of inline, so the must-fix
     # list stays tight without dropping the observation.
     broad: bool = False
+    # Copied during re-anchoring and reflection, never part of the wire schema.
+    _audit_id: int | None = PrivateAttr(default=None)
     # Reflection-derived confidence that this finding is real (0 = certainly a
     # false positive, 10 = certain), set by the self-reflection auditor's verdict
     # — never self-reported by the reviewing model. None when reflection is off

@@ -29,6 +29,7 @@ from lgtmaybe.core.models import (
 )
 from lgtmaybe.core.ports import Message, ProviderClient
 
+from .audit import CandidateAudit, current_audit
 from .lenses import _Lens
 from .selftalk import drop_self_talk
 from .severity import clamp_to_category_ceiling
@@ -290,6 +291,7 @@ class _Run:
     # outside a stack. The same for every batch and lens, so it rides the shared
     # prefix of every call, split pieces and deferral re-runs included.
     stack_block: str | None = None
+    audit: CandidateAudit | None = field(default_factory=current_audit.get)
 
 
 class _OnOversized(Protocol):
@@ -336,6 +338,8 @@ def _stamp_and_bound(findings: list[ReviewFinding], lens: _Lens, run: _Run) -> l
     against a degenerate response rather than a review budget; see
     `LimitsConfig.max_findings_per_lens`.
     """
+    if run.audit is not None:
+        run.audit.candidates(findings, lens.id)
     # Only the companion coverage calls are restricted to the linked patches.
     # Feature completeness deliberately reports on unchanged sibling sites.
     if lens.only_paths is not None and lens.id in (ReviewCategory.tests, ReviewCategory.spec):

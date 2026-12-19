@@ -67,6 +67,7 @@ from lgtmaybe.engine import (
     concurrency_cap,
     request_interrupt,
 )
+from lgtmaybe.engine.audit import capture
 from lgtmaybe.engine.lenses import feature_completeness_wanted
 from lgtmaybe.engine.profiling import profiler
 from lgtmaybe.gitea import GiteaGateway
@@ -102,6 +103,7 @@ class RuntimeOptions:
     # than a stream: stdout already carries the findings under --json/--agent,
     # and a file collides with nothing whatever the output format is.
     profile_json: Path | None = None
+    audit_jsonl: Path | None = None
 
 
 _log = get_logger(__name__)
@@ -565,9 +567,13 @@ def execute_local_review(
     ``FAIL_ON_EXIT_CODE`` after printing when any finding is at or above it.
     """
     try:
-        findings, summary = run_local_review(
-            cfg, runtime, base=base, working=working, uncommitted=uncommitted
-        )
+        with capture(runtime.audit_jsonl) as audit:
+            findings, summary = run_local_review(
+                cfg, runtime, base=base, working=working, uncommitted=uncommitted
+            )
+            if audit is not None:
+                status = "partial" if INCOMPLETE_MARKER in summary else "completed"
+                audit.emit("run_finished", status=status)
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
 
