@@ -409,3 +409,7 @@ affect normal findings, severity gates or forge posts.
 
 - **WHEN** a broad loop-scan claim qualifies for verification
 - **THEN** require the repeated traversal, consistent work count and feasible remedy
+
+#### Scenario: A shadow check repeats an existing report
+- **WHEN** a shadow finding overlaps an existing finding at the same site or across files
+- **THEN** only distinct additions survive and the original review stays unchanged

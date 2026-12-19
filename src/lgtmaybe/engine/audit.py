@@ -17,7 +17,10 @@ from .redact import redact
 
 
 class CandidateAudit:
-    def __init__(self, stream: TextIO, *, shadow: str | None = None) -> None:
+    def __init__(
+        self, stream: TextIO, *, shadow: str | None = None, prior: tuple[ReviewFinding, ...] = ()
+    ) -> None:
+        self.prior = prior
         self.shadow = shadow
         self.stream = stream
         self.lock = Lock()
