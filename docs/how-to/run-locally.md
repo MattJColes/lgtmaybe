@@ -510,6 +510,18 @@ gets a run-local ID. Compare the surviving IDs at each stage to see where a
 finding disappeared. Reflection verdicts include confidence, deferral and
 the broad flag. A missing `run_finished` means the trace is incomplete.
 
+When tracing, the reflection call also classifies test and documentation
+suggestions. Its verdict records a `shadow` label. A `defect` identifies a
+concrete problem, `required` covers explicit obligations, high-impact gaps or
+material caller ambiguity, and `optional` suggests extra coverage or prose.
+Missing or invalid labels count as `uncertain`. For a replay, join the
+`returned` IDs to their final non-deferred verdicts. Keep uncertain findings.
+
+The label never changes filtering, placement or review output. It uses the
+existing reflection call, so the extra prompt and schema can affect the
+model's other decisions. Compare the same saved output with and without
+optional suggestions. Reviews without tracing use the original prompt and schema.
+
 Treat the file as private. It includes [redacted](../reference/glossary.md#redaction) finding text and paths,
 including suggestions that never appeared in the review. Keep
 `--profile-json` in a separate file for model names, usage and errors.
