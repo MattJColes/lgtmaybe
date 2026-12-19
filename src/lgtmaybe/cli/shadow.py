@@ -32,6 +32,11 @@ def run_shadow_checks(
     cfg: ReviewConfig,
     checks: tuple[ShadowCheck, ...],
 ) -> None:
+    """Record each experiment in the active trace without returning its findings.
+
+    A failed review gets a failed record. If the trace itself cannot be written,
+    the write error still reaches the caller.
+    """
     audit = current_audit.get()
     if audit is None:
         raise ValueError("--shadow-check requires --audit-jsonl")
@@ -49,8 +54,6 @@ def run_shadow_checks(
         token = current_audit.set(shadow)
         try:
             _, summary = engine.review(ctx, isolated)
-        except OSError:
-            raise
         except Exception as exc:  # noqa: BLE001 — an experiment cannot suppress the real review
             shadow.emit("run_finished", status="failed", error=type(exc).__name__)
             click.echo(f"Shadow check {check} failed ({type(exc).__name__})", err=True)

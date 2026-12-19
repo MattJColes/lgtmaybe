@@ -205,7 +205,7 @@ def test_surviving_shadow_finding_never_reaches_review_output(
 class _FailedShadow(FakeProvider):
     def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
         if "intervening write" in str(messages):
-            raise TimeoutError("shadow timeout")
+            raise OSError("shadow unavailable")
         return super().complete(messages, model, **opts)
 
 
@@ -222,3 +222,14 @@ def test_shadow_failure_is_visible_and_keeps_the_normal_review(
     rows = [json.loads(line) for line in trace.splitlines()]
     assert any(r["event"] == "shadow" and r["record"].get("status") == "failed" for r in rows)
     assert rows[-1]["status"] == "completed"
+
+
+def test_incomplete_review_skips_requested_shadow_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace = _review(
+        tmp_path, monkeypatch, _Timeout(), expected_count=1, options=("--shadow-check", "edit-base")
+    )
+    rows = [json.loads(line) for line in trace.splitlines()]
+    assert rows[-1]["status"] == "partial"
+    assert not any(r["event"] == "shadow" for r in rows)
