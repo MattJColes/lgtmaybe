@@ -161,6 +161,9 @@ line and an incomplete flag, `review_instructions` the `agent` format. stdout
 SHALL carry only the protocol. A failed review SHALL be a tool error naming the
 reason, never an empty result or a dead server. The SDK is the optional `mcp`
 extra, imported only by the command, which names the extra when it is missing.
+The tool description and the `confidence_scale` field of each `review_changes`
+result SHALL explain that confidence ranges from 0 to 10, with 10 highest and
+null unscored.
 The server SHALL stop on SIGTERM rather than take the CLI's wind-down.
 <!-- anchor: cli.mcp-server -->
 
@@ -175,6 +178,10 @@ The server SHALL stop on SIGTERM rather than take the CLI's wind-down.
 #### Scenario: the extra is not installed
 - **WHEN** `lgtmaybe mcp` runs without the MCP SDK
 - **THEN** it exits non-zero with the `pip install 'lgtmaybe[mcp]'` hint
+
+#### Scenario: an agent reads a maximum score
+- **WHEN** a finding has confidence 10
+- **THEN** the finding retains the number 10 and both text and structured results identify it as 10 out of 10
 
 ### Requirement: Local findings export as SARIF
 

@@ -55,6 +55,11 @@ INSTALL_HINT = (
     "`pip install 'lgtmaybe[mcp]'` (or `uv tool install 'lgtmaybe[mcp]'`)."
 )
 
+_CONFIDENCE_SCALE = (
+    "Confidence ranges from 0 to 10. Report it as a score out of 10 "
+    "(10/10 is highest). A null score means unscored."
+)
+
 _INSTRUCTIONS = (
     "lgtmaybe reviews the local git changes in this repository with an LLM and "
     "returns review findings. Call review_changes for structured findings (path, "
@@ -129,6 +134,7 @@ class LocalReviewTools:
         findings, summary = self._review(mode, base, min_severity, preset)
         return {
             "findings": findings_payload(findings),
+            "confidence_scale": _CONFIDENCE_SCALE,
             "summary": strip_hidden_markers(summary),
             "incomplete": INCOMPLETE_MARKER in summary,
         }
@@ -229,7 +235,7 @@ def build_server(tools: LocalReviewTools) -> MCPServer:
         description="Review the local git changes and return the findings as JSON: "
         "`findings` (each with path, line, severity, title, body, fingerprint and an "
         "optional suggestion), the `summary` line, and `incomplete` (true when some review "
-        "calls did not finish, so the findings may be partial).",
+        f"calls did not finish, so the findings may be partial). {_CONFIDENCE_SCALE}",
         annotations=annotations,
     )
     server.add_tool(

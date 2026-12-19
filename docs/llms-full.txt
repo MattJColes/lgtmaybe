@@ -6808,7 +6808,7 @@ full review per call.
 
 | Tool | Returns |
 | --- | --- |
-| `review_changes` | The findings as JSON, in the same shape as `lgtmaybe review --format json`, plus the `summary` line and `incomplete` (true when some review calls did not finish, so the findings may be partial). |
+| `review_changes` | The findings as JSON, in the same shape as `lgtmaybe review --format json`, plus `confidence_scale` (0 to 10, with 10/10 highest and null unscored), the `summary` line and `incomplete` (true when some review calls did not finish, so the findings may be partial). |
 | `review_instructions` | The findings as plain-text correction instructions, the same text as `lgtmaybe review --format agent` except for the closing line, which tells the agent to call the `review_instructions` tool again (not to run `lgtmaybe review`) to confirm its fixes. |
 
 | Argument | Meaning |
