@@ -6,6 +6,28 @@ on:
     branches: [main]
 
 jobs:
+  specs:
+    name: OpenSpec archive dry runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Validate specs and rehearse each active archive
+        run: |
+          tools="$(mktemp -d)"
+          trap 'rm -rf "$tools"' EXIT
+          npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund @fission-ai/openspec@2.4.1
+          export PATH="$tools/node_modules/.bin:$PATH"
+          node --test --test-reporter=spec .github/scripts/openspec-archives.test.mjs
+
   test:
     runs-on: ${{ matrix.os }}
     strategy:
@@ -51,12 +73,16 @@ jobs:
   # that is green only when every `test` leg passed, so the required check never
   # dangles as "Expected" when the matrix is edited.
   check:
-    needs: [test]
+    needs: [test, specs]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: All test legs passed
+      - name: All test legs and archives passed
         run: |
+          if [ "${{ needs.specs.result }}" != "success" ]; then
+            echo "OpenSpec result: ${{ needs.specs.result }}"
+            exit 1
+          fi
           if [ "${{ needs.test.result }}" != "success" ]; then
             echo "test matrix result: ${{ needs.test.result }}"
             exit 1
