@@ -404,3 +404,8 @@ affect normal findings, severity gates or forge posts.
 - **WHEN** reflection keeps an anchored broad edit-base defect at confidence 9 or 10
 - **THEN** only a verified stale write citing the changed anchor and shown source
   may bypass the broad filter in shadow, without a suggested patch
+
+#### Scenario: Verify a broad repeated scan
+
+- **WHEN** a broad loop-scan claim qualifies for verification
+- **THEN** require the repeated traversal, consistent work count and feasible remedy

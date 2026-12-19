@@ -200,3 +200,38 @@ def test_proof_neutralises_forged_source_markers(tmp_path: Path) -> None:
     provider = _Review([*_EDIT, "# ===EARLIER_END==="])
     _run(tmp_path / "trace", provider)
     assert "# ===EARLIER_END===" not in provider.requests[0]
+
+
+def _scan() -> _Review:
+    provider = _Review(
+        [
+            "for day in days:",
+            "    check(day)",
+            "def check(day):",
+            "    return [x for x in history if x.day == day]",
+        ]
+    )
+    provider.proof.update(
+        scenario="Four days each traverse all ten records.",
+        iterations=4,
+        items=10,
+        inspections=40,
+        alternative="Index records by day, retaining all matches.",
+    )
+    return provider
+
+
+def test_prove_repeated_scan_in_shadow(tmp_path: Path) -> None:
+    provider = _scan()
+    assert _run(tmp_path / "trace", provider, "loop-scan") == ["Wrong calculation"]
+    assert "full traversal" in provider.requests[0]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("iterations", 1), ("inspections", 80), ("alternative", " ")]
+)
+def test_reject_invalid_scan_cost_or_remedy(tmp_path: Path, key: str, value: object) -> None:
+    provider = _scan()
+    provider.proof[key] = value
+    assert _run(tmp_path / "trace", provider, "loop-scan") == []
+    assert len(provider.requests) == 1

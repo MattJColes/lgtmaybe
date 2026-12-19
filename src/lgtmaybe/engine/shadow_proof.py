@@ -20,6 +20,14 @@ from .redact import redact
 
 _log = get_logger(__name__)
 _TASKS = {
+    "loop-scan": """Prove a full traversal of the same growing collection on repeated
+iterations. Cite the outer loop, the reachable call chain and the inner scan. Reject
+single iterations, dead paths, unrelated scans, cached or indexed reads, disjoint
+partitions, tiny fixed collections and unshown helpers. In addition to scenario
+and evidence each proof MUST include integer iterations, items and inspections
+for one reachable example respecting all bounds (inspections = iterations * items),
+and a nonempty alternative describing a feasible way to preserve ordering, filtering
+and boundary conditions while avoiding those repeated scans.""",
     "edit-base": """Trace a stale write. Give the actual timeline of the original read,
 another author's intervening save, an autosave or refresh that advances the expected
 version independently of the stale contents, and the conditional update that accepts it.
@@ -69,6 +77,17 @@ class _Result(_Strict):
     proofs: list[_EditProof]
 
 
+class _ScanProof(_Proof):
+    iterations: int = Field(ge=2)
+    items: int = Field(ge=2)
+    inspections: int = Field(ge=4)
+    alternative: str
+
+
+class _ScanResult(_Strict):
+    proofs: list[_ScanProof]
+
+
 def _source(diff: str) -> tuple[str, dict[tuple[str, int], str], set[tuple[str, int]]]:
     shown = {}
     added = set()
@@ -95,6 +114,8 @@ def _grounded(proof: _Proof, finding: ReviewFinding, shown: dict[tuple[str, int]
             finding.line,
         ):
             return False
+    if isinstance(proof, _ScanProof) and proof.iterations * proof.items != proof.inspections:
+        return False
     cited = {(c.path, c.line) for c in proof.evidence}
     return (
         len(cited) >= 3
@@ -158,15 +179,16 @@ def verify_shadow(
     if count_tokens(system) + count_tokens(user) > cfg.batching.max_input_tokens:
         audit.emit("proof", status="over_budget", confirmed=[])
         return findings
+    schema = _ScanResult if check == "loop-scan" else _Result
     try:
         response = timed_complete(
             provider,
             [{"role": "system", "content": system}, {"role": "user", "content": user}],
             model=cfg.reflect_model or cfg.model,
             label=f"verify-{check}",
-            response_format=_Result,
+            response_format=schema,
         )
-        proofs = _Result.model_validate_json(response.text).proofs
+        proofs = schema.model_validate_json(response.text).proofs
     except Exception as exc:
         _log.warning("Shadow proof unavailable", extra={"reason": type(exc).__name__})
         audit.emit("proof", status="failed", confirmed=[])
