@@ -156,6 +156,7 @@ def test_shadow_requires_a_private_trace() -> None:
     ("check", "proof"),
     [
         ("edit-base", "intervening write"),
+        ("event-order", "two reachable events"),
     ],
 )
 def test_shadow_is_a_separate_review_only_in_the_trace(

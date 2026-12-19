@@ -386,3 +386,9 @@ affect normal findings, severity gates or forge posts.
 - **WHEN** the user selects `edit-base`
 - **THEN** the check asks for a shown intervening write and a stale edit accepted
   by a changed version guard, excluding rebased content and preserved tokens
+
+#### Scenario: A reordered collection changes the selected event
+
+- **WHEN** the user selects `event-order`
+- **THEN** the check asks for a reachable reversal that violates the consumer’s
+  chronological contract and changes its result
