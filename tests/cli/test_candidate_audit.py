@@ -327,3 +327,35 @@ def test_prior_shadow_result_is_not_added_twice(
     records = [r["record"] for r in map(json.loads, trace.splitlines()) if r["event"] == "shadow"]
     assert [r["ids"] for r in records if r.get("stage") == "returned"] == [[1], []]
     assert any(r.get("decision") == "same_site" for r in records)
+
+
+@pytest.mark.parametrize(
+    ("options", "decision"),
+    [
+        (("--no-structured-output",), "unavailable"),
+        (("--max-input-tokens", "10000"), "over_budget"),
+    ],
+)
+def test_skips_comparison_when_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: tuple[str, ...], decision: str
+) -> None:
+    class _LargePrior(_Compare):
+        def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+            if "Compare a shadow" in str(messages):
+                pytest.fail("unavailable comparison reached the provider")
+            result = super().complete(messages, model, **opts)
+            return result.model_copy(
+                update={"text": result.text.replace("from FakeProvider", "prior " * 15000)}
+            )
+
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        _LargePrior(""),
+        expected_count=1,
+        options=("--shadow-check", "event-order", "--no-reflect", *options),
+        second_file=True,
+    )
+    records = [r["record"] for r in map(json.loads, trace.splitlines()) if r["event"] == "shadow"]
+    assert [r["decision"] for r in records if r["event"] == "duplicate_check"] == [decision]
+    assert [r["ids"] for r in records if r.get("stage") == "returned"] == [[]]
