@@ -1558,7 +1558,8 @@ def _summarise(
         temperature_dropped=state.temperature_dropped,
         stack=ctx.stack,
     )
-    profiler.record_returned_findings(len(filtered))
+    if not (prepared.run.audit and prepared.run.audit.shadow):
+        profiler.record_returned_findings(len(filtered))
 
     notices = _build_notices(
         _NoticeState(

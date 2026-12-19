@@ -695,3 +695,31 @@ def test_proactive_includes_distant_helper_and_caller(
     assert any(
         "return 9090" in str(c["messages"]) and "8653" in str(c["messages"]) for c in provider.calls
     )
+
+
+def test_proactive_skips_without_reference_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = FakeProvider(findings=[])
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        options=("--shadow-check", "proactive-context", "--no-related-tests"),
+        line="x = compute_total()",
+    )
+    assert len(provider.calls) == 5
+    assert '"reason": "no_support"' in trace
+
+
+def test_shadow_keeps_delivered_profile_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile = tmp_path / "profile.json"
+    _review(
+        tmp_path,
+        monkeypatch,
+        _ShadowOnly(),
+        options=("--shadow-check", "edit-base", "--no-reflect", "--profile-json", str(profile)),
+    )
+    assert json.loads(profile.read_text(encoding="utf-8"))["returned_findings"] == 0
