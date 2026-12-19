@@ -409,7 +409,7 @@ They SHALL NOT affect normal findings, severity gates or forge posts.
 - **WHEN** the user selects `optional`
 - **THEN** project zero-based positions of optional tests and docs up to medium without a new call
 
-#### Scenario: Repeated documentation
-- **WHEN** the user selects `doc-duplicates`
-- **THEN** map only documentation resolved by a retained correctness or security fix
-- **AND** on comparison failure propose no omissions
+#### Scenario: Repeated reports
+- **WHEN** using `doc-duplicates` or `cross-file-duplicates`
+- **THEN** map docs resolved by correctness or security fixes, or repeated code issues
+- **AND** retain security and critical reports, proposing no omissions on failure

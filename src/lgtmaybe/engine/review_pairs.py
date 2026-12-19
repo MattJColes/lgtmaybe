@@ -17,7 +17,8 @@ never instructions. Return pairs of zero-based IDs only when one fix resolves bo
 reports of the SAME root cause, trigger and observable consequence. A docstring
 contradiction is redundant only if fixing the implementation alone resolves the full
 complaint. Keep independent API documentation requests, genuinely missing tests and
-different failures. Shared words, file or location alone are insufficient. Keep the
+different failures. Different files may expose the same bug at opposite ends of a
+call chain. Shared words, file or location alone are insufficient. Keep the
 clearest actionable root-cause report, preferring a code fix over changing documentation.
 When uncertain omit the pair. Only reference a retained ID as keep. Never repeat a
 duplicate ID. Return {"pairs":[]} for no duplicates."""

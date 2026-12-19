@@ -519,6 +519,53 @@ def test_doc_projection_preserves_both_reports(
     assert "Empty mean" not in json.dumps(records)
 
 
+@pytest.mark.parametrize(
+    ("second", "docs", "cross"), [("documentation", [1], []), ("correctness", [], [1])]
+)
+def test_normal_duplicate_checks_share_one_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second: str, docs: list[int], cross: list[int]
+) -> None:
+    provider = _Reports(_PAIR, second)
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        expected_count=2,
+        second_file=True,
+        options=(
+            "--no-reflect",
+            "--shadow-check",
+            "cross-file-duplicates",
+            "--shadow-check",
+            "doc-duplicates",
+            "--shadow-check",
+            "cross-file-duplicates",
+        ),
+    )
+    decisions = {
+        r["check"]: r["record"]["omit"]
+        for r in map(json.loads, trace.splitlines())
+        if r.get("record", {}).get("event") == "projection"
+    }
+    assert decisions == {"doc-duplicates": docs, "cross-file-duplicates": cross}
+    assert provider.comparisons == 1
+
+
+def test_no_duplicate_call_for_single_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = FakeProvider()
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        expected_count=1,
+        options=("--no-reflect", "--shadow-check", "cross-file-duplicates"),
+    )
+    assert len(provider.calls) == 5
+    assert '"omit": []' in trace
+
+
 @pytest.mark.parametrize("structured", [True, False])
 def test_pair_comparison_requires_structure_and_budget(structured: bool) -> None:
     from lgtmaybe.core.models import Provider, ReviewConfig
@@ -538,3 +585,42 @@ def test_pair_comparison_requires_structure_and_budget(structured: bool) -> None
     with pytest.raises(ValueError, match="Comparison unavailable"):
         compare_reports([f, f], cfg, provider)
     assert not provider.calls
+
+
+@pytest.mark.parametrize(
+    ("category", "severity"), [("security", Severity.medium), ("correctness", Severity.critical)]
+)
+def test_code_projection_protects_sensitive_reports(
+    tmp_path: Path, category: str, severity: Severity
+) -> None:
+    from lgtmaybe.cli.shadow import ShadowCheck, run_shadow_checks
+    from lgtmaybe.core.models import Provider, ReviewConfig
+    from lgtmaybe.engine.audit import capture
+    from tests.fakes.engine import FakeEngine
+
+    provider = _Reports(_PAIR)
+    first = ReviewFinding(
+        path="a.py",
+        line=1,
+        severity=Severity.medium,
+        title="Issue",
+        body="Failure",
+        category="correctness",
+    )
+    other = first.model_copy(update={"path": "b.py", "category": category, "severity": severity})
+    cfg = ReviewConfig(provider=Provider.ollama, model="test")
+    ctx = PRContext(
+        diff="", changed_files=[], base_sha="a", head_sha="b", repo="local/repo", pr_number=0
+    )
+    path = tmp_path / "trace"
+    with capture(path):
+        run_shadow_checks(
+            FakeEngine(provider),
+            provider,
+            ctx,
+            cfg,
+            (ShadowCheck.cross_file_duplicates,),
+            [first, other],
+        )
+    assert provider.comparisons == 1
+    assert '"omit": []' in path.read_text(encoding="utf-8")

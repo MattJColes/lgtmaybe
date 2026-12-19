@@ -4140,6 +4140,11 @@ Use `--shadow-check doc-duplicates` to compare documentation reports with
 correctness and security fixes. The trace maps each proposed omission to
 the retained position in `matches`. A failed comparison proposes no omissions.
 
+Use `--shadow-check cross-file-duplicates` for code findings at different
+locations, including different files. A single comparison covers both duplicate
+checks when requested together. It never projects removal of security or
+critical code findings. Combine the `omit` positions from completed checks only.
+
 Add `--shadow-check edit-base --audit-jsonl experiment.jsonl` to check
 whether a later write can silently advance an editor's expected version.
 This runs a separate model review after a complete local review. It reuses
