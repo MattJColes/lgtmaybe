@@ -89,6 +89,7 @@ def _provider(
     first: dict[str, object] | None = None,
     competing: dict[str, str] | None = None,
     boundary: int | None = None,
+    conversion: tuple[int | None, int | None] | None = None,
 ) -> FakeProvider:
     from lgtmaybe.engine.implementation import _Checks, _Claims
 
@@ -137,6 +138,11 @@ def _provider(
         )
         proof.update(second)
         extra[_Rechecks] = reply({"verdicts": [proof]})
+    if conversion is not None:
+        from lgtmaybe.engine.implementation import _Conversion
+
+        digits, power = conversion
+        extra[_Conversion] = reply(dict(source_digits=digits, target_digits=2, applied_power=power))
     if boundary is not None:
         from lgtmaybe.engine.implementation import _Comparisons
 
@@ -613,3 +619,53 @@ def test_split_only_competing_fields_in_same_support_file(actual: str, calls: in
     )
     review_focus(sources, diff, Focus.values, CFG, provider)
     assert len(provider.calls) == calls
+
+
+@pytest.mark.parametrize(
+    ("digits", "power", "keep"),
+    [(2, 0, False), (0, 0, True), (2, 2, True), (None, 0, True), (2, None, True)],
+)
+def test_currency_conversion_requires_wrong_scale(
+    digits: int | None, power: int | None, keep: bool
+) -> None:
+    provider = _provider(
+        conversion=(digits, power),
+        title="Currency conversion drops minor units",
+        first={
+            "trigger": "Convert at an exchange rate of 0.85",
+            "observed": "The exchange rate is applied directly to minor units.",
+        },
+    )
+    findings, _ = LLMReviewEngine(provider).review(_context(), CFG)
+    assert bool(findings) == keep
+
+
+@pytest.mark.parametrize(
+    ("decision", "match", "keep"),
+    [
+        ("duplicate", 0, False),
+        ("distinct", None, True),
+        ("duplicate", 3, True),
+        ("uncertain", None, True),
+    ],
+)
+def test_cross_file_duplicate_requires_a_valid_match(
+    decision: str, match: int | None, keep: bool
+) -> None:
+    from lgtmaybe.engine.engine import _new_run
+    from lgtmaybe.engine.run import _RunState
+    from lgtmaybe.engine.shadow_duplicates import distinct_implementation
+
+    first = review_focus(SOURCES, DIFF, Focus.values, CFG, _provider())[0]
+    second = first.model_copy(
+        update={"path": "app/budget.py", "line": 2, "title": "Zero ignored at caller"}
+    )
+    provider = FakeProvider(
+        result=ProviderResult(
+            text=json.dumps(dict(decision=decision, match=match)), input_tokens=10, output_tokens=20
+        )
+    )
+    run = _new_run(CFG, _context(), provider, _RunState(), (None, None), can_fetch=False)
+    expected = [first, second] if keep else [first]
+    assert distinct_implementation([first, second], [first, second], run) == expected
+    assert len(provider.calls) == 1
