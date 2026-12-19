@@ -510,7 +510,7 @@ gets a run-local ID. Compare the surviving IDs at each stage to see where a
 finding disappeared. Reflection verdicts include confidence, deferral and
 the broad flag. A missing `run_finished` means the trace is incomplete.
 
-Treat the file as private. It includes redacted finding text and paths,
+Treat the file as private. It includes [redacted](../reference/glossary.md#redaction) finding text and paths,
 including suggestions that never appeared in the review. Keep
 `--profile-json` in a separate file for model names, usage and errors.
 

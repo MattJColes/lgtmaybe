@@ -7,20 +7,18 @@ import pytest
 from click.testing import CliRunner
 
 import lgtmaybe.cli as cli
-from lgtmaybe.core.models import PRContext, ProviderResult, ReflectionResult
+from lgtmaybe.core.models import (
+    PRContext,
+    ProviderResult,
+    ReflectionResult,
+    ReviewFinding,
+    Severity,
+)
+from lgtmaybe.core.ports import Message
 from tests.fakes import FakeProvider
 
 
-def test_trace_follows_same_line_candidates_through_broad_filter(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    verdict = ProviderResult(
-        input_tokens=1,
-        output_tokens=2,
-        text='{"verdicts":[{"index":0,"keep":true,"broad":true,"confidence":8}]}',
-    )
-    provider = FakeProvider(results_by_schema={ReflectionResult: verdict})
+def _review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> str:
     ctx = PRContext(
         diff="diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+x = 1\n",
         changed_files=["a.py"],
@@ -47,8 +45,22 @@ def test_trace_follows_same_line_candidates_through_broad_filter(
         ],
     )
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == []
-    rows = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
+    assert "_audit_id" not in result.stdout
+    return target.read_text(encoding="utf-8")
+
+
+def test_trace_follows_same_line_candidates_through_broad_filter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    verdict = ProviderResult(
+        input_tokens=1,
+        output_tokens=2,
+        text='{"verdicts":[{"index":0,"keep":true,"broad":true,"confidence":8}]}',
+    )
+    provider = FakeProvider(results_by_schema={ReflectionResult: verdict})
+    trace = _review(tmp_path, monkeypatch, provider)
+    rows = [json.loads(line) for line in trace.splitlines()]
     candidates = [r for r in rows if r["event"] == "candidate"]
     assert len({r["id"] for r in candidates}) == len(candidates) == 5
     assert candidates[0]["finding"]["title"] == "canned finding"
@@ -89,3 +101,35 @@ def test_trace_cannot_be_overwritten_by_profile(tmp_path: Path) -> None:
     )
     assert "different files" in result.output
     assert not Path(path).exists()
+
+
+def test_trace_redacts_finding_text_before_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = 'password = "test-only-placeholder"'
+    finding = ReviewFinding(
+        path="a.py",
+        line=1,
+        severity=Severity.low,
+        title="Example",
+        body=secret,
+        suggestion=secret,
+        failure_scenario=secret,
+    )
+    trace = _review(tmp_path, monkeypatch, FakeProvider(findings=[finding]))
+    assert "test-only-placeholder" not in trace
+    assert "[REDACTED]" in trace
+
+
+class _Timeout(FakeProvider):
+    def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        if "owasp" in str(messages).lower():
+            raise TimeoutError("review timeout")
+        return super().complete(messages, model, **opts)
+
+
+def test_one_failed_lens_marks_trace_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace = _review(tmp_path, monkeypatch, _Timeout(findings=[]))
+    assert json.loads(trace.splitlines()[-1])["status"] == "partial"
