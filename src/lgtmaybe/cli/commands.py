@@ -578,7 +578,7 @@ local_diff_options = _stack(
     "--shadow-check",
     type=click.Choice([check.value for check in ShadowCheck]),
     multiple=True,
-    help="Run a separate experimental review only in --audit-jsonl. Repeat for more checks.",
+    help="Record an experimental check only in --audit-jsonl. Repeat for more checks.",
 )
 @click.option(
     "--audit-jsonl",

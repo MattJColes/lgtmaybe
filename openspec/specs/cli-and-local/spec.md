@@ -376,40 +376,39 @@ major.
 ### Requirement: Local shadow checks
 
 An explicitly requested local shadow check SHALL require an audit file and run
-separately after a complete review. It SHALL report redacted candidates, stages
+separately after a complete review. It SHALL report projections or redacted candidates, stages
 and completion status in its own trace namespace. Shadow results SHALL NOT
 affect normal findings, severity gates or forge posts.
 <!-- anchor: cli.shadow-checks -->
 
 #### Scenario: A refreshed edit token bypasses conflict detection
-
 - **WHEN** the user selects `edit-base`
 - **THEN** the check asks for a shown intervening write and a stale edit accepted
   by a changed version guard, excluding rebased content and preserved tokens
 
 #### Scenario: A reordered collection changes the selected event
-
 - **WHEN** the user selects `event-order`
 - **THEN** the check asks for a reachable reversal that violates the consumer’s
   chronological contract and changes its result
 
 #### Scenario: A loop repeatedly scans through helper calls
-
 - **WHEN** the user selects `loop-scan`
 - **THEN** the check requires a shown repeated traversal, its aggregate cost and
   a feasible alternative that preserves behavior
 
 #### Scenario: Verify a broad stale edit
-
 - **WHEN** reflection keeps an anchored broad edit-base defect at confidence 9 or 10
 - **THEN** only a verified stale write citing the changed anchor and shown source
   may bypass the broad filter in shadow, without a suggested patch
 
 #### Scenario: Verify a broad repeated scan
-
 - **WHEN** reflection keeps an anchored broad loop-scan claim at confidence 8 or higher
 - **THEN** require one cited invocation with repeated full scans, consistent cost and a feasible remedy
 
 #### Scenario: A shadow check repeats an existing report
 - **WHEN** a shadow finding overlaps an existing finding at the same site or across files
 - **THEN** only distinct additions survive and the original review stays unchanged
+
+#### Scenario: Optional suggestions
+- **WHEN** the user selects `optional`
+- **THEN** project zero-based positions of optional tests and docs up to medium without a new call

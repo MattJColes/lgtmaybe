@@ -11,6 +11,7 @@ from lgtmaybe.engine.audit import CandidateAudit, current_audit
 
 
 class ShadowCheck(StrEnum):
+    optional = "optional"
     edit_base = "edit-base"
     event_order = "event-order"
     loop_scan = "loop-scan"
@@ -61,6 +62,12 @@ def run_shadow_checks(
         raise ValueError("--shadow-check requires --audit-jsonl")
     prior = list(normal)
     for check in dict.fromkeys(checks):
+        if check == ShadowCheck.optional:
+            shadow = CandidateAudit(audit.stream, shadow=check.value)
+            omit = audit.optional_positions(normal)
+            shadow.emit("projection", omit=omit)
+            shadow.emit("run_finished", status="completed")
+            continue
         lens = CustomLens(id=check.value, instructions=_INSTRUCTIONS[check])
         isolated = cfg.model_copy(
             update={
