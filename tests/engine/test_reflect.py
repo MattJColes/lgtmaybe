@@ -414,6 +414,18 @@ def test_reflect_prompt_asks_for_broad_flag() -> None:
     assert "broad" in system
 
 
+def test_reflection_distinguishes_a_local_simplification_from_a_contract_change() -> None:
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_HIGH], _CTX, _CFG, provider)
+
+    system = " ".join(provider.calls[0]["messages"][0]["content"].split())
+    assert 'set "broad" to false' in system
+    assert "preserves the public contract, validation and error behaviour" in system
+    assert "removing a public parameter is broad" in system
+    assert "Drop advice that would bypass required validation" in system
+
+
 def test_reflection_uses_reflect_model_when_set() -> None:
     """A configured reflect_model is the model passed to the reflection call,
     overriding the review model."""
