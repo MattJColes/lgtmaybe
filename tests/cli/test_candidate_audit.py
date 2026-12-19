@@ -427,3 +427,76 @@ def test_optional_projection_only_in_trace(
         {"event": "projection", "omit": expected},
         {"event": "run_finished", "status": "completed"},
     ]
+
+
+class _Reports(FakeProvider):
+    def __init__(self, answer: str, second: str = "documentation") -> None:
+        super().__init__()
+        self.answer = answer
+        self.second = second
+        self.comparisons = 0
+
+    def complete(self, messages: list[Message], model: str, **opts: object) -> ProviderResult:
+        prompt = str(messages)
+        if "Compare the final findings" in prompt:
+            self.comparisons += 1
+            if self.answer == "timeout":
+                raise TimeoutError
+            return ProviderResult(text=self.answer, input_tokens=1, output_tokens=1)
+        findings = []
+        if "## Correctness & logic" in prompt:
+            findings.append(dict(path="a.py", category="correctness", title="Fix empty mean"))
+            if self.second == "correctness":
+                findings.append(
+                    dict(path="b.py", category=self.second, title="Caller divides by zero")
+                )
+        if "## Supporting artefacts" in prompt and self.second == "documentation":
+            findings.append(dict(path="b.py", category=self.second, title="Docs promise zero"))
+        data = [
+            dict(
+                **f,
+                line=1,
+                severity="medium",
+                body="Empty mean divides by zero.",
+                failure_scenario="Empty input raises instead of returning zero.",
+            )
+            for f in findings
+        ]
+        return ProviderResult(text=json.dumps({"findings": data}), input_tokens=1, output_tokens=1)
+
+
+_PAIR = '{"pairs":[{"keep":0,"duplicate":1,"reason":"Empty mean"}]}'
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "omit"),
+    [
+        (_PAIR, "completed", [1]),
+        ('{"pairs":[]}', "completed", []),
+        (_PAIR.replace('"duplicate":1', '"duplicate":8'), "failed", []),
+        (_PAIR.replace('"duplicate":1', '"duplicate":0'), "failed", []),
+        ("timeout", "failed", []),
+        ("bad json", "failed", []),
+    ],
+)
+def test_doc_projection_preserves_both_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, status: str, omit: list[int]
+) -> None:
+    provider = _Reports(answer)
+    trace = _review(
+        tmp_path,
+        monkeypatch,
+        provider,
+        expected_count=2,
+        second_file=True,
+        options=("--no-reflect", "--shadow-check", "doc-duplicates"),
+    )
+    records = [
+        r["record"]
+        for r in map(json.loads, trace.splitlines())
+        if r.get("check") == "doc-duplicates"
+    ]
+    assert provider.comparisons == 1
+    assert records[0]["omit"] == omit
+    assert records[-1]["status"] == status
+    assert "Empty mean" not in json.dumps(records)

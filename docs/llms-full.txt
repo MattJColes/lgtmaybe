@@ -4136,6 +4136,10 @@ and documentation suggestions among the final findings. The private
 `projection` record lists zero-based output positions in `omit`. The normal
 review keeps every comment. This check reuses reflection without another call.
 
+Use `--shadow-check doc-duplicates` to compare documentation reports with
+correctness and security fixes. The trace maps each proposed omission to
+the retained position in `matches`. A failed comparison proposes no omissions.
+
 Add `--shadow-check edit-base --audit-jsonl experiment.jsonl` to check
 whether a later write can silently advance an editor's expected version.
 This runs a separate model review after a complete local review. It reuses
