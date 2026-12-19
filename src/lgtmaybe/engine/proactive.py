@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import replace
-from itertools import islice
+from itertools import islice, zip_longest
 
 from lgtmaybe.core.diff import is_reviewable
 from lgtmaybe.core.diffparse import walk_diff
@@ -20,7 +20,29 @@ from .redact import redact
 from .related_tests import ReferenceCorpus, changed_symbols, is_test_path
 from .stages import passes_path_filters
 
-_CALL = re.compile(r"\b([A-Za-z_][A-Za-z_0-9]{4,})\s*\(")
+_CALL = re.compile(r"\b([A-Za-z_][A-Za-z_0-9]{3,})\b\]?\s*\(")
+_WORD = re.compile(r"\b[A-Za-z_][A-Za-z_0-9]{3,}\b")
+_KEYWORDS = {
+    "return",
+    "else",
+    "from",
+    "import",
+    "function",
+    "self",
+    "this",
+    "with",
+    "const",
+    "catch",
+    "while",
+    "switch",
+    "case",
+    "true",
+    "false",
+    "None",
+    "null",
+    "async",
+    "await",
+}
 _MAX_TOKENS = 4000
 
 
@@ -30,9 +52,16 @@ class NoSupport(Exception):
 
 def _targets(diff: str, ctx: PRContext) -> dict[str, list[str]]:
     names = changed_symbols(diff, ctx.file_contents)
+    nearby: dict[str, list[str]] = defaultdict(list)
     for path, kind, _, _, text in walk_diff(diff):
-        if kind == "+" and not is_test_path(path) and block_kinds_for_path(path):
-            names.setdefault(path, []).extend(_CALL.findall(text))
+        if kind == "-" or is_test_path(path) or not block_kinds_for_path(path):
+            continue
+        if text.lstrip().startswith(("#", "//", "/*")):
+            continue
+        group = names if kind == "+" else nearby
+        group.setdefault(path, []).extend(n for n in _CALL.findall(text) if n not in _KEYWORDS)
+    for path, calls in nearby.items():
+        names.setdefault(path, []).extend(calls)
     return names
 
 
@@ -63,19 +92,48 @@ def _sources(
             yield path, symbols
 
 
+def _sites(lines: list[str], names: set[str], changed: set[int]) -> list[int]:
+    # A later use of a changed value can explain the effect beyond the diff window.
+    values = {
+        word
+        for n in changed
+        if 1 <= n <= len(lines)
+        for word in _WORD.findall(lines[n - 1])
+        if word not in _KEYWORDS
+    }
+    values.update(names)
+    ranked = []
+    for number, line in enumerate(lines, 1):
+        if number in changed or line.lstrip().startswith(("#", "//", "/*", "import ", "from ")):
+            continue
+        words = set(_WORD.findall(line))
+        matches = words & values
+        if not matches:
+            continue
+        calls = set(_CALL.findall(line))
+        ranked.append((not bool(calls & names), not bool(calls), -len(matches), number))
+    return [row[-1] for row in sorted(ranked)]
+
+
 def _excerpts(text: str, path: str, names: set[str], changed: set[int]) -> Iterator[str]:
     lines = text.splitlines()
-    refs = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names))) + r")\b")
     defs = named_definitions(text, path)
-    for _, start, end in sorted(defs, key=lambda d: (d[0] not in names, d[2] - d[1])):
-        if any(start <= n <= end for n in changed):
+    # Include decorators and signatures. Keep unchanged parts of edited functions eligible.
+    definitions = [start for name, start, _ in defs if name.strip("[]") in names]
+    selected: list[tuple[int, int]] = []
+    for site in definitions + _sites(lines, names, changed):
+        start, end = max(1, site - 10), min(len(lines), site + 15)
+        if any(lo <= site <= hi for lo, hi in selected):
             continue
-        body = lines[start - 1 : end]
-        hit = next((i for i, line in enumerate(body) if refs.search(line)), None)
-        if hit is None:
+        for lo, hi in selected:
+            if hi < site:
+                start = max(start, hi + 1)
+            else:
+                end = min(end, lo - 1)
+        if all(n in changed for n in range(start, end + 1)):
             continue
-        offset = max(0, hit - 8)
-        yield f"Lines from {start + offset}:\n" + "\n".join(body[offset : offset + 36])
+        selected.append((start, end))
+        yield f"Lines from {start}:\n" + "\n".join(lines[start - 1 : end])
 
 
 def support_lenses(
@@ -96,18 +154,24 @@ def support_lenses(
         if kind == "+":
             changed[path].add(line)
     budget = min(_MAX_TOKENS, cfg.batching.max_input_tokens // 8)
+    windows: dict[str, list[str]] = {}
+    for path, names in _sources(_targets(diff, ctx), corpus, cfg):
+        text = ctx.file_contents.get(path) or corpus.read(path)
+        if text:
+            snippets = _excerpts(redact(text), path, names, changed[path])
+            windows[redact(path)] = list(islice(snippets, 4))
+
+    # Give each file a chance before spending the rest on secondary sites.
     files: dict[str, str] = {}
     block = ""
-    for path, names in _sources(_targets(diff, ctx), corpus, cfg):
-        text = corpus.read(path)
-        if not text:
-            continue
-        for snippet in islice(_excerpts(redact(text), path, names, changed[path]), 4):
-            proposal = {**files, redact(path): snippet}
-            candidate = wrap_context(proposal, outlined=True)
+    for row in zip_longest(*windows.values()):
+        for key, snippet in zip(windows, row, strict=True):
+            if snippet is None:
+                continue
+            content = f"{files[key]}\n\n{snippet}" if key in files else snippet
+            candidate = wrap_context({**files, key: content}, outlined=True)
             if count_tokens(candidate) <= budget:
-                files, block = proposal, candidate
-                break
+                files[key], block = content, candidate
     audit.emit("support", paths=list(files), tokens=count_tokens(block))
     if not block:
         raise NoSupport

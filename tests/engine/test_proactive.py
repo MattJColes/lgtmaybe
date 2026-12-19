@@ -1,0 +1,99 @@
+"""Exercise the private selector on real source files, without a model."""
+
+import io
+import json
+from pathlib import Path
+
+from lgtmaybe.core.models import PRContext, Provider, ReviewConfig
+from lgtmaybe.engine.audit import CandidateAudit, current_audit
+from lgtmaybe.engine.compress import count_tokens
+from lgtmaybe.engine.lenses import _Lens
+from lgtmaybe.engine.proactive import support_lenses
+from lgtmaybe.engine.related_tests import build_reference_corpus
+
+
+def _support(root: Path, patch: str, source: str) -> str:
+    path = "service.py"
+    (root / path).write_text(source, encoding="utf-8")
+    diff = f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{patch}"
+    ctx = PRContext(
+        diff=diff,
+        file_contents={path: source},
+        changed_files=[path],
+        base_sha="a",
+        head_sha="b",
+        repo="local/test",
+        pr_number=0,
+    )
+    stream = io.StringIO()
+    token = current_audit.set(CandidateAudit(stream, shadow="proactive-context"))
+    try:
+        lens = _Lens(id="proactive-context", user_block="task")
+        (result,) = support_lenses(
+            [lens],
+            [(path, diff)],
+            ctx,
+            ReviewConfig(provider=Provider.ollama, model="offline"),
+            build_reference_corpus(lambda: root),
+        )
+    finally:
+        current_audit.reset(token)
+    block = result.user_block.removesuffix("\n\ntask")
+    assert count_tokens(block) == json.loads(stream.getvalue())["record"]["tokens"] <= 4000
+    return block
+
+
+def test_unchanged_use_deep_inside_modified_function(tmp_path: Path) -> None:
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n def send():\n+    recipient = preferred()\n",
+        "def send():\n    recipient = preferred()\n"
+        + "    pass\n" * 70
+        + "    deliver(recipient)\n",
+    )
+    assert "deliver(recipient)" in block
+
+
+def test_unchanged_neighbor_leads_to_second_definition(tmp_path: Path) -> None:
+    patch = "@@ -1 +1,2 @@\n+reserve_order()\n submit_order()\n"
+    source = "reserve_order()\nsubmit_order()\n" + "\n" * 50
+    source += "def reserve_order():\n    return 413\n" + "\n" * 50
+    source += "def submit_order():\n    return 946\n"
+    block = _support(tmp_path, patch, source)
+    assert "return 413" in block and "return 946" in block
+
+
+def test_call_site_beats_earlier_mention(tmp_path: Path) -> None:
+    (tmp_path / "consumer.py").write_text(
+        "def run():\n    # finalize_order is called below\n"
+        + "    pass\n" * 90
+        + "    return finalize_order(checkout)\n",
+        encoding="utf-8",
+    )
+    block = _support(tmp_path, "@@ -0,0 +1 @@\n+finalize_order(cart)\n", "finalize_order(cart)\n")
+    assert "return finalize_order(checkout)" in block
+
+
+def test_nearby_windows_keep_both_operations_without_repeating_lines(tmp_path: Path) -> None:
+    (tmp_path / "consumer.py").write_text(
+        "pass\n" * 15 + "finalize_order(first)\n" + "pass\n" * 19 + "finalize_order(second)\n",
+        encoding="utf-8",
+    )
+    block = _support(tmp_path, "@@ -0,0 +1 @@\n+finalize_order(cart)\n", "finalize_order(cart)\n")
+    assert "finalize_order(second)" in block
+    assert block.count("pass\n") == 29
+
+
+def test_nearby_call_finds_external_helpers_within_shared_budget(tmp_path: Path) -> None:
+    for name in ("alpha", "bravo", "charlie"):
+        (tmp_path / f"{name}.py").write_text(
+            f"def submit_order():\n    return '{name}" + " token" * 1700 + "'\n",
+            encoding="utf-8",
+        )
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n+reserve_order()\n submit_order()\n",
+        "reserve_order()\nsubmit_order()\n",
+    )
+    assert "alpha.py" in block and "bravo.py" in block
+    assert "charlie.py" not in block

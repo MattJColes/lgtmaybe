@@ -423,3 +423,8 @@ The local proactive check SHALL use bounded supporting code only in shadow mode.
 - **THEN** only the shadow lens receives a redacted, delimited block of supporting
   source excerpts capped at 4,000 tokens and one eighth of the input budget
 - **AND** unavailable evidence skips the extra review and no finding changes normal output
+
+#### Scenario: Supporting operations across edits
+- **WHEN** the diff shows added calls or nearby unchanged calls
+- **THEN** consider definitions and uses, including unchanged operations in edited functions
+- **AND** prefer calls over plain mentions and allow multiple non-overlapping excerpts per file
