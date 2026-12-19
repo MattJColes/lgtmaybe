@@ -50,8 +50,9 @@ class NoSupport(Exception):
     """No evidence was available for an additional review."""
 
 
-def _targets(diff: str, ctx: PRContext) -> tuple[dict[str, list[str]], set[str]]:
+def _targets(diff: str, ctx: PRContext) -> tuple[dict[str, list[str]], set[str], set[str]]:
     names = changed_symbols(diff, ctx.file_contents)
+    functions = {name for group in names.values() for name in group}
     nearby: dict[str, list[str]] = defaultdict(list)
     for path, kind, _, _, text in walk_diff(diff):
         if kind == "-" or is_test_path(path) or not block_kinds_for_path(path):
@@ -64,7 +65,7 @@ def _targets(diff: str, ctx: PRContext) -> tuple[dict[str, list[str]], set[str]]
     direct = {name for group in names.values() for name in group}
     for path, calls in nearby.items():
         names.setdefault(path, []).extend(calls)
-    return names, direct
+    return names, direct, functions
 
 
 def _sources(
@@ -250,7 +251,11 @@ def _trim(window: _Window, visible: set[int]) -> _Window:
 
 
 def _pack(
-    items: list[tuple[str, _Window]], budget: int, prior: dict[str, str] | None = None
+    items: list[tuple[str, _Window]],
+    budget: int,
+    prior: dict[str, str] | None = None,
+    *,
+    compact: bool = False,
 ) -> tuple[dict[str, str], str, list[tuple[str, _Window]]]:
     files: dict[str, str] = dict(prior or {})
     block = ""
@@ -261,7 +266,8 @@ def _pack(
             continue
         snippet = f"Lines from {start}:\n" + "\n".join(lines)
         content = f"{files[key]}\n\n{snippet}" if key in files else snippet
-        candidate = wrap_context({**files, key: content}, outlined=True)
+        updated = {**files, key: content}
+        candidate = wrap_context(updated, outlined=not compact, excerpts=compact)
         if count_tokens(candidate) <= budget:
             files[key], block = content, candidate
             accepted.append((key, window))
@@ -270,7 +276,7 @@ def _pack(
 
 def _reclaim(
     windows: dict[str, list[_Window]], visible: dict[str, set[int]], budget: int
-) -> tuple[dict[str, str], str]:
+) -> tuple[dict[str, str], str, list[tuple[str, _Window]]]:
     items = [
         (key, w)
         for row in zip_longest(*windows.values())
@@ -281,12 +287,30 @@ def _reclaim(
     # Give existing evidence priority over newly affordable excerpts.
     ordered = accepted + [item for item in items if item not in accepted]
     trimmed = [(key, _trim(w, visible.get(key, set()))) for key, w in ordered]
-    if trimmed == ordered:
-        return files, block
-    new_files, new_block, kept = _pack(trimmed, budget)
-    if any(item[1][1] and item not in kept for item in trimmed[: len(accepted)]):
-        return files, block
-    return new_files, new_block
+    if trimmed != ordered:
+        new_files, new_block, kept = _pack(trimmed, budget)
+        if all(not item[1][1] or item in kept for item in trimmed[: len(accepted)]):
+            return new_files, new_block, [item for item in trimmed if item not in kept]
+    return files, block, trimmed[len(accepted) :]
+
+
+def _call_excerpts(
+    missed: list[tuple[str, _Window]], files: dict[str, str], functions: set[str]
+) -> list[tuple[str, _Window]]:
+    # Recover a call and its immediate context without evicting any allocated lines.
+    result = []
+    for key, (start, lines) in missed:
+        if key not in files:
+            continue
+        for i, line in enumerate(lines):
+            binding = _BINDING.match(line.lstrip())
+            if line.lstrip().startswith(("#", "//", "/*")) or (binding and binding[1] in functions):
+                continue
+            if functions.intersection(_CALL.findall(line)):
+                offset = max(0, i - 3)
+                result.append((key, (start + offset, lines[offset : i + 4])))
+                break
+    return result
 
 
 def support_lenses(
@@ -311,7 +335,7 @@ def support_lenses(
     windows: dict[str, list[_Window]] = {}
     links = _relations(ctx, changed)
     extras: list[tuple[str, _Window]] = []
-    targets, direct = _targets(diff, ctx)
+    targets, direct, functions = _targets(diff, ctx)
     for path, names in _sources(targets, direct, corpus, cfg):
         text = ctx.file_contents.get(path) or corpus.read(path)
         if text:
@@ -327,11 +351,14 @@ def support_lenses(
     for path, kind, _, line, _ in walk_diff("\n".join(patch for _, patch in expanded)):
         if kind != "-":
             visible[redact(path)].add(line)
-    files, block = _reclaim(windows, visible, budget)
+    files, block, missed = _reclaim(windows, visible, budget)
     # Preserve all prior selections, including those admitted after trimming.
     if extras and count_tokens(block) < budget:
         additions = [(key, _trim(w, visible.get(key, set()))) for key, w in extras]
         files, extended, _ = _pack(additions, budget, files)
+        block = extended or block
+    if functions and (calls := _call_excerpts(missed, files, functions)):
+        files, extended, _ = _pack(calls, budget, files, compact=True)
         block = extended or block
     audit.emit("support", paths=list(files), tokens=count_tokens(block))
     if not block:
