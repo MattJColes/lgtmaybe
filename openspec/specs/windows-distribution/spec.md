@@ -28,11 +28,14 @@ Each release SHALL build a Windows x86_64 portable `lgtmaybe.exe` with Python
 3.13, bundle the package and litellm data needed at runtime plus ast-grep, and
 attach the versioned artifact only after CLI smoke commands and a Defender
 scan with updated signatures pass. The executable MUST NOT bundle optional
-cloud authentication dependencies. The packaging environment MUST compile the
-locked PyInstaller bootloader from source without reusing a cached wheel, and
-the executable MUST disable optional UPX compression.
-Defender MUST be active while the CLI smoke commands unpack and run the bundle.
+cloud authentication dependencies. Defender MUST be active while the CLI smoke
+commands unpack and run the bundle.
 <!-- anchor: windows.executable -->
+
+#### Scenario: Reproducible packaging
+- **WHEN** building the Windows bundle
+- **THEN** compile the locked PyInstaller bootloader from source without
+  cached wheels and disable optional UPX compression
 
 #### Scenario: a lazy import is absent from the bundle
 - **WHEN** the built executable cannot run the required CLI smoke commands

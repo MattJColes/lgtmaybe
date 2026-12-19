@@ -14,14 +14,12 @@ and triage in `static-analysis-and-triage`.
 
 ### Requirement: The pipeline degrades loudly, never silently
 
-`LLMReviewEngine.review` SHALL run the stages in order and, whenever any lens
-call fails or is skipped, return partial results with a notice plus a hidden
-incomplete marker — never a silent LGTM. A call skipped past either soft
-whole-review ceiling — the deadline (`max_review_seconds`) or the billable-token
-budget (`max_review_tokens`, off by default) — counts as a failed call, so the
-ceilings are contributors to that notice rather than its only source. Any
-stage failure surfaces to the caller, as does reviewable code that no
-configured lens could run over (e.g. `categories: [spec]` with no matching spec).
+`LLMReviewEngine.review` SHALL run stages in order. Failed or skipped lens
+calls yield partial results with a notice and hidden incomplete marker. This
+includes calls past soft limits (`max_review_seconds` or billable
+`max_review_tokens`, off by default). Surface stage failures and reviewable
+code no configured lens can review (e.g. `categories: [spec]` without a
+matching spec).
 <!-- anchor: engine.review -->
 
 #### Scenario: a lens call fails
@@ -72,13 +70,15 @@ is disjoint from the summary, finding, reviewed and incomplete markers.
 ### Requirement: Per-lens fan-out through one bounded executor
 
 Every `(batch, lens)` call SHALL run through one global bounded executor sized
-by `max_concurrency` (auto: six, every provider). The
-executor size SHALL determine only how the preset's calls are scheduled, never
-how many there are. The rescue wave and the oversized-batch split each run in a
-pool of their own, entered only after the fan-out's has closed or from a worker
-that is already blocked — a worker that submits to its own pool and waits on the
-result deadlocks once that pool saturates.
+by `max_concurrency` (auto: six, every provider). The executor size SHALL
+determine only how the preset's calls are scheduled, never how many there are.
 <!-- anchor: engine.fan-out -->
+
+#### Scenario: Avoiding saturated pool deadlock
+- **WHEN** rescuing calls after fan-out closes or splitting an oversized batch
+  from a blocked worker
+- **THEN** each uses a separate pool so no worker waits for work queued to its
+  own pool
 
 #### Scenario: parallel-capable default review
 - **WHEN** a fast review uses cloud auto-concurrency
@@ -128,16 +128,19 @@ interrupt first, and a run with no failures SHALL cost no extra calls.
 
 ### Requirement: An unparseable reply is reformatted once
 
-A review reply that could not be parsed into findings SHALL be sent back to the
-model exactly once — carrying the reply and the output schema, and no diff —
-asking for it in the required shape. This is a different request from the one
-that failed, which is why it is not the identical re-run the rescue wave
-forbids. It SHALL be skipped for a truncated or empty reply, SHALL re-check
-every ceiling first, SHALL never reformat its own output, and SHALL be able only
-to ADD findings: any failure leaves the call's existing failure reason intact.
-A reformatted lens SHALL count as complete and SHALL be named in the summary,
-since a model that needs this is not honouring the schema.
+A review reply that could not be parsed into findings SHALL be sent back to
+the model exactly once — carrying the reply and the output schema, and no diff
+— asking for it in the required shape. This is a different request from the
+one that failed, which is why it is not the identical re-run the rescue wave
+forbids. A reformatted lens SHALL count as complete and SHALL be named in the
+summary, since a model that needs this is not honouring the schema.
 <!-- anchor: engine.repair -->
+
+#### Scenario: Guarding the reformat
+- **WHEN** considering repair
+- **THEN** skip truncated or empty replies, recheck all ceilings first and
+  never reformat a repair. Only add findings and preserve the original failure
+  reason on any failure.
 
 #### Scenario: the model answers in prose
 - **WHEN** a lens returns a complete review in the wrong wrapper
@@ -156,17 +159,20 @@ since a model that needs this is not honouring the schema.
 
 ### Requirement: A schema-bound parse failure is re-asked without the schema
 
-A parse failure on a call that sent the provider's JSON schema SHALL be re-asked
-once with the schema omitted, when the reformat above could not recover it.
-This is the last of three structured-output fallbacks and the only one the
-adapter cannot detect for itself: a reply that is non-empty and well-formed on
-the wire, but is not findings, looks like a clean success from there. It SHALL
-run only after the reformat, which is an order of magnitude cheaper; SHALL never
-re-ask its own output; and SHALL re-check every ceiling first. A re-run that
-parses SHALL mark that model so later calls skip the schema, and SHALL be named
-in the summary; a re-run that fails SHALL mark nothing, since one bad reply does
-not prove a broken schema mode.
+A parse failure on a call that sent the provider's JSON schema SHALL be
+re-asked once with the schema omitted, when the reformat above could not
+recover it. This is the last of three structured-output fallbacks and the only
+one the adapter cannot detect for itself: a reply that is non-empty and
+well-formed on the wire, but is not findings, looks like a clean success from
+there.
 <!-- anchor: engine.schemaless-retry -->
+
+#### Scenario: Retry safeguards
+- **WHEN** a reformat (an order of magnitude cheaper) has failed and all
+  ceilings are rechecked
+- **THEN** never re-ask a retry's own output. If the retry parses, mark that
+  model to skip schema later and name the retry in the summary. Failure marks
+  nothing because one bad reply cannot prove broken schema mode.
 
 #### Scenario: the model's JSON mode produces unreadable replies
 - **WHEN** a lens returns non-empty prose under `response_format` and the
@@ -191,10 +197,13 @@ path/line/side, so overlapping lenses never post the same comment twice. The
 merge SHALL run after suppression and the evidence gate, so a copy those drop
 never displaces its location's surviving finding. At a shared key the merge
 SHALL prefer an anchored finding over an unanchored one, because an unanchored
-line is the model's guess. Scan findings SHALL also be
-keyed on their title, so distinct tool hits never merge with each other or with
-a model finding.
+line is the model's guess.
 <!-- anchor: engine.dedupe -->
+
+#### Scenario: Separate tool hits
+- **WHEN** merging scan findings
+- **THEN** also key on title so distinct hits never merge with one another or
+  with model findings
 
 #### Scenario: two lenses flag the same line
 - **WHEN** security and correctness both return a finding on one line
@@ -247,13 +256,11 @@ on every host.
 
 ### Requirement: Oversized single files are skipped and named
 
-A file whose own patch exceeds `max_file_diff_lines` SHALL be dropped in the
-same stage as the skip and path filters — before batching, so no model call and
-no recursive walk ever sees it — and every dropped path SHALL be named in the
-summary notice, because a silent drop reads as "everything was covered". The
-skip SHALL NOT count towards `max_files`, exactly like a lockfile skip. `0`
-disables the cap. This is the deterministic backstop for generated content the
-name-based filter cannot recognise.
+A patch over `max_file_diff_lines` SHALL be dropped with skip and path filters
+before batching so no model call or recursive walk sees it. Name every dropped
+path in the summary notice to disclose incomplete coverage. Like a lockfile
+skip it does not count towards `max_files`. This catches generated content
+missed by name filters. Set `0` to disable the cap.
 <!-- anchor: engine.size-cap -->
 
 #### Scenario: a hand-named generated data blob
@@ -266,13 +273,12 @@ name-based filter cannot recognise.
 
 ### Requirement: A lens may defer once for bounded read-only context
 
-With `mid_review_retrieval` on, a lens that answers `needs` SHALL be re-run once
-with those paths/symbols fetched read-only (redacted, capped at
-`MAX_FETCH_FILES` files and a quarter of `max_input_tokens`) appended to its own
-uncached block, never the shared prefix. The re-run reports only what the
-fetched code changes (see the next requirement), and `_dedupe` still collapses
-any repeat. Off (the default) `needs` is never parsed and every prompt is
-byte-identical.
+With `mid_review_retrieval` on, a lens answering `needs` SHALL rerun once with
+read-only paths/symbols (redacted, capped at `MAX_FETCH_FILES` and a quarter
+of `max_input_tokens`) appended to its uncached block, never the shared
+prefix. Report only what fetched code changes. `_dedupe` still collapses
+repeats. Off by default, it leaves prompts byte-identical and never parses
+`needs`.
 <!-- anchor: engine.mid-review-retrieval -->
 
 #### Scenario: a lens asks to read a file
@@ -308,15 +314,16 @@ byte-identical.
 The re-run SHALL be shown the first call's findings as a numbered, redacted
 EARLIER block on its own uncached block, told they are kept, and asked (schema
 `RerunResult`) for new findings plus `withdraw` entries (`index`, non-blank
-`reason`) for earlier findings the fetched code proves wrong. The result is the
-first call's findings minus valid withdrawals, plus the new ones. A withdrawal
-naming an index outside the list is ignored; one naming a `security` or
-`critical` finding is refused and the finding kept. Every honoured or refused
-withdrawal is logged (indices and counts only) and counted in the summary.
-Withdrawals are read only from the envelope the findings came from (none when
-the reply holds two envelopes), and honoured only when the primary model
-answered the first request.
+`reason`) for earlier findings the fetched code proves wrong. The result is
+the first call's findings minus valid withdrawals, plus the new ones.
 <!-- anchor: engine.retrieval-withdraw -->
+
+#### Scenario: Validating withdrawals
+- **WHEN** a rerun requests withdrawals
+- **THEN** read only the findings envelope, none with two envelopes. Honour
+  only if the primary answered the first request. Ignore out-of-range indices
+  and refuse to remove `security` or `critical` findings. Log honoured and
+  refused withdrawals (indices and counts only) and count both in the summary.
 
 #### Scenario: the fetched code disproves an earlier finding
 - **WHEN** the re-run answers `{"findings": [], "withdraw": [{"index": 0, "reason": "…"}]}`
@@ -339,17 +346,20 @@ answered the first request.
 
 ### Requirement: Related tests ride the tests lens and reflection by default
 
-With `related_tests` enabled by default and a corpus wired, the engine SHALL name the functions
-whose bodies the diff changes (ast-grep over head text, at most
-`MAX_CHANGED_SYMBOLS`), find the test files in the corpus that use those names,
-and prepend one wrapped TESTS block to the uncached block of the call carrying
-the `tests` category, never the shared prefix. The block names one line per
-function and the redacted text of at most `MAX_RELATED_TEST_FILES` unchanged
-test files. Each insertion including instructions SHALL fit within 4,000 tokens
-and one eighth of `max_input_tokens`. Reflection gets the same
-block when it judges a tests finding, and zero bytes otherwise. The corpus is
-the trusted base checkout (GitHub) or the local worktree, parsed, never run.
+With `related_tests` enabled by default and a corpus wired, the engine SHALL name
+the functions whose bodies the diff changes (ast-grep over head text, at most
+`MAX_CHANGED_SYMBOLS`), find the test files in the corpus that use those names, and
+prepend one wrapped TESTS block to the uncached block of the call carrying the
+`tests` category, never the shared prefix.
 <!-- anchor: engine.related-tests -->
+
+#### Scenario: Bounding test evidence
+- **WHEN** building a TESTS block from the trusted base checkout (GitHub) or local
+  worktree
+- **THEN** parse without execution. Include one line per function and redacted text
+  of up to `MAX_RELATED_TEST_FILES` unchanged files. Limit each insertion with
+  instructions to 4,000 tokens and one eighth of `max_input_tokens`. Reflection gets
+  the same block only for tests findings, otherwise zero bytes.
 
 #### Scenario: large diff (8,192+ tokens)
 - **WHEN** linked patches fit half the diff, 8,192 tokens and the batch budget
@@ -380,11 +390,14 @@ Hunks SHALL be padded with surrounding file content, budget-scaled and capped
 by `context_lines`: the full budget before the hunk, a quarter (floored at one
 line) after — the enclosing signature explains a change better than what
 follows. Inline positions stay bound to the real diff, so context-only lines
-never carry comments. Hunks whose padded windows meet are merged into one, with
-the span between them filled in as context, so the patch stays monotonic and no
-line is emitted twice. A definition widens the leading pad only while it still
+never carry comments. A definition widens the leading pad only while it still
 CONTAINS the hunk — one that closed above it encloses nothing.
 <!-- anchor: engine.context-expansion -->
+
+#### Scenario: Touching windows
+- **WHEN** padded windows meet
+- **THEN** merge the hunks and fill gaps with context so the patch stays
+  monotonic and each line appears once
 
 #### Scenario: context lines never take comments
 - **WHEN** a finding lands on an expansion-only line

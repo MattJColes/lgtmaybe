@@ -11,22 +11,22 @@ reaches the model is disclosed rather than dropped in silence.
 
 ### Requirement: A rejected request param degrades, it does not fail the review
 
-The adapter SHALL degrade a request param the model refuses and re-send once
-rather than fail — `temperature` when only the default value is accepted,
-`reasoning_effort` when the route refuses the effort field it becomes (judged
-before the schema, whose matcher would otherwise claim `output_config.effort`
-and drop the wrong param), and the structured-output `response_format` under
-either spelling of the field it becomes: the Anthropic layer's
-`output_config.format` or the Converse-level `outputConfig`. It SHALL also
-degrade a refusal of the tool shape litellm rewrote the schema into on the
-caller's behalf — a tool-field refusal arriving while a `response_format` is in
-flight with no tool of the adapter's own on the request, and the caller holding
-none either — and a refused `prompt_cache_key`. `drop_params` strips none of
-these, so the refusal is only visible in the error. Each
-outcome SHALL be remembered for THAT MODEL's later calls only, and losing the
-schema SHALL be announced once — silently, it reads as a model that stopped
-honouring it. litellm's stdout banner SHALL be suppressed.
+The adapter SHALL degrade refused parameters and retry once. Cache outcomes only for
+that model's later calls and announce schema loss once. Suppress litellm's stdout
+banner. These refusals surface in errors because `drop_params` strips none of them.
 <!-- anchor: provider.param-drop -->
+
+#### Scenario: Matching refusal fields
+- **WHEN** the model accepts only default temperature or rejects `prompt_cache_key`
+- **THEN** drop the refused parameter. Match `reasoning_effort` refusals before the
+  schema so `output_config.effort` cannot be misclassified.
+
+#### Scenario: Schema translation
+- **WHEN** the route rejects Anthropic `output_config.format` or Converse
+  `outputConfig`
+- **THEN** degrade `response_format`. Treat a refused tool field the same only with
+  a response format in flight and neither caller nor adapter supplying tools, since
+  litellm may implement schema as a tool.
 
 #### Scenario: litellm converted the schema into its own forced tool
 - **WHEN** a Bedrock model with no native structured-output support 400s on
@@ -53,20 +53,22 @@ honouring it. litellm's stdout banner SHALL be suppressed.
 
 Every trigger that doubts a model's structured output SHALL step it down ONE
 rung — schema, then the SAME schema as a forced tool call, then
-prompt-instructed JSON — never straight to the floor. The triggers are a 400
-naming the field, a reply whose schema mode decoded to nothing, and the engine
-reporting a well-formed reply that was not findings; each is a single
-observation about the mechanism in play, not about enforcement as a whole. The
-floor SHALL cost two observations, and the tool rung SHALL be skipped only when
-it cannot exist — a `response_format` carrying no JSON Schema, or a route that
-has already refused a tool. Reaching the floor SHALL retire the tool with it.
-
-One rung per observation is what bounds the blast radius. The fan-out shares one
-provider instance, the outcome is keyed by model, and nothing lifts it for the
-rest of the run, so a single empty reply on one lens used to cost enforcement
-for every later call — including on Bedrock, whose Converse endpoint implements
-structured output AS the forced tool call that was being skipped.
+prompt-instructed JSON — never straight to the floor. Reaching the floor SHALL
+retire the tool with it.
 <!-- anchor: provider.schema-ladder -->
+
+#### Scenario: Evidence for a downgrade
+- **WHEN** a 400 names the field, schema mode decodes to nothing or the engine
+  reports well-formed non-findings
+- **THEN** count one observation against the current mechanism. Require two
+  for the floor unless `response_format` has no JSON Schema or the route
+  already refused a tool.
+
+#### Scenario: Shared fan-out
+- **WHEN** multiple lenses share a provider
+- **THEN** keep each downgrade per model for the run. One empty reply must
+  preserve available tool enforcement, including Bedrock Converse's
+  forced-tool implementation.
 
 #### Scenario: one lens gets an empty reply under the schema
 - **WHEN** a schema-mode call returns an empty body
@@ -86,19 +88,24 @@ structured output AS the forced tool call that was being skipped.
 
 ### Requirement: The schema mechanism is chosen for the route before the first call
 
-The adapter SHALL consult the same supported-params list litellm's `drop_params`
-consults, once per model, before the first request that carries a schema: a
-route that omits `response_format` but takes `tools` gets the schema as the
-forced tool call up front, a route with neither drops it up front and announces
-the downgrade, and a lookup failure leaves the schema on so the request-level
-recoveries still apply. A route whose transform strips a param its list names
-(chatgpt drops `response_format`, `temperature` and `max_tokens`) is read as
-omitting it. A route that lists both but whose transform turns a json_schema
-into a prompt for a model litellm does not flag `supports_response_schema`
-(zai, vertex's OpenAPI-form Gemini schema) also gets the forced tool call.
-Without this the schema was lost or only prompted while the adapter reported
-enforcement was on: no 400, no empty body, nothing for the recoveries to see.
+The adapter SHALL consult the same supported-params list litellm's
+`drop_params` consults, once per model, before the first request that carries
+a schema: a route that omits `response_format` but takes `tools` gets the
+schema as the forced tool call up front, a route with neither drops it up
+front and announces the downgrade, and a lookup failure leaves the schema on
+so the request-level recoveries still apply.
 <!-- anchor: provider.schema-route -->
+
+#### Scenario: Silent transforms
+- **WHEN** a route strips listed parameters
+- **THEN** treat them as omitted (chatgpt strips `response_format`,
+  `temperature` and `max_tokens`)
+
+#### Scenario: Prompt-only schemas
+- **WHEN** a route lists both parameters but prompts for JSON Schema without
+  `supports_response_schema` (zai or Vertex OpenAPI Gemini)
+- **THEN** force a tool call so enforcement cannot silently disappear without
+  a 400 or empty body
 
 #### Scenario: the route lists tools but not response_format
 - **WHEN** the first schema-carrying call on such a route is made
@@ -121,15 +128,19 @@ enforcement was on: no 400, no empty body, nothing for the recoveries to see.
 
 ### Requirement: A Claude request that turns thinking on carries no temperature
 
-The factory SHALL withhold `temperature` from a request whose `reasoning_effort`
-turns extended thinking on for a Claude model on the anthropic, bedrock or
-vertex route, and SHALL say so: Anthropic refuses a temperature beside
-thinking (`temperature` may only be set to 1 when thinking is enabled) and
-litellm forwards both. An effort that switches thinking off (`none`,
-`default`), no effort, or a non-Claude model keeps the temperature. The
-adapter's temperature-rejection matcher SHALL recognise Anthropic's wording as
-the backstop for a gateway route the factory does not recognise.
+The factory SHALL withhold `temperature` from a request whose
+`reasoning_effort` turns extended thinking on for a Claude model on the
+anthropic, bedrock or vertex route, and SHALL say so: Anthropic refuses a
+temperature beside thinking (`temperature` may only be set to 1 when thinking
+is enabled) and litellm forwards both. An effort that switches thinking off
+(`none`, `default`), no effort, or a non-Claude model keeps the temperature.
 <!-- anchor: provider.thinking-sampling -->
+
+#### Scenario: Unknown gateway
+- **WHEN** Anthropic rejects the temperature through a gateway the factory
+  missed
+- **THEN** recognise Anthropic's wording in the adapter temperature-rejection
+  matcher
 
 #### Scenario: an effort is configured on the anthropic route
 - **WHEN** `reasoning_effort: medium` and the default `temperature: 0.0` are set
@@ -143,20 +154,24 @@ the backstop for a gateway route the factory does not recognise.
 ### Requirement: A configured temperature that never reaches the model is disclosed
 
 The adapter SHALL report, on each call's result (or a failed call's
-exception), a configured `temperature` that did not reach the model —
-withheld at build time, stripped by litellm's `drop_params` before the
-request, or refused by the model and re-sent without it — and the schema
-likewise; never as a "dropped this run" flag on the shared adapter. When any
-call of a review reported it, the engine SHALL render a `temperature not sent`
-segment on the summary line beside the model (`{temperature}` in
-`summary_template`), because the determinism default is what makes a review
-reproducible — a segment, never a notice, so a clean review keeps its LGTM. The strip
-SHALL be judged by mapping the request params through litellm's own
-`get_optional_params` with and without the temperature (the effort included,
-since the gpt-5 rule turns on it), never by predicting it from a capability
-list. Detection SHALL NOT change the request, and a failed lookup SHALL report
-nothing.
+exception), a configured `temperature` that did not reach the model — withheld
+at build time, stripped by litellm's `drop_params` before the request, or
+refused by the model and re-sent without it — and the schema likewise; never
+as a "dropped this run" flag on the shared adapter. Detection SHALL NOT change
+the request, and a failed lookup SHALL report nothing.
 <!-- anchor: provider.temperature-reach -->
+
+#### Scenario: Reporting determinism
+- **WHEN** any call reports missing temperature
+- **THEN** render `temperature not sent` beside the summary model
+  (`{temperature}` in `summary_template`). Use a segment, never a notice, so
+  clean reviews keep LGTM.
+
+#### Scenario: Detecting a strip
+- **WHEN** testing whether litellm strips temperature
+- **THEN** compare `get_optional_params` mappings with and without
+  temperature, including effort for gpt-5, instead of predicting from
+  capabilities
 
 #### Scenario: a Bedrock model that takes no sampling params
 - **WHEN** `temperature: 0.0` is configured for a Converse model flagged
@@ -172,19 +187,22 @@ nothing.
 
 On the bedrock route the structured-output schema SHALL be pruned to the
 keywords Bedrock's validator names — the OpenAI strict subset — rather than
-stripped of the ones a bug report reached: anything outside it is an extra input
-that 400s the whole request before the model ever runs. A whitelist because a
-blacklist does not converge; removing `minimum` left `default`, which pydantic
-emits for every field carrying one, on the wire for the next report to find. The
-structural keywords SHALL survive, since a schema without its `$defs`, `$ref` or
-`enum` constrains nothing. The request SHALL otherwise carry the exact dict
-litellm would derive from the pydantic class itself, applied per effective model
-— a non-bedrock fallback keeps the class, whose own route derives its own schema
-dialect from it — and the prune SHALL remove only keywords, never a property
-that happens to share a keyword's name, and never descend into a keyword holding
-literal values. Nothing is enforced less: the same pydantic model re-checks every
-pruned constraint when the reply is parsed.
+stripped of the ones a bug report reached: anything outside it is an extra
+input that 400s the whole request before the model ever runs. The structural
+keywords SHALL survive, since a schema without its `$defs`, `$ref` or `enum`
+constrains nothing.
 <!-- anchor: provider.schema-subset -->
+
+#### Scenario: Pruning per effective model
+- **WHEN** building a Bedrock request
+- **THEN** start from the exact dict litellm derives from the pydantic class.
+  Remove unsupported keywords (including `minimum` and pydantic defaults),
+  never similarly named properties or contents of literal values. Recheck all
+  constraints with the original model on parse.
+
+#### Scenario: Fallback changes dialect
+- **WHEN** the effective model is outside Bedrock
+- **THEN** keep the class so the fallback route derives its own dialect
 
 #### Scenario: a bedrock model is asked for structured output
 - **WHEN** a review call goes out to a bedrock model with a pydantic
@@ -200,17 +218,22 @@ pruned constraint when the reply is parsed.
 
 ### Requirement: A configured param is never discarded in silence
 
-The factory SHALL name at startup every param the user configured that litellm's
-capability map says the resolved model will not accept. `drop_params` is on so
-one unsupported param cannot fail a whole review; the cost is that a knob which
-was never connected is otherwise indistinguishable from one that did not help.
-The check is keyed off litellm's own maps rather than a per-param special case,
-and judges only OpenAI-vocabulary params — a provider-native option (ollama's
-`num_ctx`) is not litellm's to drop. As a deliberate, narrowly scoped exception
-to normalising every provider through litellm, a reasoning budget litellm will
-not forward to OpenRouter SHALL instead be sent as OpenRouter's own top-level
-`reasoning` object — and never beside the flat param, which OpenRouter rejects.
+The factory SHALL name at startup every param the user configured that
+litellm's capability map says the resolved model will not accept.
+`drop_params` is on so one unsupported param cannot fail a whole review; the
+cost is that a knob which was never connected is otherwise indistinguishable
+from one that did not help.
 <!-- anchor: provider.param-support -->
+
+#### Scenario: Which parameters to check
+- **WHEN** consulting litellm's maps
+- **THEN** check only OpenAI-vocabulary params. Native options like ollama's
+  `num_ctx` are outside its control.
+
+#### Scenario: OpenRouter exception
+- **WHEN** litellm cannot forward the reasoning budget
+- **THEN** send OpenRouter's native top-level `reasoning` object alone.
+  OpenRouter rejects it alongside the flat param.
 
 #### Scenario: the model has no channel for a configured param
 - **WHEN** a reasoning budget is configured for a model litellm's map says has

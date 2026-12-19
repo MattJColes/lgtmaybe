@@ -111,11 +111,14 @@ can never forge a header.
 Every inline finding SHALL be posted as an `active` thread whose
 `threadContext` carries the file path and a one-line `rightFileStart`/
 `rightFileEnd` range for the new side or `leftFileStart`/`leftFileEnd` for the
-old side. A finding SHALL be demoted into the summary when it is not confidently
-anchored, does not land on a commentable diff line, or Azure DevOps rejects its
-thread. A 401 or 403 on a finding thread SHALL fail the review instead: the
-token cannot write threads, which is not one unplaceable finding.
+old side. A finding SHALL be demoted into the summary when it is not
+confidently anchored, does not land on a commentable diff line, or Azure
+DevOps rejects its thread.
 <!-- anchor: azure-devops.positions -->
+
+#### Scenario: Thread authorization failure
+- **WHEN** Azure DevOps returns 401 or 403 for a finding thread
+- **THEN** the review fails because the token cannot write threads
 
 #### Scenario: a removed line
 - **WHEN** a finding carries side LEFT
@@ -148,12 +151,14 @@ the review, so an auth error surfaces.
 Before posting, the adapter SHALL drop each finding whose hidden id appears in
 the first comment of a live, non-`fixed` thread written by the token's own
 identity (`connectionData`'s `authenticatedUser.id`, resolved once), consuming
-each id once. A thread by anyone else SHALL NOT suppress a finding, and when the
-identity cannot be read no thread SHALL. A won't-fix or closed thread of ours
-SHALL keep suppressing its finding; a fixed one SHALL NOT. Here and for
-resolve-on-fix, a comment's ids SHALL be read only from the block appended
-after its suggestion, never from the suggestion itself.
+each id once. A thread by anyone else SHALL NOT suppress a finding, and when
+the identity cannot be read no thread SHALL. A won't-fix or closed thread of
+ours SHALL keep suppressing its finding; a fixed one SHALL NOT.
 <!-- anchor: azure-devops.dedupe -->
+
+#### Scenario: A suggestion contains an id
+- **WHEN** dedupe or resolve-on-fix reads a comment
+- **THEN** only the id block appended after the suggestion counts
 
 #### Scenario: a fixed finding returns
 - **WHEN** a finding's earlier thread is `fixed` and the finding is produced again
@@ -200,18 +205,26 @@ treated as Azure Repos.
 With `resolve_fixed` on, the adapter SHALL set to `fixed`, then reply in, each
 open (`active` or `pending`) finding thread whose root comment the token's own
 identity wrote, when neither of its hidden ids was produced this run and its
-line has changed since it was posted. Azure DevOps has no outdated flag, so
-each finding thread
-SHALL be created with a `pullRequestThreadContext` naming the iteration it was
-posted at (retried once without it only on a 400), and the line SHALL count as
-changed only when the diff from that iteration's head to ours replaces or
-removes it, or the file is gone; `trackingCriteria`'s original position SHALL
-win once present. A thread with no recorded iteration, a left-side thread, or
-any read failure SHALL stay open. Nothing SHALL be resolved unless
-the submission's completed head is the fetched head, so a partial run or a failure notice
-resolves nothing. A 401 or 403 SHALL stop resolving with one warning, and
-resolving SHALL never fail the review.
+line has changed since it was posted. Nothing SHALL be resolved unless the
+submission's completed head is the fetched head, so a partial run or a failure
+notice resolves nothing.
 <!-- anchor: azure-devops.resolve -->
+
+#### Scenario: Recording a finding position
+- **WHEN** the adapter posts a finding thread
+- **THEN** it includes the posting iteration in `pullRequestThreadContext`,
+  retrying once without it only on a 400
+
+#### Scenario: Detecting edits without an outdated flag
+- **WHEN** the adapter checks an earlier finding
+- **THEN** it uses the original `trackingCriteria` position when present and
+  requires a replacement or removal in the diff from the recorded iteration
+  head to ours, or file deletion. Missing iterations, LEFT positions or read
+  failures leave threads open.
+
+#### Scenario: Resolution permissions
+- **WHEN** resolution returns 401 or 403
+- **THEN** it stops with one warning. Resolution errors never fail the review.
 
 #### Scenario: a fixed finding
 - **WHEN** a complete run no longer reports a finding whose line changed since its thread was posted
@@ -223,14 +236,17 @@ resolving SHALL never fail the review.
 
 ### Requirement: Unbuilt capabilities are not claimed
 
-The adapter SHALL declare file contents, description, diagram, and conversation
-reading, and SHALL NOT claim incremental review, thread resolution, labels,
-checks, feedback, or base checkout, so the caller degrades to a full review
-without them. The thread resolution left unclaimed is the caller-directed
-capability, where the caller lists active finding threads and nominates which
-to resolve; the adapter's own resolve-on-fix above works over plain REST and
-needs no capability claim.
+The adapter SHALL declare file contents, description, diagram, and
+conversation reading, and SHALL NOT claim incremental review, thread
+resolution, labels, checks, feedback, or base checkout, so the caller degrades
+to a full review without them.
 <!-- anchor: azure-devops.capabilities -->
+
+#### Scenario: Adapter-managed resolution
+- **WHEN** resolve-on-fix runs over plain REST
+- **THEN** it needs no caller-directed thread capability. That capability
+  would let callers list active finding threads and nominate threads to
+  resolve.
 
 #### Scenario: incremental review is probed
 - **WHEN** a caller checks the adapter for incremental review
