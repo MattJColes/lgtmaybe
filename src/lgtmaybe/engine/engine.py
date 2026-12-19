@@ -73,6 +73,7 @@ from .notices import (
     _summary_line,
 )
 from .parse import ParseError, parse_findings, parse_needs, parse_rerun
+from .proactive import support_lenses
 from .profiling import profiler
 from .prompt import (
     CODE_HEALTH_GROUP,
@@ -865,6 +866,7 @@ class LLMReviewEngine:
         lenses, sibling_sites = feature_completeness_context(
             file_patches, ctx, cfg, lenses, self._sibling_sites
         )
+        lenses = support_lenses(lenses, file_patches, ctx, cfg, self._related_tests)
         file_patches = expand_context(file_patches, ctx, cfg)
         batches = batch_patches(file_patches, lenses, cfg)
         dir_contents = directory_context(cfg, self._workspace_root)
@@ -1556,7 +1558,8 @@ def _summarise(
         temperature_dropped=state.temperature_dropped,
         stack=ctx.stack,
     )
-    profiler.record_returned_findings(len(filtered))
+    if not (prepared.run.audit and prepared.run.audit.shadow):
+        profiler.record_returned_findings(len(filtered))
 
     notices = _build_notices(
         _NoticeState(

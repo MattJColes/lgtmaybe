@@ -375,9 +375,8 @@ major.
 
 ### Requirement: Local shadow checks
 
-Explicit local checks SHALL require an audit file and follow a complete review.
-Each SHALL trace status and projections or redacted candidate stages separately.
-They SHALL NOT affect normal findings, severity gates or forge posts.
+Local checks SHALL require an audit file and a complete review. Each SHALL trace status and
+projections or redacted stages without changing normal findings, severity gates or posts.
 <!-- anchor: cli.shadow-checks -->
 
 #### Scenario: A refreshed edit token bypasses conflict detection
@@ -413,3 +412,14 @@ They SHALL NOT affect normal findings, severity gates or forge posts.
 - **WHEN** using `doc-duplicates` or `cross-file-duplicates`
 - **THEN** map docs resolved by correctness or security fixes, or repeated code issues
 - **AND** retain security and critical reports, proposing no omissions on failure
+
+### Requirement: Proactive context
+
+The local proactive check SHALL use bounded supporting code only in shadow mode.
+<!-- anchor: cli.proactive-context -->
+
+#### Scenario: Proactive context in a private review
+- **WHEN** the user selects `proactive-context` with a private audit trace
+- **THEN** only the shadow lens receives a redacted, delimited block of supporting
+  source excerpts capped at 4,000 tokens and one eighth of the input budget
+- **AND** unavailable evidence skips the extra review and no finding changes normal output

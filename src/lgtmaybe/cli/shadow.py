@@ -8,6 +8,7 @@ from lgtmaybe.core.models import CustomLens, PRContext, ReviewConfig, ReviewFind
 from lgtmaybe.core.ports import ProviderClient, ReviewEngine
 from lgtmaybe.engine import INCOMPLETE_MARKER
 from lgtmaybe.engine.audit import CandidateAudit, current_audit
+from lgtmaybe.engine.proactive import NoSupport
 from lgtmaybe.engine.review_pairs import compare_reports
 
 
@@ -15,12 +16,19 @@ class ShadowCheck(StrEnum):
     cross_file_duplicates = "cross-file-duplicates"
     doc_duplicates = "doc-duplicates"
     optional = "optional"
+    proactive_context = "proactive-context"
     edit_base = "edit-base"
     event_order = "event-order"
     loop_scan = "loop-scan"
 
 
 _INSTRUCTIONS = {
+    ShadowCheck.proactive_context: """Trace changed behavior through the supplied definitions,
+callers and sibling implementations. Check concrete inputs, ordering, failure paths and
+resource use against the actual contract. Show a reachable trigger and observable consequence
+introduced by this change. Anchor only on a changed line. Supporting excerpts may be partial
+or unrelated. Do not infer a missing behavior from omitted code, assume similar names are the
+same symbol, or request more tests or documentation. Omit speculative findings.""",
     ShadowCheck.edit_base: """Trace optimistic concurrency across files. Follow the expected
 version from the original read through intermediate writes to the conditional update.
 Compare alternate save paths. Can an intervening write by a second author be silently
@@ -80,10 +88,14 @@ def run_shadow_checks(
                 "static_analysis": cfg.static_analysis.model_copy(update={"enabled": False}),
             }
         )
+        if check == ShadowCheck.proactive_context:
+            isolated = isolated.model_copy(update={"mid_review_retrieval": False})
         shadow = CandidateAudit(audit.stream, shadow=check.value, prior=tuple(prior))
         token = current_audit.set(shadow)
         try:
             added, summary = engine.review(ctx, isolated)
+        except NoSupport:
+            shadow.emit("run_finished", status="skipped", reason="no_support")
         except Exception as exc:  # noqa: BLE001 — an experiment cannot suppress the real review
             shadow.emit("run_finished", status="failed", error=type(exc).__name__)
             click.echo(f"Shadow check {check} failed ({type(exc).__name__})", err=True)
