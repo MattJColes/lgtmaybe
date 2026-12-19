@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.2.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.2.0...lgtmaybe-v4.2.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **mcp:** explain the confidence scale in review results ([#978](https://github.com/MattJColes/lgtmaybe/issues/978)) ([1707193](https://github.com/MattJColes/lgtmaybe/commit/170719339b3fa69859a8ee89f87cc91940f15625))
+
+
+### Documentation
+
+* archive completed proposals and scope OpenSpec use ([#976](https://github.com/MattJColes/lgtmaybe/issues/976)) ([d468d03](https://github.com/MattJColes/lgtmaybe/commit/d468d03d3f386ee3d600cfba2078d6b300d213e5))
+* compare lgtmaybe with four other PR reviewers ([#975](https://github.com/MattJColes/lgtmaybe/issues/975)) ([c495fe1](https://github.com/MattJColes/lgtmaybe/commit/c495fe1873e260e3911c7ca56aae53c8173152fd))
+
 ## [4.2.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.1.2...lgtmaybe-v4.2.0) (2026-12-18)
 
 
