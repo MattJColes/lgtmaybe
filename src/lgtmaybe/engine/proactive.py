@@ -115,7 +115,9 @@ def _sites(lines: list[str], names: set[str], changed: set[int]) -> list[int]:
     return [row[-1] for row in sorted(ranked)]
 
 
-def _excerpts(text: str, path: str, names: set[str], changed: set[int]) -> Iterator[str]:
+def _excerpts(
+    text: str, path: str, names: set[str], changed: set[int]
+) -> Iterator[tuple[int, list[str]]]:
     lines = text.splitlines()
     defs = named_definitions(text, path)
     # Include decorators and signatures. Keep unchanged parts of edited functions eligible.
@@ -133,7 +135,24 @@ def _excerpts(text: str, path: str, names: set[str], changed: set[int]) -> Itera
         if all(n in changed for n in range(start, end + 1)):
             continue
         selected.append((start, end))
-        yield f"Lines from {start}:\n" + "\n".join(lines[start - 1 : end])
+        yield start, lines[start - 1 : end]
+
+
+def _windows(text: str, path: str, names: set[str], changed: set[int]) -> list[str]:
+    snippets = _excerpts(text, path, names, changed)
+    # Preserve the first four rounds exactly. Only spend what remains on later uses.
+    primary = list(islice(snippets, 4))
+    words = set(names)
+    for n, line in enumerate(text.splitlines(), 1):
+        if n in changed:
+            words.update(_WORD.findall(line))
+    words.difference_update(_KEYWORDS)
+
+    def relevance(item: tuple[int, list[str]]) -> int:
+        return len(words.intersection(_WORD.findall("\n".join(item[1]))))
+
+    extra = sorted(islice(snippets, 20), key=relevance, reverse=True)[:2]
+    return [f"Lines from {start}:\n" + "\n".join(lines) for start, lines in primary + extra]
 
 
 def support_lenses(
@@ -158,8 +177,7 @@ def support_lenses(
     for path, names in _sources(_targets(diff, ctx), corpus, cfg):
         text = ctx.file_contents.get(path) or corpus.read(path)
         if text:
-            snippets = _excerpts(redact(text), path, names, changed[path])
-            windows[redact(path)] = list(islice(snippets, 4))
+            windows[redact(path)] = _windows(redact(text), path, names, changed[path])
 
     # Give each file a chance before spending the rest on secondary sites.
     files: dict[str, str] = {}
