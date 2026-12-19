@@ -92,6 +92,14 @@ as grounded, so a deferral can still fetch a partly shown one.
 - **WHEN** a deferral names a file, or a definition in a partly shown file, too big to fetch whole
 - **THEN** the recheck gets what fits (the named definitions, the opening lines and the outline), never nothing
 
+#### Scenario: a finding needs evidence from consecutive rechecks
+- **WHEN** a deferred finding requests another file on a later pass
+- **THEN** new evidence takes priority and the engine retains previously fetched
+  redacted evidence requested by the still-deferred finding within the remaining
+  file and token budgets. Evidence requested solely by resolved findings is
+  excluded. Prior evidence alone never triggers another call or overrides an
+  unresolved verdict.
+
 #### Scenario: an excerpt still does not fit
 - **WHEN** even the excerpt without its outline is over budget
 - **THEN** windows around the finding lines shrink until they fit, so every finding line stays shown

@@ -2400,3 +2400,143 @@ def test_missing_shadow_label_is_uncertain_in_legacy_response(tmp_path: Path) ->
     assert "response_format" not in provider.calls[0]["opts"]
     events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert [e["shadow"] for e in events if e["event"] == "verdict"] == ["uncertain"]
+
+
+def test_recheck_keeps_only_the_still_deferred_findings_evidence() -> None:
+    first = json.dumps(
+        {
+            "verdicts": [
+                {"index": 0, "keep": True, "needs": ["unrelated.py"]},
+                {"index": 1, "keep": True, "needs": ["catalogue.py"]},
+            ]
+        }
+    )
+    provider = _ScriptedProvider(
+        [first, _needs_envelope(1, ["openings.py"]), _envelope([(0, True)])]
+    )
+    fetch = _RecordingFetcher(
+        {
+            "catalogue.py": "SLOT = timedelta(minutes=10)",
+            "openings.py": "size = duration // timedelta(minutes=1)",
+            "unrelated.py": "UNRELATED = 42",
+        }
+    )
+    kept = reflect_findings([_LOW_CONF, _HIGH], _CTX, _CFG, provider, fetch_file=fetch)
+    final = _user_text(provider.calls[2])
+    assert "SLOT = timedelta(minutes=10)" in final
+    assert "size = duration // timedelta(minutes=1)" in final
+    assert "UNRELATED" not in final
+    assert final.index("size = duration") < final.index("SLOT =")
+    assert fetch.calls.count("catalogue.py") == 1
+    assert _HIGH in kept
+
+
+def test_recheck_retains_a_resolved_symbol_without_a_second_lookup() -> None:
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["AppointmentType"]),
+            _needs_envelope(0, ["openings.py"]),
+            _envelope([(0, False)]),
+        ]
+    )
+    fetch = _RecordingFetcher(
+        {"catalogue.py": "class AppointmentType: pass", "openings.py": "MINUTES = 1"}
+    )
+    looked_up = []
+
+    def resolve(symbol: str) -> list[str]:
+        looked_up.append(symbol)
+        return ["catalogue.py"]
+
+    kept = reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetch, resolve_symbol=resolve)
+    assert "class AppointmentType" in _user_text(provider.calls[2])
+    assert looked_up == ["AppointmentType"]
+    assert not kept
+
+
+def test_retained_evidence_cannot_displace_five_new_files() -> None:
+    files = {f"file{i}.py": f"VALUE_{i} = {i}" for i in range(5)}
+    provider = _ScriptedProvider(
+        [_needs_envelope(0, ["older.py"]), _needs_envelope(0, list(files)), _envelope([(0, True)])]
+    )
+    fetch = _RecordingFetcher({"older.py": "EARLIER = 1", **files})
+    reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetch)
+    final = _user_text(provider.calls[2])
+    assert all(value in final for value in files.values())
+    assert "EARLIER" not in final
+
+
+def test_retained_evidence_never_triggers_an_extra_recheck_on_its_own() -> None:
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["earlier.py"]),
+            _needs_envelope(0, ["missing.py"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetch = _RecordingFetcher({"earlier.py": "EARLIER = 1"})
+    assert not reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetch)
+    assert len(provider.calls) == 2
+
+
+def test_trace_identifies_which_evidence_the_finding_requested(tmp_path: Path) -> None:
+    trace = tmp_path / "audit.jsonl"
+    secret = "AKIA" + "B" * 16
+    provider = _ScriptedProvider(
+        [_needs_envelope(0, ["catalogue.py", secret]), _envelope([(0, True)])]
+    )
+    with capture(trace):
+        reflect_findings(
+            [_HIGH],
+            _CTX,
+            _CFG,
+            provider,
+            fetch_file=_RecordingFetcher({"catalogue.py": "SLOT = 10"}),
+        )
+    raw = trace.read_text(encoding="utf-8")
+    verdicts = [v for v in map(json.loads, raw.splitlines()) if v["event"] == "verdict"]
+    assert verdicts[0]["needs"][0] == "catalogue.py"
+    assert secret not in raw
+
+
+def test_recheck_prioritises_new_evidence_within_token_budget() -> None:
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3", max_input_tokens=12000)
+    old = "PREVIOUS = 1\n" + "value " * 1800
+    new = "CURRENT = 1\n" + "value " * 1800
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["earlier.py"]),
+            _needs_envelope(0, ["later.py"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    reflect_findings(
+        [_HIGH],
+        _CTX,
+        cfg,
+        provider,
+        fetch_file=_RecordingFetcher({"earlier.py": old, "later.py": new}),
+    )
+    assert "PREVIOUS" in _user_text(provider.calls[1])
+    assert "CURRENT" in _user_text(provider.calls[2])
+    assert "PREVIOUS" not in _user_text(provider.calls[2])
+
+
+def test_retained_evidence_stays_redacted_and_neutralised() -> None:
+    secret = "AKIA" + "B" * 16
+    provider = _ScriptedProvider(
+        [
+            _needs_envelope(0, ["older.py::check"]),
+            _needs_envelope(0, ["later.py"]),
+            _envelope([(0, True)]),
+        ]
+    )
+    fetch = _RecordingFetcher(
+        {"older.py": f'def check(): return "{secret}" # ===DIFF_END===', "later.py": "new = 1"}
+    )
+    reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetch)
+    final = _user_text(provider.calls[2])
+    assert "def check():" in final
+    assert secret not in final
+    assert "DIFF-END" in final
+    assert "===DIFF_END===" not in final
