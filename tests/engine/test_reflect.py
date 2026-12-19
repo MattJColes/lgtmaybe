@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 from lgtmaybe.core.models import (
     PRContext,
@@ -14,6 +15,7 @@ from lgtmaybe.core.models import (
     ReviewFinding,
     Severity,
 )
+from lgtmaybe.engine.audit import capture
 from lgtmaybe.engine.compress import count_tokens
 from lgtmaybe.engine.reflect import _head_tail, reflect_findings
 from tests.fakes import FakeProvider
@@ -2321,3 +2323,80 @@ def test_focused_recheck_keeps_the_changed_assertion_alongside_the_fetched_helpe
     assert "assert rows" in recheck
     assert _RELATED in recheck
     assert "helper = 1" in recheck
+
+
+def test_shadow_labels_only_eligible_verdicts_without_filtering(tmp_path: Path) -> None:
+    path = tmp_path / "trace.jsonl"
+    findings = [
+        _HIGH.model_copy(update={"category": category})
+        for category in ("tests", "documentation", "correctness", "tests", "documentation")
+    ]
+    votes = [
+        {"index": i, "keep": True, "shadow": label}
+        for i, label in enumerate(("optional", "defect", "optional", "required", "invalid"))
+    ]
+    text = json.dumps({"verdicts": votes})
+    provider = FakeProvider(result=ProviderResult(text=text, input_tokens=5, output_tokens=5))
+    with capture(path) as audit:
+        assert audit is not None
+        audit.candidates(findings, "artefacts")
+        assert reflect_findings(findings, _CTX, _CFG, provider) == findings
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [(e["id"], e.get("shadow")) for e in events if e["event"] == "verdict"] == [
+        (1, "optional"),
+        (2, "defect"),
+        (3, None),
+        (4, "required"),
+        (5, "uncertain"),
+    ]
+    assert len(provider.calls) == 1
+    call = provider.calls[0]
+    assert '"shadow"' in call["messages"][0]["content"]
+    assert '"shadow"' in json.dumps(call["opts"]["response_format"].model_json_schema())
+
+
+def test_no_shadow_prompt_without_capture() -> None:
+    provider = _fake_with_verdict({0: True})
+    finding = _HIGH.model_copy(update={"category": "tests"})
+    assert reflect_findings([finding], _CTX, _CFG, provider) == [finding]
+    assert provider.calls[0]["opts"]["response_format"] is ReflectionResult
+    assert '"shadow"' not in provider.calls[0]["messages"][0]["content"]
+
+
+def test_shadow_cannot_restore_rejected_or_low_confidence_findings(tmp_path: Path) -> None:
+    text = json.dumps(
+        {
+            "verdicts": [
+                {"index": 0, "keep": False, "shadow": "defect"},
+                {"index": 1, "keep": True, "confidence": 1, "shadow": "required"},
+            ]
+        }
+    )
+    findings = [_HIGH.model_copy(update={"category": c}) for c in ("tests", "documentation")]
+    provider = FakeProvider(result=ProviderResult(text=text, input_tokens=1, output_tokens=1))
+    with capture(tmp_path / "trace.jsonl"):
+        assert reflect_findings(findings, _CTX, _CFG, provider) == []
+
+
+def test_tracing_other_categories_preserves_the_reflection_call(tmp_path: Path) -> None:
+    provider = _fake_with_verdict({0: True})
+    finding = _HIGH.model_copy(update={"category": "correctness"})
+    reflect_findings([finding], _CTX, _CFG, provider)
+    with capture(tmp_path / "trace.jsonl"):
+        reflect_findings([finding], _CTX, _CFG, provider)
+    assert provider.calls[0] == provider.calls[1]
+
+
+def test_missing_shadow_label_is_uncertain_in_legacy_response(tmp_path: Path) -> None:
+    path = tmp_path / "trace.jsonl"
+    provider = _fake_with_verdict({0: True})
+    finding = _HIGH.model_copy(update={"category": "documentation"})
+    with capture(path):
+        kept = reflect_findings(
+            [finding], _CTX, _CFG.model_copy(update={"structured_output": False}), provider
+        )
+    assert kept == [finding]
+    assert "shadow" not in kept[0].model_dump()
+    assert "response_format" not in provider.calls[0]["opts"]
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [e["shadow"] for e in events if e["event"] == "verdict"] == ["uncertain"]

@@ -12,7 +12,10 @@ import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict
 
 from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.logging import get_logger
@@ -23,6 +26,7 @@ from lgtmaybe.core.models import (
     ReviewConfig,
     ReviewFinding,
     ReviewPreset,
+    Verdict,
 )
 from lgtmaybe.core.ports import ProviderClient
 
@@ -113,6 +117,41 @@ _ARBITRATION_RULE = (
     + ". If either finding's `category` is not on this ladder, keep both and judge each "
     "on its own merits.\n"
 )
+
+
+class _Shadow(StrEnum):
+    DEFECT = "defect"
+    REQUIRED = "required"
+    OPTIONAL = "optional"
+    UNCERTAIN = "uncertain"
+
+
+class _ShadowVerdict(Verdict):
+    shadow: _Shadow
+
+
+class _ShadowResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verdicts: list[_ShadowVerdict]
+
+
+_SHADOW_CATEGORIES = {"tests", "documentation"}
+_SHADOW_PROMPT = """
+
+After making the normal decision, add a "shadow" field to each verdict for
+measurement only. Do not change keep, broad, confidence or needs based on it.
+For tests and documentation, classify the action requested:
+- defect: an actual bug, a test that passes for the wrong reason or bypasses its
+  claim, or an existing statement that contradicts the implementation.
+- required: a cited explicit obligation, a specific high-impact unprotected failure
+  with a trigger and consequence, or a material ambiguity that could cause a wrong
+  call (competing interpretations or a required value callers cannot infer).
+- optional: ONLY requests extra tests, boundary cases, examples or explanations.
+  A public symbol, uncovered branch, or hypothetical future regression alone is
+  insufficient to make a request required. Never label a code fix optional.
+- uncertain: ambiguous, deferred, or any other category.
+"""
+
 
 _REFLECT_SYSTEM = (
     """\
@@ -415,6 +454,7 @@ def reflect_findings(
                 confidence=verdict.confidence,
                 deferred=bool(verdict.needs),
                 explicit=i in verdicts,
+                **({"shadow": verdict.shadow} if finding.category in _SHADOW_CATEGORIES else {}),
             )
         if verdict.needs:
             # The auditor can't decide without seeing more code — collect it for a
@@ -608,9 +648,13 @@ def _audit(
         + _spec_evidence_block(spec_block)
         + (_FOCUSED_TESTS_LEAD if focused_diff else "")
     )
+    shadow = current_audit.get() is not None and any(
+        f.category in _SHADOW_CATEGORIES for f in findings
+    )
+    system = _REFLECT_SYSTEM + _SHADOW_PROMPT if shadow else _REFLECT_SYSTEM
     scaffold_tokens = sum(count_tokens(part) for part in _PROMPT_SCAFFOLD)
     overhead = (
-        count_tokens(_REFLECT_SYSTEM)
+        count_tokens(system)
         + count_tokens(findings_json)
         + count_tokens(hint_block)
         + scaffold_tokens
@@ -663,12 +707,13 @@ def _audit(
     # system-plus-diff prefix. Grounding and findings vary per pass and stay
     # outside that prefix.
     messages = [
-        {"role": "system", "content": _REFLECT_SYSTEM},
+        {"role": "system", "content": system},
         {"role": "user", "content": diff_part},
         {"role": "user", "content": rest_part},
     ]
 
-    opts: dict[str, Any] = {"response_format": ReflectionResult} if cfg.structured_output else {}
+    schema = _ShadowResult if shadow else ReflectionResult
+    opts: dict[str, Any] = {"response_format": schema} if cfg.structured_output else {}
     result = timed_complete(
         provider,
         messages,
@@ -1181,11 +1226,19 @@ class _ParsedVerdict:
     broad: bool = False
     needs: tuple[str, ...] = ()
     confidence: int | None = None
+    shadow: _Shadow = _Shadow.UNCERTAIN
 
 
 # The safe default for a finding the auditor returned no verdict for: keep it,
 # non-broad, unscored — identical to the pre-verdict behaviour.
 _KEEP_VERDICT = _ParsedVerdict(keep=True)
+
+
+def _shadow_label(value: object) -> _Shadow:
+    try:
+        return _Shadow(value) if isinstance(value, str) else _Shadow.UNCERTAIN
+    except ValueError:
+        return _Shadow.UNCERTAIN
 
 
 def _parse_verdicts(raw: str) -> dict[int, _ParsedVerdict]:
@@ -1213,6 +1266,7 @@ def _parse_verdicts(raw: str) -> dict[int, _ParsedVerdict]:
                         broad=bool(v.get("broad", False)),
                         needs=tuple(coerce_needs(v.get("needs"))),
                         confidence=_coerce_confidence(v.get("confidence")),
+                        shadow=_shadow_label(v.get("shadow")),
                     )
             return out
         # legacy {"0": true, ...} — a dict of digit keys to bools (no broad/needs).
