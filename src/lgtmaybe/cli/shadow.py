@@ -13,6 +13,7 @@ from lgtmaybe.engine.audit import CandidateAudit, current_audit
 class ShadowCheck(StrEnum):
     edit_base = "edit-base"
     event_order = "event-order"
+    loop_scan = "loop-scan"
 
 
 _INSTRUCTIONS = {
@@ -31,6 +32,13 @@ whose sequence and sort keys disagree, show how both reach the selector, and nam
 the wrong user-visible result. Anchor at a changed selection or order transformation.
 Omit if callers want key order, explicitly restore chronology, cannot generate the
 reversal, or if the required order or data flow is unshown. Do not flag sorting alone.""",
+    ShadowCheck.loop_scan: """Trace calls inside loops through up to two shown helper
+definitions. Look for a full scan of the same underlying collection on each iteration,
+even when each call asks for a different range or key. Show the loop, call chain,
+actual scan and aggregate cost in terms of iterations and collection size. Respect
+bounds. Show a feasible indexed or batched alternative that preserves filtering and
+ordering. Anchor at the changed loop call or scan. Omit indexed lookups, disjoint
+partitions, tiny fixed collections, speculative costs and unshown implementations.""",
 }
 
 
