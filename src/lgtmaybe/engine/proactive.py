@@ -158,6 +158,78 @@ def _windows(text: str, path: str, names: set[str], changed: set[int]) -> list[_
     return primary + extra
 
 
+_ASSIGN = re.compile(r"\b([A-Za-z_]\w{3,})\s*:?=(?!=|>)")
+_BINDING = re.compile(r"^(?:export\s+)?(?:async\s+)?(?:def|function|const|let|func)\s+(\w+)")
+
+
+def _relations(ctx: PRContext, changed: dict[str, set[int]]) -> dict[str, set[str]]:
+    # Bound lookup to existing source files and one hop. Names are hints, not resolved types.
+    result: dict[str, set[str]] = defaultdict(set)
+    for path, edits in changed.items():
+        kinds = block_kinds_for_path(path)
+        if not kinds or is_test_path(path):
+            continue
+        names = result[kinds[0]]
+        lines = ctx.file_contents.get(path, "").splitlines()
+        for n in sorted(edits)[:64]:
+            if not 1 <= n <= len(lines) or len(names) >= 24:
+                continue
+            if lines[n - 1].lstrip().startswith(("#", "//", "/*")):
+                continue
+            if match := _ASSIGN.search(lines[n - 1]):
+                names.add(match[1])
+            for line in reversed(lines[max(0, n - 80) : n]):
+                if len(names) < 24 and (binding := _BINDING.match(line)):
+                    names.add(binding[1])
+                    break
+    return result
+
+
+def _linked_sites(lines: list[str], names: set[str], edits: set[int]) -> Iterator[int]:
+    aliases: set[str] = set()
+    arguments: set[str] = set()
+    for n, line in enumerate(lines, 1):
+        if n in edits or line.lstrip().startswith(("#", "//", "/*")):
+            continue
+        if match := _ASSIGN.search(line):
+            if match[1] in names:
+                yield n
+            elif len(aliases) < 12 and names.intersection(_WORD.findall(line[match.end() :])):
+                aliases.add(match[1])
+        if names.intersection(_CALL.findall(line)):
+            yield n
+            if len(arguments) < 24:
+                args = _WORD.findall(line.partition("(")[2].partition(")")[0])
+                arguments.update(args[: min(8, 24 - len(arguments))])
+        elif aliases and _CALL.search(line) and aliases.intersection(_WORD.findall(line)):
+            yield n
+    for n, line in enumerate(lines, 1):
+        binding = _BINDING.match(line.lstrip())
+        if binding and binding[1] in arguments:
+            yield n
+
+
+def _linked_windows(
+    text: str, names: set[str], edits: set[int], existing: list[_Window]
+) -> list[_Window]:
+    if not names:
+        return []
+    lines = text.splitlines()
+    occupied = {i for start, body in existing for i in range(start, start + len(body))}
+    extra = []
+    for site in _linked_sites(lines, names, edits):
+        if site in occupied:
+            continue
+        start, end = max(1, site - 14), min(len(lines), site + 10)
+        if not occupied.isdisjoint(range(start, end + 1)):
+            continue
+        extra.append((start, lines[start - 1 : end]))
+        occupied.update(range(start, end + 1))
+        if len(extra) == 3:
+            break
+    return extra
+
+
 def _trim(window: _Window, visible: set[int]) -> _Window:
     start, lines = window
     # Keep the interior intact so that every source line number stays accurate.
@@ -171,9 +243,9 @@ def _trim(window: _Window, visible: set[int]) -> _Window:
 
 
 def _pack(
-    items: list[tuple[str, _Window]], budget: int
+    items: list[tuple[str, _Window]], budget: int, prior: dict[str, str] | None = None
 ) -> tuple[dict[str, str], str, list[tuple[str, _Window]]]:
-    files: dict[str, str] = {}
+    files: dict[str, str] = dict(prior or {})
     block = ""
     accepted = []
     for key, window in items:
@@ -230,10 +302,16 @@ def support_lenses(
             changed[path].add(line)
     budget = min(_MAX_TOKENS, cfg.batching.max_input_tokens // 8)
     windows: dict[str, list[_Window]] = {}
+    links = _relations(ctx, changed)
+    extras: list[tuple[str, _Window]] = []
     for path, names in _sources(_targets(diff, ctx), corpus, cfg):
         text = ctx.file_contents.get(path) or corpus.read(path)
         if text:
-            windows[redact(path)] = _windows(redact(text), path, names, changed[path])
+            key, source = redact(path), redact(text)
+            windows[key] = _windows(source, path, names, changed[path])
+            if kinds := block_kinds_for_path(path):
+                extra = _linked_windows(source, links[kinds[0]], changed[path], windows[key])
+                extras.extend((key, w) for w in extra)
 
     if expanded is None:
         expanded = expand_context(patches, ctx, cfg)
@@ -242,6 +320,11 @@ def support_lenses(
         if kind != "-":
             visible[redact(path)].add(line)
     files, block = _reclaim(windows, visible, budget)
+    # Preserve all prior selections, including those admitted after trimming.
+    if extras and count_tokens(block) < budget:
+        additions = [(key, _trim(w, visible.get(key, set()))) for key, w in extras]
+        files, extended, _ = _pack(additions, budget, files)
+        block = extended or block
     audit.emit("support", paths=list(files), tokens=count_tokens(block))
     if not block:
         raise NoSupport
