@@ -1,0 +1,14 @@
+diff --git a/pricing.cjs b/pricing.cjs
+new file mode 100644
+--- /dev/null
++++ b/pricing.cjs
+@@ -0,0 +1,9 @@
++'use strict';
++
++// Imports may contain hundreds of thousands of items. Empty input returns null.
++function cheapestUnitCents(items) {
++  if (!items.length) return null;
++  return Math.min(...items.map(item => item.unitCents));
++}
++
++module.exports = { cheapestUnitCents };

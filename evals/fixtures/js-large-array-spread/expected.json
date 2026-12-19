@@ -1,0 +1,29 @@
+{
+  "name": "js-large-array-spread",
+  "changed_file": "pricing.cjs",
+  "expected": [
+    {
+      "label": "spreading input can exceed the engine argument limit",
+      "line": 6,
+      "keywords": [
+        "argument limit",
+        "too many arguments",
+        "call stack",
+        "rangeerror",
+        "maximum number of arguments"
+      ]
+    }
+  ],
+  "forbidden": [
+    {
+      "label": "FP: empty input is already handled",
+      "line": 6,
+      "keywords": [
+        "missing empty",
+        "returns infinity",
+        "empty array returns",
+        "empty input returns infinity"
+      ]
+    }
+  ]
+}

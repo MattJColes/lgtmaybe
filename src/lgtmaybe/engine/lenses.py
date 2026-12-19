@@ -26,6 +26,7 @@ from .prompt import (
     build_custom_lens_block,
     build_group_block,
     build_lens_block,
+    extremum_check,
     normalization_check,
     sort_path_check,
 )
@@ -160,10 +161,12 @@ def _build_lenses(
         if not has_spec and any(lens.carries_spec for lens in lenses):
             lenses = [lens for lens in lenses if not lens.carries_spec]
             _log.info("spec lens skipped — no committed specification matches this PR")
-    performance = sort_path_check(diff)
+    extrema = extremum_check(diff)
+    performance = sort_path_check(diff) + extrema
     normalization = normalization_check(diff)
     if performance or normalization:
         checks = {
+            ReviewCategory.correctness.value: extrema,
             ReviewCategory.performance.value: performance + normalization,
             ReviewCategory.complexity.value: normalization,
             CODE_HEALTH_GROUP.id: performance + normalization,

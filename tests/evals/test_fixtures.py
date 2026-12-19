@@ -46,6 +46,7 @@ _FP_FIXTURES = [
     "counter-advice",
     "mid-file-grounding",
     "js-sort-mapped",
+    "js-large-array-spread",
     "architecture",
 ]
 

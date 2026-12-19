@@ -218,6 +218,35 @@ def _redundant_copy(root: Node, row: int) -> bool:
     return False
 
 
+def _unbounded_extremum(call: Node) -> bool:
+    """Spread into a call consumes an argument per item, unlike an array copy."""
+    target = _field(call, "function")
+    apply = _method(call) == b"apply"
+    if apply:
+        target = _field(target, "object")
+    if _text(_field(target, "object")) != b"Math" or _text(_field(target, "property")) not in {
+        b"min",
+        b"max",
+    }:
+        return False
+    args = _field(call, "arguments")
+    arguments = args.named_children if args else []
+    for i, arg in enumerate(a for a in arguments if a.type != "comment"):
+        if arg.type == "spread_element":
+            values = arg.named_child(0)
+        elif apply and i == 1:
+            values = arg
+        else:
+            continue
+        if (
+            not values
+            or values.type != "array"
+            or any(child.type == "spread_element" for child in values.named_children)
+        ):
+            return True
+    return False
+
+
 def check(language: str, source: bytes, start: int, end: int, copy_only: bool) -> int:
     root = checked_tree(language, source)
     if not root:
@@ -226,6 +255,8 @@ def check(language: str, source: bytes, start: int, end: int, copy_only: bool) -
         print("redundant-copy")
         return 0
     for node in _in_edit(root, start, end):
+        if node.type == "call_expression" and _unbounded_extremum(node):
+            return 1
         if node.type == "binary_expression" and _unsafe_average(node):
             return 1
         if node.type == "identifier" and _early_read(node):

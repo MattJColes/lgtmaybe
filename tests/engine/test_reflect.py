@@ -2584,3 +2584,11 @@ def test_normalization_audit_distinguishes_operands() -> None:
     provider = _fake_with_verdict({0: False})
     reflect_findings([_HIGH.model_copy(update={"category": "complexity"})], ctx, _CFG, provider)
     assert "different input values" in provider.calls[0]["messages"][0]["content"]
+
+
+def test_extremum_audit_checks_the_reducer_identity() -> None:
+    provider = _fake_with_verdict({0: False})
+    ctx = _CTX.model_copy(update={"diff": "+return xs.reduce((a,b) => Math.min(a,b), Infinity);"})
+    issue = _HIGH.model_copy(update={"path": "prices.js", "category": "correctness"})
+    reflect_findings([issue], ctx, _CFG, provider)
+    assert "Math.min(Infinity, -5) = -5" in provider.calls[0]["messages"][0]["content"]
