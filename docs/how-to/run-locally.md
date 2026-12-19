@@ -620,3 +620,12 @@ sorting and grouping. Repeat `--shadow-check` to compare checks independently.
 
 Use `--shadow-check loop-scan` to follow calls from loops into helpers that
 repeatedly scan a collection. The check asks for the cost and a way to avoid it.
+
+With structured output and reflection enabled, `edit-base` can spend an
+extra call on anchored findings scored 9 or 10 that would be dropped as
+broad. It asks for a concrete stale write and checks the cited source lines
+against the reviewed diff. A separate citation must show how the version is
+selected. The trace records confirmed IDs and source
+locations in a `proof` event. Missing or invalid evidence leaves the broad
+filter in place. A confirmed finding loses its patch suggestion and still
+passes through the remaining filters. This affects only shadow results.

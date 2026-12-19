@@ -398,3 +398,9 @@ affect normal findings, severity gates or forge posts.
 - **WHEN** the user selects `loop-scan`
 - **THEN** the check requires a shown repeated traversal, its aggregate cost and
   a feasible alternative that preserves behavior
+
+#### Scenario: Verify a broad stale edit
+
+- **WHEN** reflection keeps an anchored broad edit-base defect at confidence 9 or 10
+- **THEN** only a verified stale write citing the changed anchor and shown source
+  may bypass the broad filter in shadow, without a suggested patch

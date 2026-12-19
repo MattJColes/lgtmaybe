@@ -101,6 +101,7 @@ from .run import (
     interrupt_requested,
     request_interrupt,
 )
+from .shadow_proof import verify_shadow
 from .stages import (
     UnbatchedHints,
     _redacted_stack,
@@ -677,6 +678,7 @@ class LLMReviewEngine:
                 all_findings = verify_contradictions(
                     all_findings, reviewed_diff, cfg, run.provider, verification_notices
                 )
+                all_findings = verify_shadow(all_findings, reviewed_diff, cfg, run.provider)
             all_findings, broad_dropped = _drop_broad_findings(all_findings)
 
         # 8c. Rejoin the deterministic findings the auditor never saw.
