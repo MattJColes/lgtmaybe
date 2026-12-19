@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -70,18 +71,24 @@ class _Verdict(Enum):
 def _check(language: str, source: str, start: int, end: int, copy_only: bool) -> _Verdict:
     try:
         with TemporaryDirectory() as root:
+            env = scrubbed_env(Path(root))
+            if getattr(sys, "frozen", False):
+                # Reuse the extracted bundle instead of unpacking it for every edit.
+                env.update({k: v for k, v in os.environ.items() if k.startswith("_PYI_")})
+                parser = ["--internal-check-js"]
+            else:
+                parser = ["-I", str(Path(__file__).with_name("_syntax.py"))]
             result = subprocess.run(
                 [
                     sys.executable,
-                    "-I",
-                    str(Path(__file__).with_name("_syntax.py")),
+                    *parser,
                     language,
                     str(start),
                     str(end),
                     "copy" if copy_only else "edit",
                 ],
                 cwd=root,
-                env=scrubbed_env(Path(root)),
+                env=env,
                 input=source.encode("utf-8"),
                 capture_output=True,
                 timeout=5,

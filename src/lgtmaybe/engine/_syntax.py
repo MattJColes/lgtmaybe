@@ -233,13 +233,13 @@ def check(language: str, source: bytes, start: int, end: int, copy_only: bool) -
     return 0
 
 
+def main(args: list[str]) -> int:
+    """Read one isolated parser request from the interpreter or portable entry."""
+    if len(args) != 4:
+        return 2
+    language, start, end, mode = args
+    return check(language, sys.stdin.buffer.read(), int(start), int(end), mode == "copy")
+
+
 if __name__ == "__main__":
-    sys.exit(
-        check(
-            sys.argv[1],
-            sys.stdin.buffer.read(),
-            int(sys.argv[2]),
-            int(sys.argv[3]),
-            sys.argv[4] == "copy",
-        )
-    )
+    sys.exit(main(sys.argv[1:]))
