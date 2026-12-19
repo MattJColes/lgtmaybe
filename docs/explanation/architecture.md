@@ -446,7 +446,13 @@ the PR) and any custom lenses join the same fan-out.
     [When Lenses Disagree](what-gets-reviewed.md#when-lenses-disagree).
     Next, findings the auditor marked broad are dropped
     (`drop_broad_findings`, default on). Intent, spec and feature-completeness
-    findings are kept. The summary counts each drop by lens.
+    findings are kept. Before dropping broad correctness findings with a
+    matched anchor, a failure scenario and confidence of 8 or higher, one
+    additional call to the reflection model checks for contradictory outputs
+    for the same input. Both outputs need distinct source lines in the
+    reviewed diff, including the anchor. Verified findings continue without
+    a suggested patch. If the diff exceeds the input budget or verification
+    fails, the broad filter still applies. The summary counts each drop by lens.
 
 10. **filter**: findings below `min_severity` are dropped. Then any
     `finding_rules` apply, which drop or re-grade findings by path, lens, title

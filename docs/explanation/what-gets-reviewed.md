@@ -664,7 +664,7 @@ Each finding has:
 | `suggestion` | Optional suggested replacement code |
 | `anchor` | The flagged line, verbatim, used to place the comment on the right line |
 | `anchored` | Whether `anchor` matched a changed line; an unanchored finding moves to the review body |
-| `broad` | Set by reflection when the fix needs a broad change (redesign, infra, API contract) rather than a local edit. Broad findings are dropped and counted in the summary, except intent, spec and feature-completeness ones; with `drop_broad_findings: false` they go to a collapsed "Broader observations" section |
+| `broad` | Set by reflection when the fix needs a broad change (redesign, infra, API contract) rather than a local edit. Broad findings are dropped and counted in the summary, except intent, spec, feature completeness and [verified contradictions](architecture.md); with `drop_broad_findings: false` they go to a collapsed "Broader observations" section |
 | `category` | The lens that raised it |
 | `confidence` | The self-reflection auditor's 0-10 score (absent when reflection is off) |
 
