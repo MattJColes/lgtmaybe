@@ -225,17 +225,14 @@ so prompts stay reproducible.
 
 ### Requirement: The spec lens judges the diff against a committed specification
 
-A review SHALL check the diff against a specification the repository commits
-(OpenSpec, GitHub Spec Kit, Kiro, or a `spec_paths` layout) when one is detected
-AND matches the PR, reporting both the diff falling short of the spec and the
-spec failing to cover the diff. Detection is a filesystem probe and selection is
-deterministic — the PR editing a spec, a branch or stated intent naming one —
-so no match SHALL skip the lens with no prompt bytes and no model call. Spec
-text SHALL be treated as untrusted data in its own neutralised block, carried
-only on the spec call, and read from the workspace except for files the PR
-changes, which come from its head text. A changed test SHALL get a low finding
-on its assertion only when a concrete violation of its criterion would pass.
-Equivalent checks count. Incomplete evidence warrants silence.
+The spec lens SHALL report unmet requirements and uncovered behaviour for
+matching OpenSpec, Spec Kit, Kiro and `spec_paths` specs. Probe the root and,
+for OpenSpec, up to 128 ancestor directories of changed files, shallowest first.
+Rank edits and branch or intent mentions deterministically. Without a match,
+skip the call and prompt bytes. Only the spec call SHALL carry the neutralised,
+untrusted block from workspace files and changed files' head text. Flag a
+changed assertion at low only if a concrete violation passes. Accept equivalent
+checks and omit findings with incomplete evidence.
 <!-- anchor: prompt.spec-lens -->
 
 #### Scenario: no spec system in the repository

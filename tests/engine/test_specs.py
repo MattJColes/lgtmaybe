@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from lgtmaybe.engine.specs import (
     SpecBundle,
     SpecSystem,
@@ -580,3 +582,60 @@ class TestDetectFromChangedFiles:
         )
 
         assert [b.slug for b in bundles] == ["rfc-9"]
+
+
+def test_nested_openspec_follows_changed_projects_only(tmp_path: Path) -> None:
+    _write(tmp_path, "apps/documents/openspec/specs/export/spec.md")
+    _write(tmp_path, "apps/orders/openspec/specs/payment/spec.md")
+    _write(tmp_path, "apps/documents/openspec/changes/archive/old/proposal.md")
+
+    bundles = detect(tmp_path, changed_files=["apps/documents/src/main.py"])
+
+    assert [b.files for b in bundles] == [("apps/documents/openspec/specs/export/spec.md",)]
+
+
+def test_nested_openspec_new_change_outranks_living_spec(tmp_path: Path) -> None:
+    _write(tmp_path, "openspec/specs/export/spec.md")
+    files = ["documents/openspec/changes/export/specs/api/spec.md"]
+    bundles = detect(tmp_path, changed_files=files)
+
+    ranked = select(bundles, changed_files=[], branch="export", intent_text="")
+    assert [b.root for b in ranked] == [
+        "documents/openspec/changes/export",
+        "openspec/specs/export",
+    ]
+    assert ranked[0].files == tuple(files)
+
+
+def test_nested_openspec_respects_explicit_path_without_double_counting(tmp_path: Path) -> None:
+    _write(tmp_path, "documents/openspec/specs/export/spec.md")
+    (bundle,) = detect(tmp_path, ["documents/openspec/specs/*"], ["documents/file.py"])
+    assert bundle.system == SpecSystem.openspec
+
+
+def test_nested_openspec_ignores_parent_and_absolute_paths(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _write(tmp_path, "outside/openspec/specs/export/spec.md")
+    assert (
+        detect(repo, changed_files=["../outside/file.py", str(tmp_path / "outside/file.py")]) == []
+    )
+
+
+def test_nested_openspec_skips_external_symlink(tmp_path: Path) -> None:
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _write(tmp_path, "outside/openspec/specs/export/spec.md")
+    try:
+        (repo / "documents").symlink_to(tmp_path / "outside", target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating directory symlinks is unavailable")
+    assert detect(repo, changed_files=["documents/file.py"]) == []
+
+
+def test_nested_openspec_bounds_probes_in_stable_order(tmp_path: Path) -> None:
+    _write(tmp_path, "p000/openspec/specs/first/spec.md")
+    _write(tmp_path, "p128/openspec/specs/last/spec.md")
+    paths = [f"p{i:03}/file.py" for i in reversed(range(129))]
+    assert [b.slug for b in detect(tmp_path, changed_files=paths)] == ["first"]
