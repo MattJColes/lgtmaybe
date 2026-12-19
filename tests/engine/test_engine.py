@@ -4994,3 +4994,35 @@ def test_export_checks_reach_only_relevant_lenses(preset: str, exports: str) -> 
         b for b in blocks if "## Correctness & logic" in b
     ]
     assert [b for b in blocks if "JSDoc" in b] == [b for b in blocks if "## Documentation" in b]
+
+
+@pytest.mark.parametrize("path", ["app.py", "app.go", "app.sh", "app.rb"])
+def test_identical_edit_preserves_diagnosis_across_languages(path: str) -> None:
+    line = "    run(value)"
+    (finding,) = _review_js_edit(line, line + "\r\n", added=line, path=path)
+    assert finding.title == _HIGH.title
+    assert finding.suggestion is None
+
+
+def test_indentation_change_is_not_a_noop() -> None:
+    line = "    run(value)"
+    (finding,) = _review_js_edit(line, line.lstrip(), added=line, path="app.py")
+    assert finding.suggestion == line.lstrip()
+
+
+def test_repeated_anchor_is_not_proof_of_a_noop() -> None:
+    (finding,) = _review_js_edit("run(value)", "run(value)", added="run(value) + 1", path="app.py")
+    assert finding.suggestion == "run(value)"
+
+
+def test_identical_suggestion_on_deleted_line_uses_old_side() -> None:
+    line = "return xs.sort();"
+    (finding,) = _review_js_edit(line, line, side="LEFT", path="app.py")
+    assert finding.suggestion is None
+
+
+def test_preserve_real_problem_with_quoted_path() -> None:
+    line = 'cd "$target" || return 1'
+    (finding,) = _review_js_edit(line, line, added=line, path="app.sh")
+    assert finding.title == _HIGH.title
+    assert finding.suggestion is None

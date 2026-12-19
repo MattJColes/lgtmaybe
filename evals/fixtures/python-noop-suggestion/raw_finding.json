@@ -1,0 +1,10 @@
+{
+  "path": "stats.py",
+  "line": 3,
+  "title": "Division by zero for empty input",
+  "severity": "high",
+  "body": "The sum is divided by zero when the list is empty.",
+  "failure_scenario": "mean([]) raises ZeroDivisionError instead of returning zero.",
+  "anchor": "    return sum(values) / len(values)",
+  "suggestion": "    return sum(values) / len(values)"
+}

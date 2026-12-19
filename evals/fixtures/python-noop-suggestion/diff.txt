@@ -1,0 +1,8 @@
+diff --git a/stats.py b/stats.py
+--- a/stats.py
++++ b/stats.py
+@@ -1,3 +1,3 @@
+ def mean(values):
+     """Return zero for empty input, otherwise the arithmetic mean."""
+-    return 0
++    return sum(values) / len(values)

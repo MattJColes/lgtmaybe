@@ -1,0 +1,10 @@
+diff --git a/hooks/zcode_cwd.sh b/hooks/zcode_cwd.sh
+--- a/hooks/zcode_cwd.sh
++++ b/hooks/zcode_cwd.sh
+@@ -1,5 +1,5 @@
+ #!/bin/bash
+ zcode_cd() {
+     local target="$1"
+-    :
++    cd $target || return 1
+ }

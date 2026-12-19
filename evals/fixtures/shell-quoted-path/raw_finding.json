@@ -1,0 +1,10 @@
+{
+  "path": "hooks/zcode_cwd.sh",
+  "line": 4,
+  "title": "Quote variable in cd command to prevent word splitting and globbing",
+  "severity": "medium",
+  "body": "The cd command uses an unquoted variable `$target`. If the target path contains spaces, glob characters, or other special characters, the shell will split and expand it, causing cd to fail or behave unexpectedly. Quoting the variable ensures it is treated as a single argument.",
+  "failure_scenario": "If review_gate.mjs returns a path with spaces (e.g., `/home/user/my project`), the unquoted `cd $target` splits it into multiple arguments, causing cd to fail with 'too many arguments' or change to the wrong directory.",
+  "anchor": "    cd \"$target\" || return 1",
+  "suggestion": "    cd \"$target\" || return 1"
+}

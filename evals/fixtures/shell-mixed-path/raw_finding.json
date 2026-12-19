@@ -1,0 +1,10 @@
+{
+  "path": "hooks/zcode_cwd.sh",
+  "line": 4,
+  "title": "Quote $target so paths with spaces or globs don't break cd",
+  "severity": "high",
+  "body": "`$target` is expanded unquoted, so bash performs word splitting and pathname globbing on it before `cd` runs. A directory name containing a space (e.g. \"my project\") is split into two arguments and `cd` fails with \"too many arguments\"; a name containing `*` or `?` can be replaced by a matching filename, silently changing into the wrong directory. Wrap the whole path in one pair of quotes.",
+  "failure_scenario": "zcode_cd is called with target=\"my project\": word splitting turns it into two arguments, `cd` errors out, and the function returns 1 instead of entering the intended directory. With a target like `*`, glob expansion can cd into an unrelated matching directory.",
+  "anchor": "    cd \"$root\"/$target || return 1",
+  "suggestion": "    cd \"$root/$target\" || return 1"
+}
