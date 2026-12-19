@@ -608,7 +608,12 @@ It searches the local worktree with the related-test search backend and
 includes redacted excerpts in the shadow request. It follows calls on added
 and surrounding diff lines, including unchanged uses inside edited functions.
 It prefers definitions and calls over plain mentions and tries one excerpt
-per file before adding more non-overlapping excerpts. The block is capped at
+per file before adding more non-overlapping excerpts. After four rounds it
+tries up to two more excerpts per file, trims edges already visible in the
+expanded diff and retries excerpts that did not fit. The remaining space can
+hold up to three more excerpts per file for assignments, field initializers
+and callbacks. These are name matches within already discovered files, so
+unrelated identifiers can match. The block is capped at
 4,000 tokens or one eighth of the input limit, whichever is smaller. It
 can repeat across batches. The budget excludes the diff, reflection and
 duplicate checks. The trace records paths and token count. With no usable

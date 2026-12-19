@@ -114,3 +114,38 @@ def test_reclaims_context_already_in_expanded_diff(tmp_path: Path) -> None:
     block = _support(tmp_path, "@@ -3 +3 @@\n-    validate(old)\n+    validate(cart)\n", source)
     assert "detail = 431" not in block
     assert "return 692" in block
+
+
+def test_traces_assignment_to_distant_consumer(tmp_path: Path) -> None:
+    source = "def order():\n    source_id = choose()\n    receipt = lookup(source_id)\n"
+    source += "    pass\n" * 50 + "    publish(receipt)\n"
+    block = _support(tmp_path, "@@ -1 +1,2 @@\n def order():\n+    source_id = choose()\n", source)
+    assert "publish(receipt)" in block
+
+
+def test_traces_changed_field_to_initializer_in_caller(tmp_path: Path) -> None:
+    (tmp_path / "caller.py").write_text(
+        "def start():\n    record.entries = allocate()\n"
+        + "    pass\n" * 50
+        + "    process(record)\n",
+        encoding="utf-8",
+    )
+    source = "def process(record):\n    record.entries = resize(record.entries)\n"
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n def process(record):\n+    record.entries = resize(record.entries)\n",
+        source,
+    )
+    assert "record.entries = allocate()" in block
+
+
+def test_traces_call_argument_to_local_callback(tmp_path: Path) -> None:
+    (tmp_path / "caller.py").write_text(
+        "def on_event(value):\n    persist(value)\n" + "    pass\n" * 50 + "register(on_event)\n",
+        encoding="utf-8",
+    )
+    source = "def register(callback):\n    dispatch(callback)\n"
+    block = _support(
+        tmp_path, "@@ -1 +1,2 @@\n def register(callback):\n+    dispatch(callback)\n", source
+    )
+    assert "persist(value)" in block
