@@ -699,3 +699,10 @@ class TestParseRerun:
 
         with pytest.raises(ParseError):
             parse_rerun('prose {"withdraw": [{"index": 0, "reason": "x"}]}')
+
+
+def test_relative_import_anchor_keeps_export_alias() -> None:
+    anchor = "const { total: sum } = require('./cart.cjs');"
+    finding = dict(_VALID_FINDING, path="cart.test.cjs", anchor=anchor)
+    result = parse_findings(json.dumps({"findings": [finding]}))
+    assert result[0].anchor == anchor

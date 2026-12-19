@@ -20,13 +20,17 @@ from lgtmaybe.core.models import (
 
 from .feature_completeness import SiteEvidence, lens_block
 from .prompt import (
+    ARTEFACTS_GROUP,
     CODE_HEALTH_GROUP,
     FAST_GROUPS,
+    JS_CONTRACT_CHECK,
     build_correctness_block,
     build_custom_lens_block,
     build_group_block,
     build_lens_block,
     extremum_check,
+    js_documentation_check,
+    js_import_check,
     normalization_check,
     sort_path_check,
 )
@@ -164,16 +168,22 @@ def _build_lenses(
     extrema = extremum_check(diff)
     performance = sort_path_check(diff) + extrema
     normalization = normalization_check(diff)
-    if performance or normalization:
+    imports = js_import_check(diff)
+    docs = js_documentation_check(diff)
+    if performance or normalization or imports or docs:
+        contract = JS_CONTRACT_CHECK if docs and imports else ""
         checks = {
-            ReviewCategory.correctness.value: extrema,
+            ReviewCategory.correctness.value: extrema + imports + contract,
+            ReviewCategory.documentation.value: docs,
+            ReviewCategory.tests.value: imports,
+            ARTEFACTS_GROUP.id: imports + docs,
             ReviewCategory.performance.value: performance + normalization,
             ReviewCategory.complexity.value: normalization,
             CODE_HEALTH_GROUP.id: performance + normalization,
         }
         lenses = [
             replace(lens, user_block=lens.user_block + checks[lens.id])
-            if lens.id in checks
+            if checks.get(lens.id)
             else lens
             for lens in lenses
         ]

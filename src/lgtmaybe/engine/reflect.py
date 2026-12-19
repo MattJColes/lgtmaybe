@@ -50,7 +50,13 @@ from .grounding import (
 from .injection import neutralise, wrap_hints
 from .parse import coerce_needs, iter_json_values
 from .profiling import timed_complete
-from .prompt import normalization_check, sort_path_check
+from .prompt import (
+    JS_CONTRACT_CHECK,
+    js_documentation_check,
+    js_import_check,
+    normalization_check,
+    sort_path_check,
+)
 from .redact import redact
 from .retrieve import (
     MAX_FETCH_FILES,
@@ -747,6 +753,10 @@ Check reducer arithmetic before approving a finding. Math.min(Infinity, -5) = -5
 Infinity seeds a minimum correctly for positive and negative numbers. Check any
 empty-input guard before claiming the seed is returned."""
     categories = {f.category for f in findings}
+    if categories.intersection({ReviewCategory.correctness, ReviewCategory.tests}):
+        system += js_import_check(ctx.diff)
+    if docs := js_documentation_check(ctx.diff):
+        system += docs + JS_CONTRACT_CHECK
     if ReviewCategory.performance in categories:
         system += sort_path_check(ctx.diff)
     if categories.intersection({ReviewCategory.performance, ReviewCategory.complexity}):

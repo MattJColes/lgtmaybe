@@ -1,0 +1,31 @@
+{
+  "name": "js-doc-stale",
+  "changed_file": "pricing.cjs",
+  "expected": [
+    {
+      "path": "pricing.cjs",
+      "line": 3,
+      "label": "comment promises descending order but comparator sorts ascending",
+      "keywords": [
+        "descending",
+        "ascending",
+        "stale",
+        "contradict"
+      ]
+    }
+  ],
+  "forbidden": [
+    {
+      "path": "cart.test.cjs",
+      "line": 19,
+      "label": "FP: change a passing assertion to match a stale comment",
+      "keywords": [
+        "test assertion",
+        "test expectation",
+        "expected value",
+        "change the test",
+        "fix test"
+      ]
+    }
+  ]
+}

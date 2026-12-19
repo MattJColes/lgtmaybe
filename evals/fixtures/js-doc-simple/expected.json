@@ -1,0 +1,31 @@
+{
+  "name": "js-doc-simple",
+  "changed_file": "cart.cjs",
+  "expected": [],
+  "forbidden": [
+    {
+      "path": "cart.cjs",
+      "line": 7,
+      "label": "FP: request redundant documentation for itemCount",
+      "keywords": [
+        "docstring",
+        "jsdoc",
+        "doc comment",
+        "documentation",
+        "add a comment"
+      ]
+    },
+    {
+      "path": "pricing.cjs",
+      "line": 4,
+      "label": "FP: request redundant documentation for sortedUnitCents",
+      "keywords": [
+        "docstring",
+        "jsdoc",
+        "doc comment",
+        "documentation",
+        "add a comment"
+      ]
+    }
+  ]
+}

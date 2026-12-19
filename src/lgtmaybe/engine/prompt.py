@@ -14,6 +14,7 @@ finding type).
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -647,6 +648,39 @@ itself, and noise here is unwelcome.
 Also flag **stale documentation**: the diff changes behaviour but leaves an
 adjacent docstring, comment, or documented default contradicting the new code
 (grade up to `medium` — a comment that lies is worse than no comment)."""
+
+
+JS_CONTRACT_CHECK = """
+
+When a test and implementation agree, a conflicting new comment alone does not
+prove either wrong. Report only the stale comment. Do not flag the assertion or
+change working code without independent evidence of the intended contract."""
+
+
+def js_import_check(diff: str) -> str:
+    """Check relative imports only where the diff could show a local dependency."""
+    if not re.search(r"""\b(?:require\s*\(|from\b)\s*['"]\.\.?/""", diff):
+        return ""
+    return """
+
+For JavaScript relative imports, resolve the path relative to the importing file
+in the resulting tree. A file added in this change exists. Compare the requested export
+(before any local alias, e.g. x in { x: y }) with the target's shown exports.
+Report a proven mismatch, not a hypothetical missing module or a request to verify it."""
+
+
+def js_documentation_check(diff: str) -> str:
+    """Separate a missing contract from a formatting preference."""
+    if not re.search(r"\b(?:module\.exports\b|exports\.|export\s)", diff):
+        return ""
+    return """
+
+For JavaScript and TypeScript, exporting a function alone never requires JSDoc.
+An accurate ordinary comment counts. Omit requests for JSDoc formatting, IDE
+visibility or restating obvious names. Ask for missing docs only for an explicit
+requirement or a specific ambiguity that could cause a caller to use the API
+incorrectly. Never infer a documentation convention. Still flag stale comments
+that contradict the implementation, especially when tests agree with the code."""
 
 
 def normalization_check(diff: str) -> str:
