@@ -585,3 +585,42 @@ def test_pair_comparison_requires_structure_and_budget(structured: bool) -> None
     with pytest.raises(ValueError, match="Comparison unavailable"):
         compare_reports([f, f], cfg, provider)
     assert not provider.calls
+
+
+@pytest.mark.parametrize(
+    ("category", "severity"), [("security", Severity.medium), ("correctness", Severity.critical)]
+)
+def test_code_projection_protects_sensitive_reports(
+    tmp_path: Path, category: str, severity: Severity
+) -> None:
+    from lgtmaybe.cli.shadow import ShadowCheck, run_shadow_checks
+    from lgtmaybe.core.models import Provider, ReviewConfig
+    from lgtmaybe.engine.audit import capture
+    from tests.fakes.engine import FakeEngine
+
+    provider = _Reports(_PAIR)
+    first = ReviewFinding(
+        path="a.py",
+        line=1,
+        severity=Severity.medium,
+        title="Issue",
+        body="Failure",
+        category="correctness",
+    )
+    other = first.model_copy(update={"path": "b.py", "category": category, "severity": severity})
+    cfg = ReviewConfig(provider=Provider.ollama, model="test")
+    ctx = PRContext(
+        diff="", changed_files=[], base_sha="a", head_sha="b", repo="local/repo", pr_number=0
+    )
+    path = tmp_path / "trace"
+    with capture(path):
+        run_shadow_checks(
+            FakeEngine(provider),
+            provider,
+            ctx,
+            cfg,
+            (ShadowCheck.cross_file_duplicates,),
+            [first, other],
+        )
+    assert provider.comparisons == 1
+    assert '"omit": []' in path.read_text(encoding="utf-8")
