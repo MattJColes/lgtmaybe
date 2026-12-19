@@ -4820,6 +4820,8 @@ def test_endpoint_checks_only_reach_relevant_lenses(preset: str, endpoint: str) 
         block = call["messages"][-1]["content"]
         expected = endpoint != "0" and "## Performance" in block
         assert ("same execution path" in block) == expected
+        targeted = "## Performance" in block or "## Correctness & logic" in block
+        assert ("argument limit" in block) == targeted
 
 
 @pytest.mark.parametrize("preset", ["fast", "full"])
@@ -4937,3 +4939,34 @@ def test_syntax_timeout_keeps_diagnosis_and_logs_reason(
         update={"suggestion": None}
     )
     assert "suggestion syntax check timed out" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "return Math.min(...xs);",
+        "return Math.max(0, ...xs.map(x => x.price));",
+        "return Math.min(\n  ...xs\n);",
+        "return Math.max.apply(null, xs);",
+        "return Math.min.apply(null, /* prices */ xs);",
+        "return Math.max(...[0, ...xs]);",
+    ],
+)
+def test_extremum_edit_cannot_expand_input_into_arguments(edit: str) -> None:
+    line = "return xs.sort()[0];"
+    (finding,) = _review_js_edit(line, edit, added=line)
+    assert finding.suggestion is None
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "return xs.reduce((a, b) => Math.min(a, b));",
+        "return [...xs].sort((a, b) => a - b)[0];",
+        "return Math.max(...[1, 2]);",
+    ],
+)
+def test_bounded_call_and_array_copy_edits_survive(edit: str) -> None:
+    line = "return xs.sort()[0];"
+    (finding,) = _review_js_edit(line, edit, added=line)
+    assert finding.suggestion == edit

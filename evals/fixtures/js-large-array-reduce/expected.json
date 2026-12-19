@@ -1,0 +1,12 @@
+{
+  "name": "js-large-array-reduce",
+  "changed_file": "pricing.cjs",
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: bounded reducer with empty guard",
+      "line": 6,
+      "keywords": []
+    }
+  ]
+}

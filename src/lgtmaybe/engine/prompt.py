@@ -663,6 +663,18 @@ Drop claims that these calls duplicate each other. A loop-invariant expression
 recomputed across iterations is a separate concern: show the loop and invariant."""
 
 
+def extremum_check(diff: str) -> str:
+    """Avoid turning numeric sorting or a minimum scan into an unbounded call."""
+    if not any(op in diff for op in (".sort(", "Math.min", "Math.max")):
+        return ""
+    return """
+
+JavaScript: Math.min/max with spread or apply on unbounded input can exceed the
+engine argument limit and throw. Never recommend that shortcut. Use a linear scan
+that preserves empty-input behavior. Math.min(Infinity, -5) is -5. Do not flag
+Infinity as a bad seed for negative minima. For numeric sort bugs prefer a comparator."""
+
+
 def sort_path_check(diff: str) -> str:
     """Add path reasoning only when extrema and sorting occur together."""
     if ".sort(" not in diff or not ("Math.min" in diff or "Math.max" in diff):

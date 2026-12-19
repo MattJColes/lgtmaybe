@@ -736,6 +736,12 @@ def _audit(
         for f in findings
     ):
         system += _JS_SORT_AUDIT
+    if ".reduce(" in ctx.diff and "Infinity" in ctx.diff and "Math.min" in ctx.diff:
+        system += """
+
+Check reducer arithmetic before approving a finding. Math.min(Infinity, -5) = -5.
+Infinity seeds a minimum correctly for positive and negative numbers. Check any
+empty-input guard before claiming the seed is returned."""
     categories = {f.category for f in findings}
     if ReviewCategory.performance in categories:
         system += sort_path_check(ctx.diff)
