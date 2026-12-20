@@ -542,22 +542,58 @@ Until a provider is configured (by `config init`, a `.lgtmaybe.yml`, or
 
 # Choose a Review Model
 
-**Start with Gemini 4 Neon.** No measured model scores higher on small changes or
-on larger diffs.
+**Use Claude Sonnet 5.5 for everyday reviews.** It returned fewer comments
+and finished about ten times faster than Gemini in our real PR benchmark.
+
+```bash
+lgtmaybe review --provider openrouter --model anthropic/claude-sonnet-5.5
+```
+
+**Choose Gemini 4 Neon for maximum recall.** It caught the most target
+defects of the three models we tested. Use it when finding more bugs matters
+more than review time or cost.
 
 ```bash
 lgtmaybe review --provider vertex --model gemini-4-neon
 ```
 
-This runs it on [Vertex AI](review-with-vertex-wif.md). On OpenRouter, where it was
-measured, its name is `google/gemini-4-neon`.
+The Sonnet example uses [OpenRouter](review-with-openrouter.md) and the Gemini
+example uses [Vertex AI](review-with-vertex-wif.md). We benchmarked both on
+OpenRouter, where Gemini’s model ID is `google/gemini-4-neon`.
 
-If Neon does not suit your budget or provider, pick by need:
+## Results on 40 Real Pull Requests
+
+We ran the same [lgtmaybe reviewer](https://github.com/MattJColes/lgtmaybe/commit/6150c2036b92b49b7ad613a121eb6ee7adffb82b)
+on 40 public PRs from 31 repositories. We selected one target per PR from
+review comments. We also reviewed each PR after the repair as a control.
+Recall is the share of targets found in the original PRs.
+
+| Model | Targets found (recall) | Controls with false positives | Comments across 80 reviews | Median time | Est. cost per review |
+|---|---:|---:|---:|---:|---:|
+| Claude Sonnet 5.5 | 9/40 (22.5%) | 0/40 | 49 | 18 s | $0.12 |
+| Gemini 4 Neon | 13/40 (32.5%) | 1/40 | 106 | 180 s | $0.71 |
+| Qwen4 35B on Exodus (local) | 5/40 (12.5%) | 5/40 | 96 | 75 s | Unmetered |
+
+We judged findings manually with model names hidden. Comments include advice
+and other valid findings. A control can still have unrelated bugs. One Qwen4
+review was incomplete. Hosted costs are estimates from OpenRouter balance
+changes. Times depend on the provider and hardware.
+
+Gemini caught five targets Sonnet missed. Sonnet caught one Gemini missed.
+The difference was not statistically significant (Holm-adjusted p = 0.44).
+A later audit questioned five targets all three missed. Excluding those pairs
+raised recall to 13/35 (37.1%) for Gemini, 9/35 (25.7%) for Sonnet and 5/35
+(14.3%) for Qwen4. The table keeps the original sample.
+
+## Compare Models on Synthetic Changes
+
+The scores below combine precision, recall and review completeness. Compare
+them within each suite, separately from the real PR recall above.
 
 | Need | Model | Small changes | Est. cost / small PR | Larger diffs | Est. cost / 1k lines |
 |---|---|---:|---:|---:|---:|
-| Best reviews | `google/gemini-4-neon` | 81.2% | $0.20 | 100.0% | $2.94 |
-| Strong reviews at about half the cost | `anthropic/claude-sonnet-5.5` | 77.0% | $0.11 | 93.8% | $1.47 |
+| Highest synthetic scores | `google/gemini-4-neon` | 81.2% | $0.20 | 100.0% | $2.94 |
+| Everyday reviews | `anthropic/claude-sonnet-5.5` | 77.0% | $0.11 | 93.8% | $1.47 |
 | Mid-price | `z-ai/glm-5.4` | 72.8% | $0.042 | 87.5% | $1.38 |
 | Low cost, best on small changes | `anthropic/claude-haiku-5.5` | 67.2% | $0.0064 | 88.8% | $0.077 |
 | Low cost, best on larger diffs | `meta/muse-ember` | 65.5% | $0.0059 | 98.0% | $0.086 |
@@ -566,9 +602,7 @@ If Neon does not suit your budget or provider, pick by need:
 The two low-cost models cost about 3% of what Neon does. On small changes they
 miss more bugs and raise more false alarms, but they stay strong on larger diffs.
 
-These results come from a synthetic corpus, not your repository. Try the
-candidates on recent pull requests before you choose a team default. See
-[Review with OpenRouter](review-with-openrouter.md) for OpenRouter setup.
+Try the candidates on recent pull requests before you choose a team default.
 
 ## What the Suites Measure
 
@@ -595,7 +629,7 @@ model can differ by several points.
 
 ## How to Read the Costs
 
-Costs are rough estimates from OpenRouter list prices on 15 December 2026. They
+Synthetic suite costs are rough estimates from OpenRouter list prices on 15 December 2026. They
 never affect a score. Every model is priced this way, including local ones, so
 you can compare them.
 
