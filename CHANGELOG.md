@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.7.1...lgtmaybe-v4.8.0) (2026-12-20)
+
+
+### Features
+
+* **homebrew:** include the MCP server and verify initialization ([#1026](https://github.com/MattJColes/lgtmaybe/issues/1026)) ([458a944](https://github.com/MattJColes/lgtmaybe/commit/458a944796d4be361a36e97f474e403d72a5072a))
+
 ## [4.7.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.7.0...lgtmaybe-v4.7.1) (2026-12-20)
 
 
