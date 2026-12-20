@@ -5026,3 +5026,204 @@ def test_preserve_real_problem_with_quoted_path() -> None:
     (finding,) = _review_js_edit(line, line, added=line, path="app.sh")
     assert finding.title == _HIGH.title
     assert finding.suggestion is None
+
+
+@pytest.mark.parametrize(
+    "response, expected",
+    [
+        (
+            '{"duplicates":[{"single_fix":"Offset","symbol":"convert_time","keep":1,"drop":0}]}',
+            ["scripts/tool.py"],
+        ),
+        (
+            '{"duplicates":[{"single_fix":"Offset","symbol":"invented","keep":1,"drop":0}]}',
+            ["src/app.py", "scripts/tool.py"],
+        ),
+        ('{"duplicates":[]}', ["src/app.py", "scripts/tool.py"]),
+        (
+            '{"duplicates":[{"single_fix":"Offset","symbol":"convert_time","keep":2,"drop":0}]}',
+            ["src/app.py", "scripts/tool.py"],
+        ),
+        (
+            '{"duplicates":[{"single_fix":"Offset","symbol":"convert_time","keep":1,"drop":0},'
+            '{"single_fix":"Offset","symbol":"convert_time","keep":0,"drop":1}]}',
+            ["src/app.py", "scripts/tool.py"],
+        ),
+        ("not json", ["src/app.py", "scripts/tool.py"]),
+    ],
+)
+def test_final_duplicate_check_requires_an_unambiguous_survivor(
+    response: str, expected: list[str]
+) -> None:
+    class Replies(FakeProvider):
+        def complete(self, messages, model, **opts):  # type: ignore[override]
+            if _REFLECT_MARKER in messages[0]["content"]:
+                return ProviderResult(text='{"0":true,"1":true}', input_tokens=1, output_tokens=1)
+            if getattr(opts.get("response_format"), "__name__", "") == "_Decision":
+                return ProviderResult(
+                    text='{"decision":"duplicate","match":0}', input_tokens=1, output_tokens=1
+                )
+            if getattr(opts.get("response_format"), "__name__", "") == "_Duplicates":
+                return ProviderResult(text=response, input_tokens=1, output_tokens=1)
+            return super().complete(messages, model, **opts)
+
+    provider = Replies(
+        findings=[
+            _HIGH.model_copy(update={"path": p, "body": "convert_time() drops the offset."})
+            for p in _TWO_FILE_CTX.changed_files
+        ]
+    )
+    findings, _ = LLMReviewEngine(provider).review(
+        _TWO_FILE_CTX,
+        ReviewConfig(provider=Provider.bedrock, model="test", categories=["correctness"]),
+    )
+    assert [f.path for f in findings] == expected
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "path", "anchor", "confirmed", "expected"),
+    [
+        ("correctness", "correctness", "tests/test_access.py", "assert allowed()", True, [0, 1]),
+        ("tests", "spec", "tests/test_access.py", "assert allowed()", True, [0, 1]),
+        ("correctness", "correctness", "b.py", "", False, [0, 1]),
+        ("tests", "spec", "tests/test_access.py", "assert exportFile()", True, [1]),
+        ("tests", "spec", "b.py", "", True, [0, 1]),
+        ("security", "correctness", _HIGH.path, "", True, [0]),
+        ("security", "correctness", "other.py", "", True, [0, 1]),
+        ("documentation", "correctness", _HIGH.path, "", True, [0, 1]),
+        ("security", "architecture", _HIGH.path, "", True, [0, 1]),
+        ("security", "spec", _HIGH.path, "", True, [0, 1]),
+        ("architecture", "intent", _HIGH.path, "", True, [0, 1]),
+        ("performance", "correctness", _HIGH.path, "", True, [0, 1]),
+        ("complexity", "correctness", _HIGH.path, "", True, [0, 1]),
+        ("security", "correctness", "b.py", "", False, [0, 1]),
+        ("security", "tests", "b.py", "", True, [0, 1]),
+    ],
+)
+def test_duplicate_check_requires_confirmation_and_preserves_the_test_anchor(
+    first: str, second: str, path: str, anchor: str, confirmed: bool, expected: list[int]
+) -> None:
+    from lgtmaybe.engine.engine import _new_run
+    from lgtmaybe.engine.run import _RunState
+    from lgtmaybe.engine.shadow_duplicates import _Decision, _Duplicates, distinct_review
+
+    def reply(text: str) -> ProviderResult:
+        return ProviderResult(text=text, input_tokens=10, output_tokens=5)
+
+    provider = FakeProvider(
+        results_by_schema={
+            _Duplicates: reply(
+                '{"duplicates":[{"single_fix":"Grant","symbol":"exportFile","keep":0,"drop":1}]}'
+            ),
+            _Decision: reply(
+                '{"decision":"duplicate","match":0}'
+                if confirmed
+                else '{"decision":"distinct","match":null}'
+            ),
+        }
+    )
+    cfg = ReviewConfig(provider=Provider.bedrock, model="test")
+    run = _new_run(cfg, _CTX, provider, _RunState(), (None, None), can_fetch=False)
+    findings = [
+        _HIGH.model_copy(
+            update={
+                "category": first,
+                "title": "Define " + _HIGH.title if first == "documentation" else _HIGH.title,
+                "body": "exportFile() misses authorization for private documents.",
+            }
+        ),
+        _HIGH.model_copy(
+            update={
+                "category": second,
+                "body": "exportFile() skips authorization for private documents."
+                + (
+                    " Public documents must remain readable."
+                    if (first, second) == ("security", "spec")
+                    else ""
+                ),
+                "path": path,
+                "anchor": anchor,
+            }
+        ),
+    ]
+    assert distinct_review(findings, run, []) == [findings[i] for i in expected]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "category"),
+    [
+        ("prepare", "correctness"),
+        ("readFile", "tests"),
+        ("readFile", "security"),
+        ("readFile", "performance"),
+    ],
+)
+def test_duplicate_check_skips_generic_calls_and_separate_test_scenarios(
+    symbol: str, category: str
+) -> None:
+    from lgtmaybe.engine.engine import _new_run
+    from lgtmaybe.engine.run import _RunState
+    from lgtmaybe.engine.shadow_duplicates import distinct_review
+
+    provider = FakeProvider()
+    cfg = ReviewConfig(provider=Provider.bedrock, model="test")
+    run = _new_run(cfg, _CTX, provider, _RunState(), (None, None), can_fetch=False)
+    findings = [
+        _HIGH.model_copy(update={"category": category, "body": f"{symbol}() for {op}."})
+        for op in ("read", "write")
+    ]
+    notices: list[str] = []
+    assert distinct_review(findings, run, notices) == findings
+    assert not provider.calls
+
+
+@pytest.mark.parametrize("survives", [True, False])
+def test_reflected_duplicates_only_apply_after_filtering(survives: bool) -> None:
+    calls = []
+
+    class Replies(FakeProvider):
+        def complete(self, messages, model, **opts):  # type: ignore[override]
+            if _REFLECT_MARKER in messages[0]["content"]:
+                calls.append("reflect")
+                return ProviderResult(
+                    text=json.dumps(
+                        {
+                            "verdicts": [
+                                {"index": 0, "keep": True},
+                                {"index": 1, "keep": survives},
+                            ],
+                            "duplicates": [
+                                {
+                                    "single_fix": "Preserve offset",
+                                    "symbol": "convert_time",
+                                    "keep": 1,
+                                    "drop": 0,
+                                }
+                            ],
+                        }
+                    ),
+                    input_tokens=1,
+                    output_tokens=1,
+                )
+            if getattr(opts.get("response_format"), "__name__", "") == "_Decision":
+                calls.append("confirm")
+                return ProviderResult(
+                    text='{"decision":"duplicate","match":0}', input_tokens=1, output_tokens=1
+                )
+            if getattr(opts.get("response_format"), "__name__", "") == "_Duplicates":
+                calls.append("redundant")
+                return ProviderResult(text='{"duplicates":[]}', input_tokens=1, output_tokens=1)
+            return super().complete(messages, model, **opts)
+
+    provider = Replies(
+        findings=[
+            _HIGH.model_copy(update={"path": p, "body": "convert_time() drops the offset."})
+            for p in _TWO_FILE_CTX.changed_files
+        ]
+    )
+    findings, _ = LLMReviewEngine(provider).review(
+        _TWO_FILE_CTX,
+        ReviewConfig(provider=Provider.bedrock, model="test", categories=["correctness"]),
+    )
+    assert calls == (["reflect", "confirm"] if survives else ["reflect"])
+    assert [f.path for f in findings] == (["scripts/tool.py"] if survives else ["src/app.py"])
