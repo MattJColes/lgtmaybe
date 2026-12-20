@@ -103,7 +103,12 @@ from .run import (
     interrupt_requested,
     request_interrupt,
 )
-from .shadow_duplicates import distinct_implementation, distinct_shadow
+from .shadow_duplicates import (
+    ReviewComparisons,
+    distinct_implementation,
+    distinct_review,
+    distinct_shadow,
+)
 from .shadow_proof import verify_shadow
 from .stages import (
     _FOCUS_TOKENS,
@@ -654,8 +659,13 @@ class LLMReviewEngine:
 
         # 8. Self-reflection; scan findings sit it out (see _reflect).
         scanned = [f for f in all_findings if _is_scan_finding(f)]
+        comparisons = ReviewComparisons()
         all_findings, reflection_skipped, reflection_notices = self._reflect(
-            [f for f in all_findings if not _is_scan_finding(f)], ctx, prepared, reviewed_diff
+            [f for f in all_findings if not _is_scan_finding(f)],
+            ctx,
+            prepared,
+            comparisons,
+            reviewed_diff,
         )
 
         extra: list[ReviewFinding] = []
@@ -720,6 +730,7 @@ class LLMReviewEngine:
             if (checked := checked_suggestion(f, ctx.file_contents)) is not None
         ]
         filtered = distinct_implementation(filtered, extra, prepared.run)
+        filtered = distinct_review(filtered, prepared.run, verification_notices, comparisons)
         filtered = distinct_shadow(filtered, prepared.run)
         checkpoint("returned", filtered)
 
@@ -746,6 +757,7 @@ class LLMReviewEngine:
         findings: list[ReviewFinding],
         ctx: PRContext,
         prepared: _PreparedReview,
+        comparisons: ReviewComparisons,
         reviewed_diff: str,
     ) -> tuple[list[ReviewFinding], str | None, list[str]]:
         """Stage 8: the self-reflection audit of the model's findings.
@@ -800,6 +812,7 @@ class LLMReviewEngine:
                         resolve_symbol=self._resolve_symbol,
                         # The hints a lockfile finding was confirmed from: the
                         # auditor's only evidence for a file the diff never shows.
+                        comparisons=comparisons,
                         scan_hints=prepared.unbatched,
                         related_tests=prepared.related_tests,
                         focused_diff="\n".join(text for _, text in prepared.focused_patches),

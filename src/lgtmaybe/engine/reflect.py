@@ -70,6 +70,7 @@ from .retrieve import (
     split_symbol_need,
 )
 from .risk import is_doc_path, is_test_path
+from .shadow_duplicates import PairedReflection, ReviewComparisons, _related_pairs
 from .static_analysis import ToolFinding, format_hints
 from .symbol_slice import outline_context
 
@@ -327,6 +328,7 @@ def reflect_findings(
     focused_diff: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder | None = None,
+    comparisons: ReviewComparisons | None = None,
     requested: Mapping[str, tuple[str, ...]] | None = None,
     sliced: dict[str, list[str]] | None = None,
     evidence: Mapping[int, set[str]] | None = None,
@@ -421,6 +423,7 @@ def reflect_findings(
             audit = functools.partial(
                 reflect_findings,
                 ctx=ctx,
+                comparisons=comparisons,
                 cfg=cfg,
                 provider=provider,
                 fetch_file=fetch_file,
@@ -455,6 +458,7 @@ def reflect_findings(
             cfg,
             provider,
             fetched=fetched or {},
+            comparisons=comparisons,
             scan_hints=scan_hints,
             related_tests=related_tests,
             sibling_sites=sibling_sites,
@@ -710,6 +714,7 @@ def _audit(
     focused_diff: str = "",
     notices: list[str] | None = None,
     find_definitions: DefinitionFinder = named_definitions,
+    comparisons: ReviewComparisons | None = None,
     requested: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[dict[int, _ParsedVerdict], set[str]]:
     """Run one auditor completion over *findings*; ``(verdicts, grounded paths)``.
@@ -774,6 +779,20 @@ empty-input guard before claiming the seed is returned."""
         system += sort_path_check(ctx.diff)
     if categories.intersection({ReviewCategory.performance, ReviewCategory.complexity}):
         system += normalization_check(ctx.diff)
+    pairs = (
+        list(_related_pairs(findings))
+        if comparisons and cfg.structured_output and not shadow
+        else []
+    )
+    if pairs:
+        hint_block += (
+            "\nAlso return duplicates for these index pairs only: "
+            + json.dumps(pairs)
+            + ". Judge both independently and never change keep because of duplication. "
+            "Only if one concrete edit fully resolves both reports, give keep and drop indices, "
+            "single_fix and a shared symbol or term. Preserve the stronger actionable report. "
+            "Skip partial or uncertain pairs. Default duplicates to [].\n"
+        )
     scaffold_tokens = sum(count_tokens(part) for part in _PROMPT_SCAFFOLD)
     overhead = (
         count_tokens(system)
@@ -834,7 +853,7 @@ empty-input guard before claiming the seed is returned."""
         {"role": "user", "content": rest_part},
     ]
 
-    schema = _ShadowResult if shadow else ReflectionResult
+    schema = PairedReflection if pairs else (_ShadowResult if shadow else ReflectionResult)
     opts: dict[str, Any] = {"response_format": schema} if cfg.structured_output else {}
     result = timed_complete(
         provider,
@@ -843,7 +862,10 @@ empty-input guard before claiming the seed is returned."""
         label="reflect",
         **opts,
     )
-    return _parse_verdicts(result.text), grounded_paths
+    verdicts = _parse_verdicts(result.text)
+    if pairs and comparisons:
+        comparisons.remember(findings, pairs, result.text)
+    return verdicts, grounded_paths
 
 
 def _budgeted_diff(
