@@ -1115,3 +1115,22 @@ def test_two_bodies_from_an_earlier_hops_outline_are_one_slice() -> None:
     )
 
     assert out == {"f.py": "slice:a+b"}
+
+
+def test_nested_method_need_fetches_only_the_real_path() -> None:
+    calls: list[str] = []
+
+    def fetch(path: str) -> str | None:
+        calls.append(path)
+        return "class Ledger: ..." if path == "pkg/payments.py" else None
+
+    result = resolve_needs(
+        ["pkg/payments.py::Ledger::Entry::post", "pkg/payments.py::Ledger.Entry::post"],
+        fetch,
+        already=set(),
+        budget_tokens=100,
+        max_files=1,
+        slicer=lambda text, path, names: ",".join(names),
+    )
+    assert calls == ["pkg/payments.py"]
+    assert result == {"pkg/payments.py": "Ledger.Entry.post"}

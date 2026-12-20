@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import PurePosixPath
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -541,6 +543,16 @@ def reflect_findings(
             resolved[name] = resolve_symbol(name)
             return resolved[name]
 
+        modules: dict[str, str] = {}
+
+        def track_module(need: str) -> str | None:
+            sources = {f.path for f in deferred if need in requests[id(f)]}
+            path = _import_path(need, sources, ctx)
+            if path:
+                modules[need] = path
+                resolved[need] = [path]
+            return path
+
         own = {finding.path for finding in deferred}
         # The deferred findings' own files are in hand as head text: a deferral
         # naming one of them, or a definition in one, is answered from it.
@@ -566,6 +578,7 @@ def reflect_findings(
                     budget_tokens=budget,
                     max_files=MAX_FETCH_FILES,
                     resolve_symbol=track_symbol if resolve_symbol is not None else None,
+                    resolve_module=track_module,
                     sliced=sliced,
                     outliner=_outliner(own) if hop + 1 < MAX_HOPS else None,
                 )
@@ -574,7 +587,7 @@ def reflect_findings(
             # fits, rather than nothing.
             newly_fetched.update(
                 _excerpts_of_oversized(
-                    deferred_needs,
+                    [modules.get(need, need) for need in deferred_needs],
                     fetch_file,
                     ctx,
                     skip=grounded_paths | set(newly_fetched) | {f.path for f in deferred},
@@ -1185,6 +1198,24 @@ def _outliner(own: set[str]) -> Outliner:
 def _outlined(sliced: Mapping[str, Sequence[str]] | None) -> set[str]:
     """The paths the coverage map records as shown in outline."""
     return {path for path, names in (sliced or {}).items() if OUTLINED in names}
+
+
+def _import_path(need: str, sources: set[str], ctx: PRContext) -> str | None:
+    """Try one sibling module only when a requesting file imports that literal."""
+    if not re.fullmatch(r"(?:\./)?[\w-]+(?:/[\w-]+)*", need) or "/" not in need:
+        return None
+    specifier = re.compile(
+        rf"""(?:\bfrom\s+|\b(?:require|import)\s*\(\s*|\bimport\s+)['"]{re.escape(need)}['"]"""
+    )
+    candidates = set()
+    for source in sources:
+        language = block_kinds_for_path(source)
+        if language is None or language[0] not in {"javascript", "typescript", "tsx"}:
+            continue
+        if specifier.search(ctx.file_contents.get(source, "")):
+            path = PurePosixPath(source)
+            candidates.add(str((path.parent / need).with_suffix(path.suffix)))
+    return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 def _symbol_needs(needs: Sequence[str], ctx: PRContext) -> list[str]:
