@@ -2620,3 +2620,66 @@ def test_js_audit_does_not_treat_a_stale_comment_as_proof_a_test_is_wrong() -> N
     issue = _HIGH.model_copy(update={"path": "cart.test.cjs", "category": "correctness"})
     reflect_findings([issue], ctx, _CFG, provider)
     assert "test and implementation agree" in provider.calls[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("specifier", ["stores/cart", "./stores/cart"])
+def test_deferred_import_uses_importing_directory_and_extension(specifier: str) -> None:
+    path = "frontend/view.ts"
+    ctx = _CTX.model_copy(
+        update={
+            "changed_files": [path],
+            "file_contents": {path: f'import {{ total }} from "{specifier}";'},
+        }
+    )
+    provider = _ScriptedProvider([_needs_envelope(0, [specifier]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"frontend/stores/cart.ts": "export const total = 42;"})
+    kept = reflect_findings(
+        [_HIGH.model_copy(update={"path": path})], ctx, _CFG, provider, fetch_file=fetcher
+    )
+    assert len(kept) == 1
+    assert "frontend/stores/cart.ts" in _user_text(provider.calls[1])
+    assert "total = 42" in _user_text(provider.calls[1])
+
+
+def test_deferred_require_prefers_an_existing_exact_path() -> None:
+    path = "ui/index.js"
+    ctx = _CTX.model_copy(
+        update={
+            "changed_files": [path],
+            "file_contents": {path: "const cart = require('stores/cart');"},
+        }
+    )
+    provider = _ScriptedProvider([_needs_envelope(0, ["stores/cart"]), _envelope([(0, True)])])
+    fetcher = _RecordingFetcher({"stores/cart": "exact contents", "ui/stores/cart.js": "other"})
+    reflect_findings(
+        [_HIGH.model_copy(update={"path": path})], ctx, _CFG, provider, fetch_file=fetcher
+    )
+    assert fetcher.calls == ["stores/cart"]
+    assert "exact contents" in _user_text(provider.calls[1])
+
+
+def test_ambiguous_module_request_stays_unresolved() -> None:
+    paths = ["shop/index.js", "kiosk/index.js"]
+    ctx = _CTX.model_copy(
+        update={
+            "changed_files": paths,
+            "file_contents": {path: "const cart = require('stores/cart');" for path in paths},
+        }
+    )
+    provider = _ScriptedProvider(
+        [
+            json.dumps(
+                {
+                    "verdicts": [
+                        {"index": i, "keep": True, "confidence": 9, "needs": ["stores/cart"]}
+                        for i in range(2)
+                    ]
+                }
+            )
+        ]
+    )
+    fetcher = _RecordingFetcher({"shop/stores/cart.js": "a", "kiosk/stores/cart.js": "b"})
+    findings = [_HIGH.model_copy(update={"path": path}) for path in paths]
+    assert not reflect_findings(findings, ctx, _CFG, provider, fetch_file=fetcher)
+    assert all(call == "stores/cart" for call in fetcher.calls)
+    assert len(provider.calls) == 1

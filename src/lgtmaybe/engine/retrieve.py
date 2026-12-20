@@ -87,7 +87,9 @@ def split_symbol_need(need: str) -> tuple[str, str] | None:
     ``std::io::Read``, C++'s ``Foo::bar``, even ``Foo.Bar::baz``) stay symbol
     needs and go to the symbol resolver.
     """
-    path, sep, name = need.strip().rpartition("::")
+    path, sep, name = need.strip().partition("::")
+    # Keep nested owners out of the file path and use the slicer's dotted form.
+    name = name.replace("::", ".")
     path = path.strip()
     if not sep or not path or symbol_name(name) is None:
         return None
@@ -114,6 +116,7 @@ def resolve_needs(
     budget_tokens: int,
     max_files: int,
     resolve_symbol: SymbolResolver | None = None,
+    resolve_module: Callable[[str], str | None] | None = None,
     slicer: SymbolSlicer = symbol_context,
     sliced: dict[str, list[str]] | None = None,
     outliner: Outliner | None = None,
@@ -133,6 +136,9 @@ def resolve_needs(
     symbol and those are fetched through the same ``fetch_file`` — so the symbol
     path reuses the one audited, read-only I/O boundary (and its redaction), never a
     second one. De-duplicates so a repeated path or symbol→file costs one fetch.
+
+    Only a missing literal path can use ``resolve_module``. The inferred path
+    goes through the same file reader, redaction, outline and budget checks.
 
     A symbol's file is not sent whole: ``slicer`` (``symbol_slice.symbol_context``)
     cuts it to the definition plus its imports, module-level lines and enclosing
@@ -340,6 +346,12 @@ def resolve_needs(
                 if drill[0] not in blocked:
                     accept_symbol(*drill)
                 continue
+            if resolve_module and need not in blocked and fetched.get(need) is None and not at_cap:
+                module = resolve_module(need)
+                if module is not None:
+                    prefetch([module])
+                    accept(module)
+                    continue
             if accept(need) or resolve_symbol is None:
                 continue
             # Not a fetchable path — try resolving it as a symbol to its

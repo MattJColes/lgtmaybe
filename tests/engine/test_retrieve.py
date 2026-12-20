@@ -1115,3 +1115,25 @@ def test_two_bodies_from_an_earlier_hops_outline_are_one_slice() -> None:
     )
 
     assert out == {"f.py": "slice:a+b"}
+
+
+def test_nested_method_need_fetches_only_the_real_path() -> None:
+    calls: list[str] = []
+    source = "class Ledger:\n    class Entry:\n        def post(self):\n            return 42\n"
+    source += "".join(f"\ndef unrelated_{i}():\n    return {i}\n" for i in range(80))
+
+    def fetch(path: str) -> str | None:
+        calls.append(path)
+        return source if path == "pkg/payments.py" else None
+
+    # Only the real slice fits. Fetching the entire file cannot mask a bad symbol.
+    result = resolve_needs(
+        ["pkg/payments.py::Ledger::Entry::post", "pkg/payments.py::Ledger.Entry::post"],
+        fetch,
+        already=set(),
+        budget_tokens=100,
+        max_files=1,
+    )
+    assert calls == ["pkg/payments.py"]
+    assert "return 42" in result["pkg/payments.py"]
+    assert "unrelated_" not in result["pkg/payments.py"]
