@@ -202,3 +202,27 @@ def test_rare_changed_function_outranks_common_changed_function(tmp_path: Path) 
         "def process(item):\n    pass\ndef ship_invoice(item):\n    pass\n",
     )
     assert block.index("worker.py") < block.index("client0.py")
+
+
+def test_rare_added_helper_beats_common_changed_name_at_cutoff(tmp_path: Path) -> None:
+    for index in range(12):
+        (tmp_path / f"consumer{index}.py").write_text("process(data)\n", encoding="utf-8")
+    (tmp_path / "worker.py").write_text("def drain_queue():\n    return 817\n", encoding="utf-8")
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n def process(data):\n+    drain_queue()\n",
+        "def process(data):\n    drain_queue()\n",
+    )
+    assert "return 817" in block
+
+
+def test_unchanged_neighbor_does_not_receive_added_helper_weight(tmp_path: Path) -> None:
+    for index in range(3):
+        (tmp_path / f"client{index}.py").write_text("send_order()\n", encoding="utf-8")
+    (tmp_path / "archive.py").write_text("archive_order()\n", encoding="utf-8")
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n+send_order()\n archive_order()\n",
+        "send_order()\narchive_order()\n",
+    )
+    assert block.index("client0.py") < block.index("archive.py")

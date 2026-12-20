@@ -52,7 +52,6 @@ class NoSupport(Exception):
 
 def _targets(diff: str, ctx: PRContext) -> tuple[dict[str, list[str]], set[str]]:
     names = changed_symbols(diff, ctx.file_contents)
-    direct = {name for group in names.values() for name in group}
     nearby: dict[str, list[str]] = defaultdict(list)
     for path, kind, _, _, text in walk_diff(diff):
         if kind == "-" or is_test_path(path) or not block_kinds_for_path(path):
@@ -61,6 +60,8 @@ def _targets(diff: str, ctx: PRContext) -> tuple[dict[str, list[str]], set[str]]
             continue
         group = names if kind == "+" else nearby
         group.setdefault(path, []).extend(n for n in _CALL.findall(text) if n not in _KEYWORDS)
+    # Only changed functions and calls on added lines receive rarity weight.
+    direct = {name for group in names.values() for name in group}
     for path, calls in nearby.items():
         names.setdefault(path, []).extend(calls)
     return names, direct
@@ -91,7 +92,6 @@ def _sources(
             item: tuple[str, set[str]], refs: dict[str, list[str]] = references
         ) -> tuple[bool, float, int, str]:
             path, symbols = item
-            # A caller of a rarely referenced changed function is a stronger lead.
             weight = sum(1 / len(refs[name]) for name in sorted(symbols & direct))
             return path not in targets, -weight, -len(symbols), path
 
