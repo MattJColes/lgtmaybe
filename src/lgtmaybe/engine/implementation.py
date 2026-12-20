@@ -18,6 +18,7 @@ from lgtmaybe.core.diffparse import changed_line_index
 from lgtmaybe.core.models import ProviderResult, ReviewConfig, ReviewFinding, Severity
 from lgtmaybe.core.ports import Message, ProviderClient
 
+from .audit import current_audit
 from .compress import count_tokens
 from .injection import wrap_diff_for_question
 from .lenses import _Lens
@@ -655,6 +656,30 @@ def _recheck(
     ]
 
 
+def _audit_fields(record: _Record) -> dict[str, object]:
+    return {k: redact(v) if isinstance(v, str) else v for k, v in record.model_dump().items()}
+
+
+def _trace(
+    focus: Focus,
+    claim: _Claim,
+    line: int | None,
+    outcome: str,
+    verdicts: Sequence[_Check] = (),
+    retries: Sequence[_Check] = (),
+) -> None:
+    if audit := current_audit.get():
+        audit.emit(
+            "implementation",
+            focus=focus,
+            claim=_audit_fields(claim),
+            line=line,
+            outcome=outcome,
+            verdicts=[_audit_fields(v) for v in verdicts],
+            retries=[_audit_fields(v) for v in retries],
+        )
+
+
 def review_focus(
     sources: dict[str, str],
     diff: str,
@@ -691,10 +716,20 @@ def review_focus(
     )
     used = {(f.path, f.line) for f in existing if f.side == "RIGHT"}
     candidates = []
-    for c in _Claims.model_validate_json(reply.text, strict=True).findings:
+    proposals = _Claims.model_validate_json(reply.text, strict=True).findings
+    if audit := current_audit.get():
+        audit.emit(
+            "implementation_focus",
+            focus=focus,
+            paths=[redact(p) for p in files],
+            count=len(proposals),
+        )
+    for c in proposals:
         line = _locate(c, files, index)
         if line and (c.path, line) not in used:
             candidates.append((c, line))
+        else:
+            _trace(focus, c, line, "occupied" if line else "location")
     exact, excerpts = [], []
     for pair in candidates:
         c, line = pair
@@ -818,6 +853,8 @@ def _verify(
     user = wrap_diff_for_question(raw + suffix) + _VERIFY
     remaining = cfg.batching.max_input_tokens - count_tokens(system + user)
     if remaining < 0:
+        for c, line in candidates:
+            _trace(focus, c, line, "budget")
         return []
     rollback = any(
         re.search(r"roll(?:ed)? ?back|transaction", c.title + " " + c.actual, re.I)
@@ -887,12 +924,17 @@ raw <= limit but raw * factor > limit in observed. Return no verdict if unsuppor
                 and 0 < v.raw <= v.limit < v.raw * v.factor
             )
     result = []
+    outcomes: dict[int, str] = {}
     for v in [*verdicts, *retries]:
         if counts[v.index] != 1 or v.index >= len(candidates):
             continue
         c, line = candidates[v.index]
-        if not v.supports(c) or (c.path, line) in used:
+        if not v.supports(c):
             continue
+        if (c.path, line) in used:
+            outcomes.setdefault(v.index, "occupied")
+            continue
+        outcomes[v.index] = "accepted" if v in verdicts else "recovered"
         used.add((c.path, line))
         result.append(
             ReviewFinding(
@@ -907,6 +949,17 @@ raw <= limit but raw * factor > limit in observed. Return no verdict if unsuppor
                 confidence=v.confidence,
             )
         )
+    if current_audit.get():
+        for i, (c, line) in enumerate(candidates):
+            fallback = "rejected" if counts[i] == 1 else "invalid_verdict"
+            _trace(
+                focus,
+                c,
+                line,
+                outcomes.get(i, fallback),
+                [v for v in verdicts if v.index == i],
+                [v for v in retries if v.index == i],
+            )
     return result
 
 
@@ -995,4 +1048,14 @@ def _keep_currency_finding(
         return True
     if result.source_digits is None or result.target_digits is None:
         return True
-    return result.applied_power != result.target_digits - result.source_digits
+    keep = result.applied_power != result.target_digits - result.source_digits
+    if audit := current_audit.get():
+        audit.emit(
+            "implementation_currency",
+            title=redact(finding.title),
+            path=redact(finding.path),
+            line=finding.line,
+            keep=keep,
+            **result.model_dump(),
+        )
+    return keep
