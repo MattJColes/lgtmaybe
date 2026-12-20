@@ -1,12 +1,14 @@
 """Focused Python evidence from trusted paths and inert review text."""
 
 import json
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
 from lgtmaybe.core.models import PRContext, Provider, ProviderResult, ReviewConfig
 from lgtmaybe.engine import LLMReviewEngine
+from lgtmaybe.engine.audit import capture
 from lgtmaybe.engine.implementation import Focus, evidence, review_focus
 from tests.fakes import FakeProvider
 
@@ -669,3 +671,37 @@ def test_cross_file_duplicate_requires_a_valid_match(
     expected = [first, second] if keep else [first]
     assert distinct_implementation([first, second], [first, second], run) == expected
     assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "score,anchor,outcome",
+    [(9, "return 123", "location"), (7, "return 0", "rejected"), (9, "return 0", "accepted")],
+)
+def test_focus_audit_preserves_requests_and_results(
+    tmp_path: Path, score: int, anchor: str, outcome: str
+) -> None:
+    path = tmp_path / "review.jsonl"
+    plain = _provider(score, anchor)
+    traced = _provider(score, anchor)
+    expected = review_focus(SOURCES, DIFF, Focus.values, CFG, plain)
+    with capture(path):
+        assert review_focus(SOURCES, DIFF, Focus.values, CFG, traced) == expected
+    assert traced.calls == plain.calls
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    events = [row for row in rows if row["event"] == "implementation"]
+    assert events[0]["claim"]["other_anchor"] == anchor
+    assert events[-1]["outcome"] == outcome
+    if outcome != "location":
+        assert events[-1]["verdicts"][0]["confidence"] == score
+
+
+def test_focus_audit_redacts_claim_and_proof(tmp_path: Path) -> None:
+    path = tmp_path / "review.jsonl"
+    provider = _provider(
+        title='password: "private-example"', first={"reason": 'password: "private-reason"'}
+    )
+    with capture(path):
+        review_focus(SOURCES, DIFF, Focus.values, CFG, provider)
+    trace = path.read_text(encoding="utf-8")
+    assert "private-" not in trace
+    assert trace.count("[REDACTED]") == 2
