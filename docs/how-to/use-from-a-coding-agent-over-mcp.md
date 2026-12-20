@@ -30,17 +30,16 @@ Your chosen model provider receives the review input, including the diff.
 
 ## Install the MCP Extra
 
-The MCP SDK is an optional extra, so a plain install stays small. Install it
-with pip. `uv tool install` and `pipx install` also work, and put `lgtmaybe` on
-your `PATH` in an isolated environment.
+The [Homebrew formula](install-the-cli.md#install-on-macos-homebrew) includes
+the MCP SDK. If you installed an older formula, run `brew update` and
+`brew upgrade MattJColes/tap/lgtmaybe`.
+
+For Python installs, request the MCP extra. On Windows, use this command
+instead of the standalone executable, which omits the SDK.
 
 ```bash
 pip install 'lgtmaybe[mcp]'
 ```
-
-The Homebrew formula and the Windows executable do not include the extra, so
-use pip for `lgtmaybe mcp`. Without the extra, the command exits with a message
-naming the extra to install.
 
 ## Add It to Claude Code
 
