@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 
+import tree_sitter_go
 import tree_sitter_javascript
 import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
@@ -247,7 +248,37 @@ def _unbounded_extremum(call: Node) -> bool:
     return False
 
 
+def _valid_go(source: bytes) -> bool:
+    root = Parser(Language(tree_sitter_go.language())).parse(source).root_node
+    # Tree-sitter accepts fragments, including statements outside functions.
+    kinds = [node.type for node in root.named_children if node.type != "comment"]
+    if root.has_error or not kinds or kinds[0] != "package_clause":
+        return False
+    start = 1
+    while start < len(kinds) and kinds[start] == "import_declaration":
+        start += 1
+    return all(
+        kind
+        in {
+            "const_declaration",
+            "var_declaration",
+            "type_declaration",
+            "function_declaration",
+            "method_declaration",
+        }
+        for kind in kinds[start:]
+    )
+
+
 def check(language: str, source: bytes, start: int, end: int, copy_only: bool) -> int:
+    if language == "python":
+        try:
+            compile(source.decode("utf-8"), "<suggestion>", "exec", dont_inherit=True)
+        except (SyntaxError, ValueError, OverflowError):
+            return 1
+        return 0
+    if language == "go":
+        return 0 if _valid_go(source) else 1
     root = checked_tree(language, source)
     if not root:
         return 1

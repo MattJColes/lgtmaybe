@@ -1,4 +1,4 @@
-"""Check review suggestions against changed lines and validate JavaScript and TypeScript edits."""
+"""Check review suggestions against changed lines and validate edits in the destination file."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import ReviewFinding
 
 from .astgrep import block_kinds_for_path
+from .risk import is_test_path
 from .static_analysis import scrubbed_env
 
 _log = get_logger(__name__)
@@ -162,6 +163,14 @@ def check_changed_line(finding: ReviewFinding, original: str) -> ReviewFinding |
     return finding
 
 
+# A test declaration can parse perfectly inside an application file.
+_TEST_CODE = re.compile(
+    r"""^[ \t]*(?:(?:async )?def test_\w+\s*\(|func Test\w*\(\w+ \*testing\.T|"""
+    r"""(?:describe|it|test)(?:\.(?:skip|only))?\s*\(\s*['"`])""",
+    re.MULTILINE,
+)
+
+
 def checked_suggestion(finding: ReviewFinding, files: dict[str, str]) -> ReviewFinding | None:
     """Keep the diagnosis without an unverifiable edit.
 
@@ -170,13 +179,22 @@ def checked_suggestion(finding: ReviewFinding, files: dict[str, str]) -> ReviewF
     replacement = finding.suggestion
     if replacement is None:
         return finding
+    if not is_test_path(finding.path.lower()) and (
+        _TEST_CODE.search(replacement)
+        or (
+            finding.category == "tests"
+            and re.search(r"\b(?:tests?|coverage|assertions?)\b", finding.title, re.IGNORECASE)
+        )
+    ):
+        return finding.model_copy(update={"suggestion": None})
     spec = block_kinds_for_path(finding.path)
-    if not spec or spec[0] not in {"javascript", "typescript", "tsx"}:
+    if not spec or spec[0] not in {"javascript", "typescript", "tsx", "python", "go"}:
         return finding
     lines = files.get(finding.path, "").splitlines(keepends=True)
     if finding.anchored and finding.side == "RIGHT" and 1 <= finding.line <= len(lines):
         original = lines[finding.line - 1]
-        replacement = _preserve_empty_input(lines, finding.line - 1, replacement)
+        if spec[0] in {"javascript", "typescript", "tsx"}:
+            replacement = _preserve_empty_input(lines, finding.line - 1, replacement)
         # Repeating the enclosing declaration is often legal syntax but inserts
         # a second block when applied as a single-line GitHub suggestion.
         first = replacement.strip().split("\n", 1)[0].strip()
@@ -186,7 +204,7 @@ def checked_suggestion(finding: ReviewFinding, files: dict[str, str]) -> ReviewF
                 max(0, finding.line - 1 - len(replacement.splitlines())) : finding.line - 1
             ]
         )
-        if not repeats and original.strip() != replacement.strip():
+        if not repeats and (spec[0] == "python" or original.strip() != replacement.strip()):
             lines[finding.line - 1] = replacement + "\n"
             copy_only = (
                 finding.category == "correctness"
