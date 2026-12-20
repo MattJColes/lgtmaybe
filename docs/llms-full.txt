@@ -4136,6 +4136,8 @@ separate local review with supporting definitions, callers and similar uses.
 It searches the local worktree with the related-test search backend and
 includes redacted excerpts in the shadow request. It follows calls on added
 and surrounding diff lines, including unchanged uses inside edited functions.
+It keeps edited files first. Within each group it gives more weight to files
+referencing changed functions that occur in fewer search results.
 It prefers definitions and calls over plain mentions and tries one excerpt
 per file before adding more non-overlapping excerpts. After four rounds it
 tries up to two more excerpts per file, trims edges already visible in the

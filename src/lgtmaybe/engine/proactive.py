@@ -50,8 +50,9 @@ class NoSupport(Exception):
     """No evidence was available for an additional review."""
 
 
-def _targets(diff: str, ctx: PRContext) -> dict[str, list[str]]:
+def _targets(diff: str, ctx: PRContext) -> tuple[dict[str, list[str]], set[str]]:
     names = changed_symbols(diff, ctx.file_contents)
+    direct = {name for group in names.values() for name in group}
     nearby: dict[str, list[str]] = defaultdict(list)
     for path, kind, _, _, text in walk_diff(diff):
         if kind == "-" or is_test_path(path) or not block_kinds_for_path(path):
@@ -62,11 +63,11 @@ def _targets(diff: str, ctx: PRContext) -> dict[str, list[str]]:
         group.setdefault(path, []).extend(n for n in _CALL.findall(text) if n not in _KEYWORDS)
     for path, calls in nearby.items():
         names.setdefault(path, []).extend(calls)
-    return names
+    return names, direct
 
 
 def _sources(
-    targets: dict[str, list[str]], corpus: ReferenceCorpus, cfg: ReviewConfig
+    targets: dict[str, list[str]], direct: set[str], corpus: ReferenceCorpus, cfg: ReviewConfig
 ) -> Iterator[tuple[str, set[str]]]:
     groups: dict[str, dict[str, None]] = defaultdict(dict)
     for path, names in targets.items():
@@ -74,7 +75,8 @@ def _sources(
             groups[kinds[0]].update(dict.fromkeys(names))
     for language, origins in list(groups.items())[:3]:
         paths: dict[str, set[str]] = defaultdict(set)
-        for name, matches in corpus.search(language, list(origins)[:24]).items():
+        references = corpus.search(language, list(origins)[:24])
+        for name, matches in references.items():
             for path in matches:
                 if (
                     is_reviewable(path)
@@ -85,8 +87,13 @@ def _sources(
                 ):
                     paths[path].add(name)
 
-        def rank(item: tuple[str, set[str]]) -> tuple[bool, int, str]:
-            return item[0] not in targets, -len(item[1]), item[0]
+        def rank(
+            item: tuple[str, set[str]], refs: dict[str, list[str]] = references
+        ) -> tuple[bool, float, int, str]:
+            path, symbols = item
+            # A caller of a rarely referenced changed function is a stronger lead.
+            weight = sum(1 / len(refs[name]) for name in sorted(symbols & direct))
+            return path not in targets, -weight, -len(symbols), path
 
         for path, symbols in sorted(paths.items(), key=rank)[:12]:
             yield path, symbols
@@ -304,7 +311,8 @@ def support_lenses(
     windows: dict[str, list[_Window]] = {}
     links = _relations(ctx, changed)
     extras: list[tuple[str, _Window]] = []
-    for path, names in _sources(_targets(diff, ctx), corpus, cfg):
+    targets, direct = _targets(diff, ctx)
+    for path, names in _sources(targets, direct, corpus, cfg):
         text = ctx.file_contents.get(path) or corpus.read(path)
         if text:
             key, source = redact(path), redact(text)
