@@ -100,7 +100,7 @@ class Lgtmaybe < Formula
     # provides pip.
     system "python3.12", "-m", "venv", libexec
     system libexec/"bin/python", "-m", "pip", "install", "--prefer-binary",
-           "lgtmaybe==#{version}"
+           "lgtmaybe[mcp]==#{version}"
     bin.install_symlink libexec/"bin/lgtmaybe"
   end
 

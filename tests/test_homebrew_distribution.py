@@ -130,3 +130,14 @@ def test_formula_generator_waits_for_the_simple_index() -> None:
     assert "lgtmaybe-${VERSION}.tar.gz" in script
     # The wait happens before the formula is written, inside the polling loop.
     assert script.index("pypi.org/simple/lgtmaybe/") < script.index('cat > "$OUT"')
+
+
+def test_homebrew_installs_mcp_and_checks_the_server_handshake() -> None:
+    script = (_ROOT / "scripts" / "update-homebrew-formula.sh").read_text(encoding="utf-8")
+    assert '"lgtmaybe[mcp]==#{version}"' in script
+    _, workflow = read_workflow("homebrew.yml")
+    steps = {step["name"]: step for step in workflow["jobs"]["formula"]["steps"]}
+    run = steps["Smoke-test that the formula installs and runs"]["run"]
+    assert "brew --prefix local/tap/lgtmaybe" in run
+    assert "await session.list_tools()" in run
+    assert '"review_changes", "review_instructions"' in run

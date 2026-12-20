@@ -123,7 +123,26 @@ jobs:
           # exit cleanly AND link `lgtmaybe` onto the prefix bin.
           brew install --formula "local/tap/lgtmaybe"
           "$(brew --prefix)/bin/lgtmaybe" --help | grep -qi usage
-          echo "smoke test passed: lgtmaybe installs cleanly and runs"
+          # Listing tools exercises the SDK without contacting a model provider.
+          "$(brew --prefix local/tap/lgtmaybe)/libexec/bin/python" -I - "$(brew --prefix)/bin/lgtmaybe" <<'PY'
+          import asyncio
+          import sys
+
+          from mcp import ClientSession, StdioServerParameters
+          from mcp.client.stdio import stdio_client
+
+          async def check():
+              server = StdioServerParameters(
+                  command=sys.argv[1], args=["mcp", "--provider", "ollama", "--model", "local"]
+              )
+              async with asyncio.timeout(30), stdio_client(server) as streams:
+                  async with ClientSession(*streams) as session:
+                      await session.initialize()
+                      names = {tool.name for tool in (await session.list_tools()).tools}
+                      assert {"review_changes", "review_instructions"} <= names, names
+
+          asyncio.run(check())
+          PY
 
       - name: Commit and push
         if: ${{ success() && steps.idem.outputs.skip != 'true' }}
