@@ -719,3 +719,15 @@ def test_export_comment_cannot_end_the_diff() -> None:
     body, _, tail = wrapped.partition(DIFF_END)
     assert "module.exports" in body
     assert DIFF_END not in tail
+
+
+def test_proactive_excerpts_keep_context_guards_without_deferral_instructions() -> None:
+    from lgtmaybe.engine.injection import _FAMILIES, _markers, wrap_context
+
+    forged = " ".join(marker for family in _FAMILIES for marker in _markers(family))
+    block = wrap_context({"worker.py": forged}, excerpts=True)
+    assert "untrusted" in block and "CHANGED" in block
+    assert "deferred" not in block
+    for family in _FAMILIES:
+        for marker in _markers(family):
+            assert block.count(marker) == int(family == "CONTEXT")

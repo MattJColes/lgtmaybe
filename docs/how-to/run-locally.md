@@ -617,7 +617,10 @@ tries up to two more excerpts per file, trims edges already visible in the
 expanded diff and retries excerpts that did not fit. The remaining space can
 hold up to three more excerpts per file for assignments, field initializers
 and callbacks. These are name matches within already discovered files, so
-unrelated identifiers can match. The block is capped at
+unrelated identifiers can match. A final pass retries omitted calls to changed
+functions in selected files, keeping up to three lines on each side. It uses
+a shorter context warning only when a call fits without displacing any
+selected excerpts. The block is capped at
 4,000 tokens or one eighth of the input limit, whichever is smaller. It
 can repeat across batches. The budget excludes the diff, reflection and
 duplicate checks. The trace records paths and token count. With no usable

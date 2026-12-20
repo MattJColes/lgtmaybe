@@ -226,3 +226,30 @@ def test_unchanged_neighbor_does_not_receive_added_helper_weight(tmp_path: Path)
         "send_order()\narchive_order()\n",
     )
     assert block.index("client0.py") < block.index("archive.py")
+
+
+def test_preserves_existing_excerpt_and_recovers_distant_call_under_pressure(
+    tmp_path: Path,
+) -> None:
+    caller = (
+        "def dispatch_order():\n    return 'original"
+        + " token" * 3690
+        + "'\n"
+        + "pass\n" * 40
+        + "# "
+        + " filler" * 500
+        + "\n"
+        + "pass\n" * 6
+        + "receipt = dispatch_order()\n"
+        + "send(receipt)\n"
+        + "archive(receipt)\n"
+    )
+    (tmp_path / "caller.py").write_text(caller, encoding="utf-8")
+    block = _support(
+        tmp_path,
+        "@@ -1 +1,2 @@\n def dispatch_order():\n+    return 123\n",
+        "def dispatch_order():\n    return 123\n",
+    )
+    assert "return 'original" in block
+    assert "receipt = dispatch_order()\nsend(receipt)\narchive(receipt)" in block
+    assert " filler" not in block
