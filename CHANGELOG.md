@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.7.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.7.0...lgtmaybe-v4.7.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **review:** validate Python and Go edits and keep test suggestions in test files ([#1024](https://github.com/MattJColes/lgtmaybe/issues/1024)) ([06d5994](https://github.com/MattJColes/lgtmaybe/commit/06d59947b35fa3aa9fa9e0048cc4a2c4dc383f3b))
+
 ## [4.7.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.6.0...lgtmaybe-v4.7.0) (2026-12-20)
 
 
