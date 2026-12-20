@@ -5006,12 +5006,21 @@ def test_identical_edit_preserves_diagnosis_across_languages(path: str) -> None:
 
 def test_indentation_change_is_not_a_noop() -> None:
     line = "    run(value)"
-    (finding,) = _review_js_edit(line, line.lstrip(), added=line, path="app.py")
+    (finding,) = _review_js_edit(
+        line, line.lstrip(), added=line, path="app.py", header="result = (", tail=")"
+    )
     assert finding.suggestion == line.lstrip()
 
 
 def test_repeated_anchor_is_not_proof_of_a_noop() -> None:
-    (finding,) = _review_js_edit("run(value)", "run(value)", added="run(value) + 1", path="app.py")
+    (finding,) = _review_js_edit(
+        "run(value)",
+        "run(value)",
+        added="run(value) + 1",
+        path="app.py",
+        header="value = 1",
+        tail="",
+    )
     assert finding.suggestion == "run(value)"
 
 
@@ -5227,3 +5236,80 @@ def test_reflected_duplicates_only_apply_after_filtering(survives: bool) -> None
     )
     assert calls == (["reflect", "confirm"] if survives else ["reflect"])
     assert [f.path for f in findings] == (["scripts/tool.py"] if survives else ["src/app.py"])
+
+
+@pytest.mark.parametrize(
+    "path,header,line,tail,invalid,valid",
+    [
+        ("price.py", "def total():", "    return 1", "", "    return (", "    return 2"),
+        ("price.go", "package cart", "var total = 1", "", "var total =", "var total = 2"),
+    ],
+)
+def test_syntax_checked_in_the_edited_file(
+    path: str, header: str, line: str, tail: str, invalid: str, valid: str
+) -> None:
+    for edit, expected in ((invalid, None), (valid, valid)):
+        (finding,) = _review_js_edit(line, edit, path=path, header=header, added=line, tail=tail)
+        assert finding.title == _HIGH.title
+        assert finding.suggestion == expected
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        ("src/orders.py", False),
+        ("Tests/test_orders.py", True),
+        ("tests/orders.py", True),
+    ],
+)
+def test_coverage_suggestion_requires_a_test_destination(path: str, expected: bool) -> None:
+    from lgtmaybe.engine.suggestions import checked_suggestion
+
+    edit = "def test_total():\n    assert total() == 4"
+    finding = _HIGH.model_copy(
+        update={"path": path, "line": 1, "category": "tests", "suggestion": edit}
+    )
+    result = checked_suggestion(finding, {path: "total = sum\n"})
+    assert result == finding.model_copy(update={"suggestion": edit if expected else None})
+
+
+def test_js_test_case_cannot_replace_production_statement() -> None:
+    line = "return amount;"
+    (finding,) = _review_js_edit(line, "test('amount', () => expect(amount).toBe(2));", added=line)
+    assert finding.suggestion is None
+
+
+def test_test_lens_can_still_fix_production_logic() -> None:
+    from lgtmaybe.engine.suggestions import checked_suggestion
+
+    finding = _HIGH.model_copy(
+        update={
+            "path": "cart.py",
+            "line": 1,
+            "category": "tests",
+            "title": "Avoid a missing key",
+            "suggestion": "quantity = item.get('quantity', 1)",
+        }
+    )
+    assert checked_suggestion(finding, {"cart.py": "quantity = item['quantity']\n"}) == finding
+
+
+def test_go_statement_outside_function_is_not_a_valid_edit() -> None:
+    line = "var count = 1"
+    (finding,) = _review_js_edit(
+        line, "count := 1", added=line, header="package app", tail="", path="count.go"
+    )
+    assert finding.suggestion is None
+
+
+def test_go_import_after_a_declaration_is_not_a_valid_edit() -> None:
+    line = "var count = 1"
+    (finding,) = _review_js_edit(
+        line,
+        'var count = 2\nimport "fmt"',
+        added=line,
+        header="package app",
+        tail="",
+        path="count.go",
+    )
+    assert finding.suggestion is None
