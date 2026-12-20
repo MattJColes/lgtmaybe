@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.8.0...lgtmaybe-v4.8.1) (2026-12-20)
+
+
+### Documentation
+
+* recommend Sonnet for everyday reviews and Gemini for maximum recall ([#1028](https://github.com/MattJColes/lgtmaybe/issues/1028)) ([f822d51](https://github.com/MattJColes/lgtmaybe/commit/f822d51bb5b8420487121ec3c887b729b0ab8c37))
+
 ## [4.8.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.7.1...lgtmaybe-v4.8.0) (2026-12-20)
 
 
