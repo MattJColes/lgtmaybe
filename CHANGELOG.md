@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.7.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.6.0...lgtmaybe-v4.7.0) (2026-12-20)
+
+
+### Features
+
+* **review:** confirm duplicate findings across ordinary review lenses ([#1023](https://github.com/MattJColes/lgtmaybe/issues/1023)) ([34741bc](https://github.com/MattJColes/lgtmaybe/commit/34741bc1beded86c53c1d79bc5824d4bfcdfbe3f))
+* **review:** preserve shadow excerpts when retrying omitted callers ([#1020](https://github.com/MattJColes/lgtmaybe/issues/1020)) ([6150c20](https://github.com/MattJColes/lgtmaybe/commit/6150c2036b92b49b7ad613a121eb6ee7adffb82b))
+* **review:** rank shadow files by changed function specificity ([#1017](https://github.com/MattJColes/lgtmaybe/issues/1017)) ([2c4cae6](https://github.com/MattJColes/lgtmaybe/commit/2c4cae699a45b2f084b037f2b23859718dd3ecb3))
+* **review:** trace focused implementation proposals and verification outcomes ([#1021](https://github.com/MattJColes/lgtmaybe/issues/1021)) ([3d8e784](https://github.com/MattJColes/lgtmaybe/commit/3d8e784c5b258f8b710087bfb60f1903a89c6c9b))
+* **review:** weight added helper calls by rarity in shadow file ranking ([#1018](https://github.com/MattJColes/lgtmaybe/issues/1018)) ([ce21569](https://github.com/MattJColes/lgtmaybe/commit/ce21569461994db0ab09920b1287536a106aa8b8))
+
+
+### Bug Fixes
+
+* **review:** resolve extensionless module requests and nested method names ([#1022](https://github.com/MattJColes/lgtmaybe/issues/1022)) ([594b67d](https://github.com/MattJColes/lgtmaybe/commit/594b67df536db9f2611f89ed1c758b64fc830bd5))
+
 ## [4.6.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.5.0...lgtmaybe-v4.6.0) (2026-12-19)
 
 
