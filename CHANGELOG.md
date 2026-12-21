@@ -1,5 +1,24 @@
 # Changelog
 
+## [4.9.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.8.1...lgtmaybe-v4.9.0) (2026-12-21)
+
+
+### Features
+
+* flag tests the diff weakens, skips or deletes ([#1037](https://github.com/MattJColes/lgtmaybe/issues/1037)) ([f82d267](https://github.com/MattJColes/lgtmaybe/commit/f82d26750d6efa25a8633dfeda958f470fdbb02a)), refs [#1035](https://github.com/MattJColes/lgtmaybe/issues/1035)
+* oasdiff and buf contract diff analysers for the api-design lens ([#1038](https://github.com/MattJColes/lgtmaybe/issues/1038)) ([8447cce](https://github.com/MattJColes/lgtmaybe/commit/8447cce8886eac6547e96d114bb282676dfd3fe2))
+
+
+### Dependencies
+
+* bump the python-dependencies group with 11 updates ([#1031](https://github.com/MattJColes/lgtmaybe/issues/1031)) ([abaadeb](https://github.com/MattJColes/lgtmaybe/commit/abaadeb20fc5c9b7402ec7dc70da34d6fc4d6335))
+
+
+### Documentation
+
+* add lgtmaybe 4.8.1 benchmark results to the model guide ([#1034](https://github.com/MattJColes/lgtmaybe/issues/1034)) ([521b46f](https://github.com/MattJColes/lgtmaybe/commit/521b46f4498b18bc68cef68e22bd5a52ed94e652))
+* recommend Haiku 5.5 as the cost-efficient review model ([#1033](https://github.com/MattJColes/lgtmaybe/issues/1033)) ([0a6e21a](https://github.com/MattJColes/lgtmaybe/commit/0a6e21aea202997f1a208ed309dd100dd728bd14))
+
 ## [4.8.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.8.0...lgtmaybe-v4.8.1) (2026-12-20)
 
 
