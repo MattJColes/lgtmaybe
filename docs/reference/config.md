@@ -53,7 +53,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `risk` | RiskConfig | No | `{'enabled': True, 'core_paths': []}` |  |
 | `spec_paths` | list[string] | No | `[]` | Spec Paths |
 | `spec_review` | boolean | No | `True` | Spec Review |
-| `static_analysis` | StaticAnalysisConfig | No | `{'enabled': True, 'tools': ['ruff', 'bandit', 'semgrep', 'mypy', 'gitleaks', 'zizmor', 'ast-grep', 'osv-scanner'], 'min_severity': 'info', 'tool_min_severity': {}, 'tool_mode': {}, 'semgrep_rules': None, 'ast_grep_rules': None}` |  |
+| `static_analysis` | StaticAnalysisConfig | No | `{'enabled': True, 'tools': ['ruff', 'bandit', 'semgrep', 'mypy', 'gitleaks', 'zizmor', 'ast-grep', 'osv-scanner', 'oasdiff', 'buf'], 'min_severity': 'info', 'tool_min_severity': {}, 'tool_mode': {}, 'semgrep_rules': None, 'ast_grep_rules': None}` |  |
 | `structured_output` | boolean | No | `True` | Structured Output |
 | `summary_template` | string / null | No | `null` | Summary Template |
 | `symbol_resolution` | boolean | No | `True` | Symbol Resolution |
@@ -872,7 +872,9 @@ The canonical machine-readable schemas. These are the source of truth for provid
             "gitleaks",
             "zizmor",
             "ast-grep",
-            "osv-scanner"
+            "osv-scanner",
+            "oasdiff",
+            "buf"
           ],
           "items": {
             "$ref": "#/$defs/StaticAnalysisTool"
@@ -894,7 +896,9 @@ The canonical machine-readable schemas. These are the source of truth for provid
         "gitleaks",
         "zizmor",
         "ast-grep",
-        "osv-scanner"
+        "osv-scanner",
+        "oasdiff",
+        "buf"
       ],
       "title": "StaticAnalysisTool",
       "type": "string"
@@ -1197,7 +1201,9 @@ The canonical machine-readable schemas. These are the source of truth for provid
           "gitleaks",
           "zizmor",
           "ast-grep",
-          "osv-scanner"
+          "osv-scanner",
+          "oasdiff",
+          "buf"
         ]
       }
     },

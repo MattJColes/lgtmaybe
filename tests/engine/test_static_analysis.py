@@ -33,9 +33,9 @@ import lgtmaybe.engine.static_analysis as static_analysis
 from lgtmaybe.core.models import Provider, ReviewConfig, Severity, StaticAnalysisTool
 from lgtmaybe.engine.static_analysis import (
     ToolFinding,
-    _write_corpus,
     format_hints,
     run_static_analysis,
+    write_corpus,
 )
 
 FILES = {"src/app.py": "import os\nx = eval(input())\n"}
@@ -214,7 +214,7 @@ def test_static_analysis_temp_directory_ignores_cleanup_errors(monkeypatch) -> N
 def test_corpus_written_utf8(tmp_path: Path) -> None:
     source = "print('你好, мир, 👍')\n"
 
-    assert _write_corpus(tmp_path, {"src/app.py": source}) == ["src/app.py"]
+    assert write_corpus(tmp_path, {"src/app.py": source}) == ["src/app.py"]
     assert (tmp_path / "src" / "app.py").read_bytes().decode("utf-8").splitlines() == [
         source.rstrip()
     ]
@@ -252,9 +252,11 @@ def test_every_tool_is_either_table_driven_or_hand_written() -> None:
 
     `_parse_output` sends anything that is not osv-scanner or zizmor through the
     table, so a tool added to the enum without a `_Spec` would raise a KeyError
-    at parse time and silently lose that tool's findings.
+    at parse time and silently lose that tool's findings. Contract tools compare
+    two versions of a file, so `contract_diff` runs and parses them instead.
     """
     hand_written = {StaticAnalysisTool.osv_scanner, StaticAnalysisTool.zizmor}
+    hand_written |= static_analysis.CONTRACT_TOOLS
 
     assert set(static_analysis._SPECS) | hand_written == set(StaticAnalysisTool)
     assert set(static_analysis._SPECS) & hand_written == set()
@@ -1193,7 +1195,7 @@ def test_unpinnable_tool_config_is_never_written_into_the_corpus(tmp_path: Path,
     """No flag switches off semgrep's root ``.semgrepignore`` or the scanned dir's
     ``.gitleaksignore``, so the PR's own copy is withheld from the corpus instead
     (the model still reviews it)."""
-    written = _write_corpus(tmp_path, {name: "src/\n", "src/app.py": "x = 1\n"})
+    written = write_corpus(tmp_path, {name: "src/\n", "src/app.py": "x = 1\n"})
 
     assert written == ["src/app.py"]
     assert not (tmp_path / name).exists()

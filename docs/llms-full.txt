@@ -499,9 +499,9 @@ bundles all three SDKs and handles the OIDC/WIF exchange for you.
 
 To use `--static-analysis` locally, install the tools it drives with
 `pip install 'lgtmaybe[static-analysis]'` (ruff, bandit, mypy, semgrep, and
-zizmor). gitleaks and osv-scanner are separate binaries you install yourself;
-any tool that is not installed is skipped. The Action image bundles all of
-them.
+zizmor). You install gitleaks, osv-scanner, oasdiff and buf yourself, as
+separate binaries. Any tool that is not installed is skipped. The Action image
+bundles all of them.
 
 The Homebrew formula includes the MCP SDK for `lgtmaybe mcp`. For a Python
 install, use `pip install 'lgtmaybe[mcp]'`. The standalone Windows executable
@@ -1242,7 +1242,7 @@ review question for the model, such as security or correctness. The
 | `incremental` | auto | Review only the commits added since the last completed review on `synchronize` pushes, and the whole PR elsewhere. `true`/`false` forces it. Falls back to a full review after a force-push or when there is no earlier review. A push that only moves the PR onto a new base, leaving its diff unchanged, is skipped. A retargeted PR gets a full review. `/review full` forces a full re-review on demand |
 | `recursive` | `true` | Review a file whose diff exceeds `max_input_tokens` [hunk](../reference/glossary.md#hunk) by hunk instead of sending it whole. Set `false` to disable |
 | `spec_review` | `true` | Check the diff against a committed spec (OpenSpec, GitHub Spec Kit, Kiro). Runs only when a spec is detected and matches the PR, so a repository without specs pays nothing |
-| `static_analysis` | `true` | Run deterministic tools (ruff, bandit, mypy, gitleaks, zizmor, ast-grep, osv-scanner, semgrep) in a sandbox with no network over the changed files. Every tool feeds the model untrusted hints to confirm or discard; set `static_analysis.tool_mode` in `.lgtmaybe.yml` to make a tool post directly. Set `false` to turn it off. The image bundles every tool and an offline vulnerability database |
+| `static_analysis` | `true` | Run deterministic tools (ruff, bandit, mypy, gitleaks, zizmor, ast-grep, osv-scanner, semgrep, oasdiff, buf) in a sandbox with no network over the changed files. Every tool feeds the model untrusted hints to confirm or discard; set `static_analysis.tool_mode` in `.lgtmaybe.yml` to make a tool post directly. Set `false` to turn it off. The image bundles every tool and an offline vulnerability database |
 | `mid_review_retrieval` | `false` | Let a lens ask once for read-only files outside the diff, then re-run with them, instead of hedging a cross-file finding. Costs at most one extra call per batch and lens |
 | `related_tests` | `true` | Show the tests lens and [reflection](../reference/glossary.md#reflection) up to three existing test files that use the functions the PR changes, found with ast-grep in a read-only shallow clone of the base branch. Each block uses up to 4,000 tokens. Set to `false` to disable discovery |
 | `feature_completeness` | `true` | When the PR adds a member to a set (an enum value, a constant, a mapping key), find unchanged files in a read-only shallow clone of the base branch that list the other members but not the new one, and ask one focused call whether each needs it. Findings post in the review body, at most `medium` and three per review. Costs a call only when such a file is found |
@@ -5127,6 +5127,8 @@ static_analysis:
 | ast-grep | your own structural rules, set with `ast_grep_rules` (skipped when unset) - the deterministic sibling of `extra_lenses` |
 | osv-scanner | known vulnerabilities in your dependencies |
 | semgrep | multi-language SAST |
+| oasdiff | breaking changes to an OpenAPI spec (`openapi*.yaml`, `.yml` or `.json`); runs only when the PR changes one |
+| buf | breaking changes to a protobuf schema (`*.proto`); runs only when the PR changes one |
 
 ```yaml
 static_analysis:
@@ -5148,8 +5150,9 @@ installed is skipped, so a minimal install runs nothing. To turn it off, set
 
 **Installing the tools.** A tool that isn't installed is skipped silently.
 `pip install lgtmaybe[static-analysis]` installs ruff, bandit, mypy, semgrep and
-zizmor. ast-grep ships with lgtmaybe. gitleaks and osv-scanner are Go
-binaries you install separately. The GitHub Action image includes all eight.
+zizmor. ast-grep ships with lgtmaybe. gitleaks, osv-scanner, oasdiff and buf
+are Go binaries you install separately. The GitHub Action image includes all
+ten.
 
 **Sandboxing.** The tools run on the already-fetched file texts in a throwaway
 directory. That is never a checkout, and PR code never runs. Each tool runs in a
@@ -5213,6 +5216,25 @@ ships with lgtmaybe. `semgrep_rules` replaces it. Rules are always read from a
 local path, because semgrep's registry configs need the network. lgtmaybe
 doesn't bundle the well-known semgrep-rules or opengrep-rules collections. They
 are LGPL-2.1 plus a Commons Clause, which an MIT package can't redistribute. Point `semgrep_rules` at a fuller pack you have obtained yourself.
+
+**oasdiff and buf** check API contracts. A model reading a diff can only guess
+whether a change to an OpenAPI or protobuf file breaks clients. These tools
+compare the spec before and after the change and say exactly what broke, such
+as a removed required response field or a renumbered proto field. Each break
+becomes a hint, and the `api-design` lens (`lens_paths: [pack:interface]`)
+treats it as proof the contract broke. Other lenses see the hint too, so the
+break is still raised when that lens is off. An added optional field is not a
+break, so it produces nothing.
+
+The "before" text is rebuilt from the PR's own patch, not from the base
+branch. So it works on every code host and locally, and a change merged to main
+after your branch was cut never reads as one your PR made. Some files are not
+compared. A new spec file has nothing to break. A patch that does not match the
+fetched file text gives no trustworthy "before", so that file is skipped and
+the log names it. The buf tool sees only the protos the PR changes. So a schema
+that imports an unchanged proto does not compile, and buf reports nothing for
+that run. The oasdiff tool never follows a `$ref` to another file or URL, so a
+spec split across files is skipped the same way.
 
 **mypy** catches unguarded `Optional` bugs that a review lens reads straight
 past, such as a `dict.get()` result dereferenced without a `None` check. It runs
@@ -8190,7 +8212,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `risk` | RiskConfig | No | `{'enabled': True, 'core_paths': []}` |  |
 | `spec_paths` | list[string] | No | `[]` | Spec Paths |
 | `spec_review` | boolean | No | `True` | Spec Review |
-| `static_analysis` | StaticAnalysisConfig | No | `{'enabled': True, 'tools': ['ruff', 'bandit', 'semgrep', 'mypy', 'gitleaks', 'zizmor', 'ast-grep', 'osv-scanner'], 'min_severity': 'info', 'tool_min_severity': {}, 'tool_mode': {}, 'semgrep_rules': None, 'ast_grep_rules': None}` |  |
+| `static_analysis` | StaticAnalysisConfig | No | `{'enabled': True, 'tools': ['ruff', 'bandit', 'semgrep', 'mypy', 'gitleaks', 'zizmor', 'ast-grep', 'osv-scanner', 'oasdiff', 'buf'], 'min_severity': 'info', 'tool_min_severity': {}, 'tool_mode': {}, 'semgrep_rules': None, 'ast_grep_rules': None}` |  |
 | `structured_output` | boolean | No | `True` | Structured Output |
 | `summary_template` | string / null | No | `null` | Summary Template |
 | `symbol_resolution` | boolean | No | `True` | Symbol Resolution |
@@ -9009,7 +9031,9 @@ The canonical machine-readable schemas. These are the source of truth for provid
             "gitleaks",
             "zizmor",
             "ast-grep",
-            "osv-scanner"
+            "osv-scanner",
+            "oasdiff",
+            "buf"
           ],
           "items": {
             "$ref": "#/$defs/StaticAnalysisTool"
@@ -9031,7 +9055,9 @@ The canonical machine-readable schemas. These are the source of truth for provid
         "gitleaks",
         "zizmor",
         "ast-grep",
-        "osv-scanner"
+        "osv-scanner",
+        "oasdiff",
+        "buf"
       ],
       "title": "StaticAnalysisTool",
       "type": "string"
@@ -9334,7 +9360,9 @@ The canonical machine-readable schemas. These are the source of truth for provid
           "gitleaks",
           "zizmor",
           "ast-grep",
-          "osv-scanner"
+          "osv-scanner",
+          "oasdiff",
+          "buf"
         ]
       }
     },

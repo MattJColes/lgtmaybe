@@ -22,6 +22,9 @@ merged parent is not reviewed again.
 
 Line change: whether the line a finding comment was posted on was replaced or
 removed since, for forges that expose no "outdated" flag of their own.
+
+Reverse patch: one file's base text, rebuilt from its head text and the PR's
+own patch, so a tool that compares two versions sees exactly the PR's change.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 
-from lgtmaybe.core.diffparse import walk_diff
+from lgtmaybe.core.diffparse import parse_hunk_header, walk_diff
 
 # ---------------------------------------------------------------------------
 # Diff fingerprint
@@ -320,3 +323,68 @@ def line_changed(before: str, after: str, line: int) -> bool:
         tag in ("replace", "delete") and i1 < line <= i2
         for tag, i1, i2, _j1, _j2 in matcher.get_opcodes()
     )
+
+
+# ---------------------------------------------------------------------------
+# Reverse patch
+# ---------------------------------------------------------------------------
+
+
+def reverse_patch(head: str, patch: str) -> str | None:
+    """The base text of one file: *patch* reverse-applied to its *head* text.
+
+    The base is the PR's own merge base, not the base branch's tip: a tip that
+    moved on since the branch was cut would read its new lines as lines the PR
+    removed. No checkout, so it works on every forge.
+
+    Returns None for a new file (nothing existed before) and for any patch that
+    does not fit the head text exactly: a context or added line that differs, a
+    hunk out of order, or a hunk shorter than its header claims (a truncated
+    patch). Guessing a base would invent a change the PR never made. A patch with
+    no hunks (a pure rename or mode change) leaves the text as it was.
+    """
+    if "\n--- /dev/null" in patch or "\nnew file mode" in patch:
+        return None
+    head_lines = head.removesuffix("\n").split("\n") if head else []
+    base: list[str] = []
+    cursor = 0  # head lines consumed so far
+    lines = patch.removesuffix("\n").split("\n")
+    i = 0
+    while i < len(lines):
+        hunk = parse_hunk_header(lines[i])
+        i += 1
+        if hunk is None:
+            continue
+        # A zero-length side names the line BEFORE the hunk, not its first line.
+        start = hunk.new_start if hunk.new_len == 0 else hunk.new_start - 1
+        if not cursor <= start <= len(head_lines):
+            return None
+        base.extend(head_lines[cursor:start])
+        cursor = start
+        if len(base) != (hunk.old_start if hunk.old_len == 0 else hunk.old_start - 1):
+            return None
+        old_left, new_left = hunk.old_len, hunk.new_len
+        while old_left or new_left:
+            if i >= len(lines):
+                return None
+            line = lines[i]
+            i += 1
+            if line.startswith("\\"):  # "\ No newline at end of file"
+                continue
+            mark, text = line[:1], line[1:]
+            on_head = cursor < len(head_lines) and head_lines[cursor] == text
+            if mark == "-" and old_left:
+                base.append(text)
+                old_left -= 1
+            elif mark == "+" and new_left and on_head:
+                cursor += 1
+                new_left -= 1
+            elif mark in (" ", "") and old_left and new_left and on_head:
+                base.append(text)
+                cursor += 1
+                old_left -= 1
+                new_left -= 1
+            else:
+                return None
+    base.extend(head_lines[cursor:])
+    return "\n".join(base) + ("\n" if base and head.endswith("\n") else "")

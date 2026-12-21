@@ -65,7 +65,7 @@ _WINDOWS = os.name == "nt"
 # Hard per-tool wall-clock cap: a hung linter must never hang the review. Large
 # enough that semgrep over a many-file change still finishes — a tool killed
 # mid-scan degrades to no hints at all, silently.
-_TOOL_TIMEOUT = 180
+TOOL_TIMEOUT = 180
 
 # Ceiling on hints handed to the prompts, most severe first. Beyond this a
 # noisy lint run is compressed rather than allowed to crowd out the diff.
@@ -104,7 +104,16 @@ _DEFAULT_MODE: dict[StaticAnalysisTool, ToolMode] = {
     StaticAnalysisTool.zizmor: ToolMode.hint,
     StaticAnalysisTool.ast_grep: ToolMode.hint,
     StaticAnalysisTool.osv_scanner: ToolMode.hint,
+    StaticAnalysisTool.oasdiff: ToolMode.hint,
+    StaticAnalysisTool.buf: ToolMode.hint,
 }
+
+# Tools that compare a file's base text with its head text rather than scan one
+# corpus. They need the base, which this runner never has, so it leaves them to
+# `contract_diff.run_contract_analysis`.
+CONTRACT_TOOLS: frozenset[StaticAnalysisTool] = frozenset(
+    {StaticAnalysisTool.oasdiff, StaticAnalysisTool.buf}
+)
 
 # Scanners whose findings can never anchor to a changed line, by construction.
 # A CVE is about the dependency, not about a position in a resolved lockfile —
@@ -232,9 +241,10 @@ def run_static_analysis(file_contents: dict[str, str], cfg: ReviewConfig) -> lis
     worth failing a review over.
     """
     sa = cfg.static_analysis
-    # `not sa.tools` guards the executor below (max_workers must be > 0) and,
+    tools = [tool for tool in sa.tools if tool not in CONTRACT_TOOLS]
+    # `not tools` guards the executor below (max_workers must be > 0) and,
     # more usefully, skips writing a corpus nothing would ever read.
-    if not sa.enabled or not sa.tools or not file_contents:
+    if not sa.enabled or not tools or not file_contents:
         return []
 
     findings: list[ToolFinding] = []
@@ -251,22 +261,29 @@ def run_static_analysis(file_contents: dict[str, str], cfg: ReviewConfig) -> lis
         # (macOS's /var -> /private/var) an unresolved root never relativises.
         root = Path(tmp).resolve()
         report_dir = Path(rpt)
-        written = _write_corpus(root, file_contents)
+        written = write_corpus(root, file_contents)
         if not written:
             return []
         # Each tool is an independent subprocess reading the same corpus
-        # read-only, and each carries its own _TOOL_TIMEOUT — run serially their
+        # read-only, and each carries its own TOOL_TIMEOUT — run serially their
         # worst cases stack. `map` yields in submission order, so the hint list
         # stays ordered by `sa.tools` whatever order the processes finish in:
         # hints feed the prompt, and a prompt that reorders run to run would
         # bust the shared-prefix cache for nothing.
-        with ThreadPoolExecutor(max_workers=len(sa.tools)) as pool:
+        with ThreadPoolExecutor(max_workers=len(tools)) as pool:
             for tool_findings in pool.map(
-                lambda tool: _run_tool(tool, root, report_dir, written, cfg), sa.tools
+                lambda tool: _run_tool(tool, root, report_dir, written, cfg), tools
             ):
                 findings.extend(tool_findings)
+    return above_floor(findings, cfg)
 
-    # Per-tool floors win over the global floor, in either direction.
+
+def above_floor(findings: list[ToolFinding], cfg: ReviewConfig) -> list[ToolFinding]:
+    """Drop findings below their tool's severity floor; log what was kept.
+
+    Per-tool floors win over the global floor, in either direction.
+    """
+    sa = cfg.static_analysis
     floors = {tool.value: floor for tool, floor in sa.tool_min_severity.items()}
     kept = [f for f in findings if f.severity >= floors.get(f.tool, sa.min_severity)]
     dropped = len(findings) - len(kept)
@@ -449,7 +466,7 @@ def _pin(report_dir: Path, name: str, text: str) -> str:
     return str(path)
 
 
-def _write_corpus(root: Path, file_contents: dict[str, str]) -> list[str]:
+def write_corpus(root: Path, file_contents: dict[str, str]) -> list[str]:
     """Write the fetched file texts under *root*, refusing paths that escape it.
 
     Paths come from PR data, so a hostile ``../…`` or absolute path must never
@@ -472,6 +489,26 @@ def _write_corpus(root: Path, file_contents: dict[str, str]) -> list[str]:
     return written
 
 
+def find_tool(tool: StaticAnalysisTool, cfg: ReviewConfig) -> str | None:
+    """The tool's binary on PATH, or None (logged) when it is not installed.
+
+    A finding-mode tool produces no hints to miss — it produces no findings,
+    which is a coverage hole rather than lost grounding. Say so at warning
+    level, but only when the user asked for this tool by name: `tools` defaults
+    to every member, so a default config on a machine with one linter installed
+    would otherwise warn about all the others.
+    """
+    binary = shutil.which(tool.value)
+    if binary is None:
+        sa = cfg.static_analysis
+        named = "tools" in sa.model_fields_set and tool in sa.tools
+        loud = mode_for(tool, cfg) is ToolMode.finding and (named or tool in sa.tool_mode)
+        (_log.warning if loud else _log.info)(
+            "static-analysis tool not installed — skipping", extra={"tool": tool.value}
+        )
+    return binary
+
+
 def _run_tool(
     tool: StaticAnalysisTool,
     root: Path,
@@ -483,19 +520,8 @@ def _run_tool(
     if not _has_relevant_input(tool, paths):
         _log.info("no relevant files for tool — skipping", extra={"tool": tool.value})
         return []
-    binary = shutil.which(tool.value)
+    binary = find_tool(tool, cfg)
     if binary is None:
-        # A finding-mode tool produces no hints to miss — it produces no
-        # findings, which is a coverage hole rather than lost grounding. Say so
-        # at warning level, but only when the user asked for this tool by name:
-        # `tools` defaults to every member, so a default config on a machine
-        # with one linter installed would otherwise warn about all the others.
-        sa = cfg.static_analysis
-        named = "tools" in sa.model_fields_set and tool in sa.tools
-        loud = mode_for(tool, cfg) is ToolMode.finding and (named or tool in sa.tool_mode)
-        (_log.warning if loud else _log.info)(
-            "static-analysis tool not installed — skipping", extra={"tool": tool.value}
-        )
         return []
 
     # Report file for tools that write findings to a path rather than stdout.
@@ -685,7 +711,7 @@ def _run_tool(
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=_TOOL_TIMEOUT,
+            timeout=TOOL_TIMEOUT,
         )
         # Tools that report to a path leave stdout empty. Explicit encoding: the
         # Windows leg runs with locale-default encoding and a bare read_text()

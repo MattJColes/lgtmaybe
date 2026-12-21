@@ -27,3 +27,9 @@ engine.tool-findings:
     kind: function_definition
     has: { field: name, regex: '^tool_review_findings$' }
   files: [src/lgtmaybe/engine/**/*.py]
+
+engine.contract-diff:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^run_contract_analysis$' }
+  files: [src/lgtmaybe/engine/**/*.py]
