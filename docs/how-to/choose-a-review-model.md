@@ -21,11 +21,16 @@ lgtmaybe review --provider vertex --model gemini-4-neon
 
 **Choose Claude Haiku 5.5 when cost matters most.** It costs about 6% of
 what Sonnet does per small PR and about 3% of what Neon does. Expect it to miss
-more bugs and raise more false alarms than Sonnet on small changes.
+more bugs and raise more false alarms than Sonnet on small changes. On the
+newer larger-diff suite it missed too many bugs in the biggest changes, so use
+Sonnet for large PRs.
 
 ```bash
 lgtmaybe review --provider openrouter --model anthropic/claude-haiku-5.5
 ```
+
+DeepSeek v4.1 Flash now scores close to Haiku on small changes for a little
+less. It raises more false alarms, though, and does worse on larger diffs.
 
 Meta Muse Ember costs about the same and ties Haiku on small changes. It
 scores far higher on larger diffs, but litellm does not list it yet, so
@@ -67,7 +72,9 @@ raised recall to 13/35 (37.1%) for Gemini, 9/35 (25.7%) for Sonnet and 5/35
 ## Compare Models on Synthetic Changes
 
 The scores below combine precision, recall and review completeness. Compare
-them within each suite, separately from the real PR recall above.
+them within each suite, separately from the real PR recall above. This summary
+uses the older suites, breadth v3 and long horizon v3, because they cover the
+most models. The [latest runs](#latest-runs-on-lgtmaybe-481) rerun five of them.
 
 | Need | Model | Small changes | Est. cost / small PR | Larger diffs | Est. cost / 1k lines |
 |---|---|---:|---:|---:|---:|
@@ -79,17 +86,42 @@ them within each suite, separately from the real PR recall above.
 | Local | `ukisai/Swift-Qwen4-35B-A3B` | 65.5% | $0.0024 | 83.3% | $0.025 |
 
 The two low-cost models cost about 3% of what Neon does. On small changes they
-miss more bugs and raise more false alarms, but they stay strong on larger diffs.
+miss more bugs and raise more false alarms. They stayed strong on the older
+larger-diff suite, but Haiku failed the large-PR check on the newer one. Muse
+Ember has not been rerun.
 
 Try the candidates on recent pull requests before you choose a team default.
 
+## Latest Runs on lgtmaybe 4.8.1
+
+On 20 December 2026 we reran five models on lgtmaybe 4.8.1, using newer
+versions of both suites. Sonnet 5.5 still leads both. It is the only one of
+the five that handles large PRs, and all five caught every test gap. The
+tables are under [Cloud models](#cloud-models) and
+[Local models](#local-models).
+
+To compare like with like, we also rescored the new runs on just the 53 cases
+the two breadth suites share. Four models scored within a few points of their
+lgtmaybe 4.1.1 runs, which counts as a tie. DeepSeek v4.1 Flash gained 7
+points, from 62.0% to 69.2%, because it raised 17 fewer false positives.
+Swift-Qwen4 lost about 3 points, and Haiku left fewer clean changes alone.
+
+The newer long-horizon suite has different cases, so its scores do not compare
+with the older one.
+
 ## What the Suites Measure
 
-- **Breadth (small changes):** 53 cases across seven programming languages.
+- **Breadth v3 (small changes):** 53 cases across seven programming languages.
   Seventeen of them are clean. Most change fewer than 100 lines.
-- **Long horizon (larger diffs):** Four Python changes with 32 planted bugs that
+- **Breadth v3.1:** The same 53 cases plus 26 more, which check spec
+  assertions and tests related to the change. It has 79 cases, 30 of them clean.
+- **Long horizon v3 (larger diffs):** Four Python changes with 32 planted bugs that
   cross files, plus one clean change. The diffs run from about 540 to 2,270
   lines. Nothing here shows how a model copes with a longer pull request.
+- **Long horizon v4.1:** Four new Python changes from about 750 to 4,820 lines,
+  plus one clean change. They hold 32 implementation bugs and 8 missing tests. A
+  model handles large PRs when it finds at least six of the eight bugs at every
+  size. Test gaps never count towards that check.
 
 Each model reviews each suite three times, and the tables show the median.
 Compare scores within a suite, never across suites.
@@ -108,8 +140,9 @@ model can differ by several points.
 
 ## How to Read the Costs
 
-Synthetic suite costs are rough estimates from OpenRouter list prices on 15 December 2026. They
-never affect a score. Every model is priced this way, including local ones, so
+Synthetic suite costs are rough estimates from OpenRouter list prices on 15
+December 2026, and on 20 December 2026 for the 4.8.1 runs. They never affect a
+score. Every model is priced this way, including local ones, so
 you can compare them.
 
 A dagger (†) marks best value: no other model in this guide scores at least as
@@ -121,7 +154,27 @@ well on that suite for less. The benchmark repository explains
 A model is listed here if its weights are closed, or if it is too big to run on a
 machine with 128 GB of memory.
 
-### Small Changes: Breadth
+### Small Changes: Breadth v3.1 on lgtmaybe 4.8.1
+
+| Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass |
+|---|---:|---:|---:|---:|---:|---:|
+| `anthropic/claude-sonnet-5.5` | 77.1% | $0.10 † | 80.7% | 75.2% | 27 | 63.3% |
+| `anthropic/claude-haiku-5.5` | 68.3% | $0.0063 † | 75.9% | 66.7% | 38 | 46.7% |
+| `deepseek/deepseek-v4.1-flash-1214` | 67.2% | $0.0052 † | 89.2% | 63.3% | 51 | 43.3% |
+| `openai/gpt-6-luna` | 63.1% | $0.0035 † | 63.3% | 63.1% | 37 | 70.0% |
+
+### Larger Diffs: Long Horizon v4.1 on lgtmaybe 4.8.1
+
+| Model | Score | Handles large PRs | Test gaps caught | Est. cost / 1k lines | Recall | Precision | False positives |
+|---|---:|---|---:|---:|---:|---:|---:|
+| `anthropic/claude-sonnet-5.5` | 90.1% | Yes | 8/8 | $0.75 † | 85.0% | 91.9% | 3 |
+| `anthropic/claude-haiku-5.5` | 71.8% | No | 8/8 | $0.046 † | 67.5% | 73.0% | 10 |
+| `deepseek/deepseek-v4.1-flash-1214` | 59.8% | No | 8/8 | $0.065 | 82.5% | 55.9% | 26 |
+| `openai/gpt-6-luna` | 56.5% | No | 8/8 | $0.030 | 70.0% | 53.8% | 24 |
+
+Recall here covers the 32 implementation bugs and the 8 test gaps.
+
+### Small Changes: Breadth v3
 
 | Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass | lgtmaybe |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -154,7 +207,7 @@ the two versions.
 GPT-6.3 Astra has no score here. Its run was stopped early because of time and
 cost, after repeated calls reached the output cap.
 
-### Larger Diffs: Long Horizon
+### Larger Diffs: Long Horizon v3
 
 | Model | Score | Est. cost / 1k lines | Recall | Precision | False positives |
 |---|---:|---:|---:|---:|---:|
@@ -185,13 +238,23 @@ because its cases contain no spec.
 
 **This suite no longer separates the strongest models.** Several score close to
 100%, so small gaps at the top mean little. Use the breadth score and the cost to
-choose between them.
+choose between them. The newer v4.1 suite is harder and spreads them out again.
 
 ## Local Models
 
 A model is listed here if its weights are open and it fits in 128 GB of memory at
 2 bits per weight or more. Some were measured through OpenRouter, so a compressed
 copy on your own machine may score lower.
+
+### Local Models on lgtmaybe 4.8.1
+
+| Suite | Score | Est. cost | Recall | Precision | False positives | Other |
+|---|---:|---:|---:|---:|---:|---|
+| Breadth v3.1 | 62.9% | $0.0013 / small PR † | 80.7% | 59.6% | 55 | Clean pass 40.0% |
+| Long horizon v4.1 | 66.0% | $0.013 / 1k lines † | 67.5% | 65.1% | 15 | Fails the large-PR check; test gaps 8/8 |
+
+Only `ukisai/Swift-Qwen4-35B-A3B` was rerun. It ran on the same server and
+settings as its lgtmaybe 4.1.1 run.
 
 ### Small Changes on Local Models
 
@@ -280,7 +343,8 @@ The benchmark shows this pattern but not why the models behave this way.
 
 ## Source and Limits
 
-These results come from lgtmaybe 4.1.0 and 4.1.1 runs on 15 to 17 December 2026. The
+These results come from lgtmaybe 4.1.0 and 4.1.1 runs on 15 to 17 December 2026,
+and lgtmaybe 4.8.1 runs on 20 December 2026. The
 [benchmark repository][bench] holds the live leaderboard,
 [complete results][results], reproducible commands, and the raw results.
 
