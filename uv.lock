@@ -1426,7 +1426,7 @@ wheels = [
 
 [[package]]
 name = "lgtmaybe"
-version = "4.8.1"
+version = "4.9.0"
 source = { editable = "." }
 dependencies = [
     { name = "ast-grep-cli" },
