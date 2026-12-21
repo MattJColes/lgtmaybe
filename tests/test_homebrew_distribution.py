@@ -132,6 +132,23 @@ def test_formula_generator_waits_for_the_simple_index() -> None:
     assert script.index("pypi.org/simple/lgtmaybe/") < script.index('cat > "$OUT"')
 
 
+def test_formula_generator_polls_the_simple_index_variant_pip_reads() -> None:
+    """The simple index varies on Accept, and the CDN caches each variant apart.
+
+    4.8.1 and 4.9.0 failed the install gate after the wait loop passed: curl got
+    a fresh HTML page listing the release, while pip, asking for the JSON
+    variant, got a stale copy without it. Poll with pip's own Accept header.
+    """
+    script = (_ROOT / "scripts" / "update-homebrew-formula.sh").read_text(encoding="utf-8")
+
+    pip_accept = (
+        "application/vnd.pypi.simple.v1+json, "
+        "application/vnd.pypi.simple.v1+html; q=0.1, "
+        "text/html; q=0.01"
+    )
+    assert f"Accept: {pip_accept}" in script
+
+
 def test_homebrew_installs_mcp_and_checks_the_server_handshake() -> None:
     script = (_ROOT / "scripts" / "update-homebrew-formula.sh").read_text(encoding="utf-8")
     assert '"lgtmaybe[mcp]==#{version}"' in script

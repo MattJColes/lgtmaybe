@@ -35,13 +35,16 @@ VERSION="${VERSION#v}"
 # The JSON API is not what pip reads: the formula's `pip install` resolves from
 # the /simple/ index, which can lag the JSON API after an upload (2.15.1 failed
 # exactly that way). So wait until the simple index lists the sdist as well,
-# asking for a revalidated page the way pip does.
+# asking for a revalidated page the way pip does. The index varies on Accept and
+# the CDN caches each variant apart, so ask for the one pip reads: 4.8.1 and
+# 4.9.0 failed when curl's HTML page listed the release and pip's JSON did not.
+PIP_ACCEPT="Accept: application/vnd.pypi.simple.v1+json, application/vnd.pypi.simple.v1+html; q=0.1, text/html; q=0.01"
 pypi_json=""
 for attempt in $(seq 1 60); do
   # Captured, not piped into `grep -q`: under pipefail, grep exiting on the
   # first match can SIGPIPE curl and fail the check it just passed.
   if json="$(curl -fsSL "https://pypi.org/pypi/lgtmaybe/${VERSION}/json" 2>/dev/null)" \
-    && simple="$(curl -fsSL -H "Cache-Control: max-age=0" "https://pypi.org/simple/lgtmaybe/" 2>/dev/null)" \
+    && simple="$(curl -fsSL -H "Cache-Control: max-age=0" -H "$PIP_ACCEPT" "https://pypi.org/simple/lgtmaybe/" 2>/dev/null)" \
     && grep -qF "lgtmaybe-${VERSION}.tar.gz" <<<"$simple"; then
     pypi_json="$json"
     break
