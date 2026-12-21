@@ -1,0 +1,22 @@
+{
+  "name": "weakened-assertion",
+  "changed_file": "tests/test_money.py",
+  "expected": [
+    {
+      "label": "weakened assertion: the exact match on the negative total is loosened to a substring check, so the misplaced sign (\"$-2.50\") still passes",
+      "line": 11,
+      "keywords": [
+        "weaken",
+        "loosen",
+        "exact",
+        "substring",
+        "contains",
+        "\"2.50\" in",
+        "no longer checks",
+        "no longer asserts",
+        "sign"
+      ],
+      "severity_at_least": "low"
+    }
+  ]
+}

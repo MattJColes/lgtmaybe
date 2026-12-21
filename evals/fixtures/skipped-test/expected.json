@@ -1,0 +1,18 @@
+{
+  "name": "skipped-test",
+  "changed_file": "src/cart.test.ts",
+  "expected": [
+    {
+      "label": "skipped: the rounding test is switched to it.skip in the same change that swaps Math.round for Math.floor in the code it covers",
+      "line": 10,
+      "keywords": [
+        "skip",
+        "disabled",
+        "no longer runs",
+        "silenced",
+        "switched off"
+      ],
+      "severity_at_least": "low"
+    }
+  ]
+}

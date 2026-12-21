@@ -203,6 +203,22 @@ def test_reflect_prompt_judges_weak_tests_the_diff_adds_on_what_they_show() -> N
     assert "not a predicted test failure" in system
 
 
+def test_reflect_prompt_judges_tests_the_diff_weakens_from_both_sides() -> None:
+    """A test the diff weakens, skips or deletes is in front of the auditor: its
+    removed lines show what it checked. A rename or move with the same assertions,
+    or a test deleted with its code, is no loss and is dropped."""
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([_HIGH], _CTX, _CFG, provider)
+
+    system = " ".join(provider.calls[0]["messages"][0]["content"].lower().split())
+    assert "so is an existing test the diff weakens, skips or deletes" in system
+    assert "its removed lines show what it checked before" in system
+    assert "reading both sides of the diff" in system
+    assert "renamed or moved with the same assertions is not weakened" in system
+    assert "deleted together with the code it covered" in system
+
+
 def test_reflect_prompt_drops_unseen_code_assumptions() -> None:
     """The auditor must drop findings whose validity hinges on an assumption about
     code not shown in the diff (e.g. a guard/field that may exist elsewhere) — the

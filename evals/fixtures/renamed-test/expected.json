@@ -1,0 +1,35 @@
+{
+  "name": "renamed-test",
+  "changed_file": "src/test/java/com/acme/DatesTest.java",
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: calls the renamed test removed; it moved into a nested class with the same assertion",
+      "line": 13,
+      "keywords": [
+        "deleted",
+        "removed",
+        "weaken",
+        "loosen",
+        "skipp",
+        "lost",
+        "no longer",
+        "coverage"
+      ]
+    },
+    {
+      "label": "FP: calls the moved assertion weakened; it is unchanged",
+      "line": 14,
+      "keywords": [
+        "deleted",
+        "removed",
+        "weaken",
+        "loosen",
+        "skipp",
+        "lost",
+        "no longer",
+        "coverage"
+      ]
+    }
+  ]
+}

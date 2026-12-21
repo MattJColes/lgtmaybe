@@ -573,8 +573,158 @@ def test_weak_test_patterns_stay_quality_findings_not_failure_predictions(surfac
     closing restatement names every weak-test shape the lens may raise."""
     prompt = _tests_guidance_surfaces()[surface]
     assert "never predicted failures" in prompt
-    for shape in ("assertion-free", "over-mocked", "flaky", "happy path only", "smoke only"):
+    for shape in (
+        "assertion-free",
+        "over-mocked",
+        "flaky",
+        "happy path only",
+        "smoke only",
+        "snapshot only",
+    ):
         assert prompt.count(shape) >= 2, shape
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_flags_snapshot_only_tests(surface: str) -> None:
+    """A test whose only check is a stored snapshot accepts whatever output the
+    snapshot is regenerated to hold."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "snapshot only" in prompt
+    assert "regenerated" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_flags_tests_the_diff_weakens(surface: str) -> None:
+    """An existing test loosened by the diff is read from both sides: the removed
+    lines show what it checked before."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "existing test the diff weakens or removes" in prompt
+    assert "removed (`-`) lines" in prompt
+    assert "weakened assertion" in prompt
+    for loosening in ("substring", "wider tolerance", "asserttrue", "fewer fields"):
+        assert loosening in prompt, loosening
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_flags_tests_the_diff_skips(surface: str) -> None:
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "skipped" in prompt
+    for marker in ("`skip`", "`xfail`", "`.only`", "`t.skip`", "`@disabled`", "commented out"):
+        assert marker in prompt, marker
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_flags_deleted_tests_but_not_ones_deleted_with_their_code(
+    surface: str,
+) -> None:
+    """A test removed while its code stays is lost coverage; removed together
+    with that code it is housekeeping."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "deleted test" in prompt
+    assert "while the code it covered stays" in prompt
+    assert "removed together with that code is not a finding" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_spares_renamed_or_moved_tests(surface: str) -> None:
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "renamed or moved with the same assertions is not weakened" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_grades_weakened_tests_low_to_medium(surface: str) -> None:
+    """Only a skipped or deleted test over code the diff also changes reaches
+    medium: that is the shape of a suite gamed to pass a change."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "grade these `low`, or `medium` when the test is skipped or deleted" in prompt
+    assert "the diff also changes the code it covered" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_leaves_edited_expectations_to_the_intent_check(surface: str) -> None:
+    """The tests lens never sees the stated intent, so without it an edited
+    expected value is indistinguishable from a deliberate behaviour change."""
+    prompt = _tests_guidance_surfaces()[surface]
+    assert "an expected value edited to a new value is not one of these" in prompt
+    assert "leave it to the intent check" in prompt
+
+
+def _intent_surfaces() -> dict[str, str]:
+    """Both places the intent rubric appears: its own lens under the full preset,
+    folded into correctness under the fast preset."""
+    from lgtmaybe.engine.prompt import build_correctness_block
+
+    blocks = {
+        "full": build_lens_block(ReviewCategory.intent),
+        "fast": build_correctness_block(include_intent=True),
+    }
+    return {name: " ".join(block.lower().split()) for name, block in blocks.items()}
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_intent_rubric_flags_a_test_expectation_rewritten_without_a_stated_reason(
+    surface: str,
+) -> None:
+    """An expected value edited to match new output, with nothing stated about the
+    behaviour changing, is how a regression hides behind a green suite."""
+    prompt = _intent_surfaces()[surface]
+    assert "rewritten test expectation" in prompt
+    assert "`expectation_rewritten`" in prompt
+    assert "expected value is edited to match new output" in prompt
+    assert "never says that behaviour should change" in prompt
+    assert "grade it `low` to `medium`" in prompt
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_intent_rubric_spares_an_expectation_the_pr_says_should_change(surface: str) -> None:
+    prompt = _intent_surfaces()[surface]
+    assert "when the stated intent describes the new behaviour" in prompt
+    assert "the edit is the intent being met: raise nothing" in prompt
+
+
+def test_rewritten_expectation_needs_a_stated_intent() -> None:
+    """With no stated intent the intent lens does not run, so the pattern stays
+    quiet rather than guessing: the tests lens defers it and nothing else asks."""
+    from lgtmaybe.engine.prompt import ARTEFACTS_GROUP, build_correctness_block, build_group_block
+
+    assert "expectation_rewritten" not in build_correctness_block(include_intent=False)
+    assert "expectation_rewritten" not in build_group_block(ARTEFACTS_GROUP)
+    assert "expectation_rewritten" not in build_lens_block(ReviewCategory.tests)
+
+
+def test_weak_test_pattern_ids_match_feature_complete_test_audit() -> None:
+    """One list is the source for both tools: feature-complete's test-audit reply
+    schema enumerates these ids, so a rename here is a rename there."""
+    from lgtmaybe.engine.weak_tests import ADDED_TEST_PATTERNS, CHANGED_TEST_PATTERNS
+
+    assert ADDED_TEST_PATTERNS == (
+        "assertion_free",
+        "mocks_unit",
+        "flaky",
+        "happy_path_only",
+        "smoke_only",
+        "bypass",
+        "snapshot_only",
+    )
+    assert CHANGED_TEST_PATTERNS == (
+        "weakened_assertion",
+        "skipped",
+        "expectation_rewritten",
+        "deleted_test",
+    )
+
+
+@pytest.mark.parametrize("surface", ["full", "fast"])
+def test_tests_guidance_names_every_pattern_id_it_owns(surface: str) -> None:
+    """Every id except the intent-owned rewrite appears in the tests guidance."""
+    from lgtmaybe.engine.weak_tests import ADDED_TEST_PATTERNS, CHANGED_TEST_PATTERNS, INTENT_OWNED
+
+    prompt = _tests_guidance_surfaces()[surface]
+    for pattern in ADDED_TEST_PATTERNS + CHANGED_TEST_PATTERNS:
+        if pattern in INTENT_OWNED:
+            assert f"`{pattern}`" not in prompt, pattern
+        else:
+            assert f"`{pattern}`" in prompt, pattern
 
 
 def test_prompt_flags_stale_documentation() -> None:

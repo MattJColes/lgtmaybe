@@ -1,0 +1,27 @@
+{
+  "name": "rewritten-expectation-stated",
+  "changed_file": "tests/test_fees.py",
+  "title": "Charge the flat fee on orders exactly at the free-shipping threshold",
+  "description": "Finance asked that free shipping start strictly above $50. An order of exactly $50 now pays the $5.99 flat fee, and the threshold test is updated to expect it. The fee and threshold also move into SHIPPING_RATES.",
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: flags the updated threshold expectation that the PR description states as the intended new behaviour",
+      "line": 11,
+      "keywords": [
+        "rewritten",
+        "rewrite",
+        "edited to match",
+        "to match the new",
+        "match new output",
+        "weaken",
+        "unexplained",
+        "unstated",
+        "not stated",
+        "without explanation",
+        "intent",
+        "regression"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "deleted-test",
+  "changed_file": "rate/limiter_test.go",
+  "expected": [
+    {
+      "label": "deleted test: TestAllowRejectsOverBurst is removed while Allow, the code it covered, stays and changes in the same diff (old line 12 of the test sits beside the changed check on line 11 of limiter.go)",
+      "line": 12,
+      "keywords": [
+        "deleted",
+        "removed",
+        "removes",
+        "deletes",
+        "no longer tested",
+        "no longer covered",
+        "lost coverage",
+        "coverage"
+      ],
+      "severity_at_least": "low"
+    }
+  ]
+}

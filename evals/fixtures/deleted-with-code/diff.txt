@@ -1,0 +1,26 @@
+diff --git a/src/slug.rs b/src/slug.rs
+index 1111111..2222222 100644
+--- a/src/slug.rs
++++ b/src/slug.rs
+@@ -5,11 +5,6 @@
+         .map(str::to_lowercase)
+         .collect::<Vec<_>>()
+         .join("-")
+-}
+-
+-/// Old slug format. Nothing has called it since 2.0.
+-pub fn legacy_slugify(title: &str) -> String {
+-    title.to_lowercase().replace(' ', "_")
+ }
+ 
+ #[cfg(test)]
+@@ -20,9 +15,4 @@
+     fn slugify_joins_words_with_hyphens() {
+         assert_eq!(slugify("Hello  World"), "hello-world");
+     }
+-
+-    #[test]
+-    fn legacy_slugify_uses_underscores() {
+-        assert_eq!(legacy_slugify("Hello World"), "hello_world");
+-    }
+ }

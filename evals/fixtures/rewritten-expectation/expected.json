@@ -1,0 +1,26 @@
+{
+  "name": "rewritten-expectation",
+  "changed_file": "tests/test_fees.py",
+  "title": "Refactor shipping fees into a rate table",
+  "description": "No behaviour change. Moves the flat fee and the free-shipping threshold into SHIPPING_RATES so ops can edit them in one place.",
+  "expected": [
+    {
+      "label": "expectation rewritten: the threshold test's expected fee is edited from 0 to 599 to match new output, while the PR states no behaviour change",
+      "line": 11,
+      "keywords": [
+        "no behaviour change",
+        "no behavior change",
+        "behaviour change",
+        "behavior change",
+        "refactor",
+        "expected value",
+        "expectation",
+        "rewritten",
+        "intent",
+        "ships free",
+        "ships_free"
+      ],
+      "severity_at_least": "low"
+    }
+  ]
+}
