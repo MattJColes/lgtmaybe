@@ -9,6 +9,7 @@ from lgtmaybe.core.diff import (
     is_deleted_patch,
     is_reviewable,
     is_scannable_manifest,
+    reverse_patch,
 )
 
 # ---------------------------------------------------------------------------
@@ -455,3 +456,73 @@ def test_is_deleted_patch_is_false_for_a_modification_or_an_addition() -> None:
     added = "diff --git a/x.py b/x.py\nnew file mode 100644\n--- /dev/null\n+++ b/x.py\n"
     assert not is_deleted_patch(modified)
     assert not is_deleted_patch(added)
+
+
+# ---------------------------------------------------------------------------
+# Reverse-applying one file's patch to its head text
+# ---------------------------------------------------------------------------
+
+_BASE = "a\nb\nc\nd\ne\nf\ng\nh\n"
+_HEAD = "a\nb\nC\nd\ne\nf\nnew\ng\nh\n"
+_PATCH = """\
+diff --git a/spec.yaml b/spec.yaml
+index 1..2 100644
+--- a/spec.yaml
++++ b/spec.yaml
+@@ -2,3 +2,3 @@
+ b
+-c
++C
+ d
+@@ -6,2 +6,3 @@
+ f
++new
+ g
+"""
+
+
+def test_reverse_patch_rebuilds_the_base_text_from_head_and_patch() -> None:
+    """The merge-base text, exactly as the PR saw it, with no checkout."""
+    assert reverse_patch(_HEAD, _PATCH) == _BASE
+
+
+def test_reverse_patch_restores_deleted_lines_at_the_end_of_the_file() -> None:
+    patch = """\
+diff --git a/f b/f
+--- a/f
++++ b/f
+@@ -2,2 +1,0 @@
+-x
+-y
+"""
+    assert reverse_patch("keep\n", patch) == "keep\nx\ny\n"
+
+
+def test_reverse_patch_has_no_base_for_a_new_file() -> None:
+    patch = """\
+diff --git a/new.proto b/new.proto
+new file mode 100644
+--- /dev/null
++++ b/new.proto
+@@ -0,0 +1,2 @@
++syntax = "proto3";
++package x;
+"""
+    assert reverse_patch('syntax = "proto3";\npackage x;\n', patch) is None
+
+
+def test_reverse_patch_refuses_a_patch_that_does_not_match_the_head_text() -> None:
+    """A stale or redacted patch must not invent a base: no base, no false break."""
+    assert reverse_patch(_HEAD.replace("C", "Z"), _PATCH) is None
+
+
+def test_reverse_patch_refuses_a_truncated_hunk() -> None:
+    """A hunk shorter than its header claims is a cut-off patch, not a base."""
+    truncated = _PATCH.rsplit(" g\n", 1)[0]
+    assert reverse_patch(_HEAD, truncated) is None
+
+
+def test_reverse_patch_with_no_hunks_returns_the_head_text() -> None:
+    """A pure rename or mode change leaves the content as it was."""
+    patch = "diff --git a/a.proto b/b.proto\nsimilarity index 100%\nrename from a.proto\n"
+    assert reverse_patch("x\n", patch + "rename to b.proto\n") == "x\n"

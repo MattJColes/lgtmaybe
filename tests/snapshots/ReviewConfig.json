@@ -671,7 +671,9 @@
             "gitleaks",
             "zizmor",
             "ast-grep",
-            "osv-scanner"
+            "osv-scanner",
+            "oasdiff",
+            "buf"
           ],
           "items": {
             "$ref": "#/$defs/StaticAnalysisTool"
@@ -693,7 +695,9 @@
         "gitleaks",
         "zizmor",
         "ast-grep",
-        "osv-scanner"
+        "osv-scanner",
+        "oasdiff",
+        "buf"
       ],
       "title": "StaticAnalysisTool",
       "type": "string"
@@ -996,7 +1000,9 @@
           "gitleaks",
           "zizmor",
           "ast-grep",
-          "osv-scanner"
+          "osv-scanner",
+          "oasdiff",
+          "buf"
         ]
       }
     },

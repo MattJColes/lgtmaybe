@@ -128,6 +128,7 @@ def _isolate_installed_analyzers(monkeypatch: pytest.MonkeyPatch) -> None:
     directly.
     """
     monkeypatch.setattr("lgtmaybe.engine.stages.run_static_analysis", lambda files, cfg: [])
+    monkeypatch.setattr("lgtmaybe.engine.stages.run_contract_analysis", lambda head, base, cfg: [])
 
 
 @pytest.fixture(autouse=True)

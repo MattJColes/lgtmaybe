@@ -52,6 +52,36 @@ RUN set -eux; \
     chmod +x /usr/local/bin/osv-scanner; \
     osv-scanner --version
 
+# Contract diff checkers (engine/contract_diff.py): oasdiff compares OpenAPI
+# specs and buf compares protobuf schemas, each against the base text rebuilt
+# from the PR's own patch. Go binaries with no wheel, pinned the same way.
+ARG OASDIFF_VERSION=1.46.0
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) sha=f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9 ;; \
+      arm64) sha=10b4eaab5e1f43021a9963b9087710b0603c430cb14b24c5897568cffce275a9 ;; \
+      *) echo "no pinned oasdiff build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    url="https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_${TARGETARCH}.tar.gz"; \
+    curl -fsSL "${url}" -o /tmp/oasdiff.tgz; \
+    echo "${sha}  /tmp/oasdiff.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/oasdiff.tgz -C /usr/local/bin oasdiff; \
+    rm /tmp/oasdiff.tgz; \
+    oasdiff --version
+
+ARG BUF_VERSION=1.76.0
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) arch=x86_64;  sha=a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8 ;; \
+      arm64) arch=aarch64; sha=fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49 ;; \
+      *) echo "no pinned buf build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    url="https://github.com/bufbuild/buf/releases/download/v${BUF_VERSION}/buf-Linux-${arch}"; \
+    curl -fsSL "${url}" -o /usr/local/bin/buf; \
+    echo "${sha}  /usr/local/bin/buf" | sha256sum -c -; \
+    chmod +x /usr/local/bin/buf; \
+    buf --version
+
 # Bake the OSV vulnerability database in at build time. The scanner runs inside
 # the network-less sandbox, so it cannot fetch one itself — and with no database
 # it reports nothing, which reads exactly like a clean bill of health. Fetching

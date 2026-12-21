@@ -147,9 +147,9 @@ class TestSupportingBudgets:
         assert _CLONE_TIMEOUT >= 300
 
     def test_static_analysis_tools_get_three_minutes(self) -> None:
-        from lgtmaybe.engine.static_analysis import _TOOL_TIMEOUT
+        from lgtmaybe.engine.static_analysis import TOOL_TIMEOUT
 
-        assert _TOOL_TIMEOUT >= 180
+        assert TOOL_TIMEOUT >= 180
 
     def test_astgrep_scan_gets_a_minute(self) -> None:
         from lgtmaybe.engine.astgrep import _SCAN_TIMEOUT

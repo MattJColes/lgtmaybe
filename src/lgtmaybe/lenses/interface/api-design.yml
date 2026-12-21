@@ -10,6 +10,11 @@ instructions: |
   to call well — boolean flag arguments, long positional lists — where a clearer
   shape exists. Only raise on exported surfaces (public names, documented
   endpoints, published schemas); private helpers are free to change.
+  A static-analysis hint from oasdiff (OpenAPI) or buf (protobuf) is a
+  deterministic comparison of the spec before and after this change: treat it
+  as proof the contract broke, and raise it on the changed spec line unless the
+  diff shows the API is unreleased or the break is versioned (a new major
+  version or path).
 example_diff: |
   --- a/client.py
   +++ b/client.py

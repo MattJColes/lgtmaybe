@@ -162,6 +162,10 @@ class StaticAnalysisTool(StrEnum):
     # and `_run_tool` looks up `tool.value` on PATH.
     ast_grep = "ast-grep"
     osv_scanner = "osv-scanner"
+    # Contract diff checkers: each compares a changed OpenAPI / protobuf file
+    # with its base text (`engine/contract_diff.py`), not one corpus.
+    oasdiff = "oasdiff"
+    buf = "buf"
 
 
 class ToolMode(StrEnum):

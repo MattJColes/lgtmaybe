@@ -136,9 +136,9 @@ bundles all three SDKs and handles the OIDC/WIF exchange for you.
 
 To use `--static-analysis` locally, install the tools it drives with
 `pip install 'lgtmaybe[static-analysis]'` (ruff, bandit, mypy, semgrep, and
-zizmor). gitleaks and osv-scanner are separate binaries you install yourself;
-any tool that is not installed is skipped. The Action image bundles all of
-them.
+zizmor). You install gitleaks, osv-scanner, oasdiff and buf yourself, as
+separate binaries. Any tool that is not installed is skipped. The Action image
+bundles all of them.
 
 The Homebrew formula includes the MCP SDK for `lgtmaybe mcp`. For a Python
 install, use `pip install 'lgtmaybe[mcp]'`. The standalone Windows executable

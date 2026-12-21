@@ -56,6 +56,7 @@ from .compress import (
     expand_hunks,
     trailing_context_lines,
 )
+from .contract_diff import contract_bases, run_contract_analysis, wanted_contracts
 from .directory import build_directory_block, load_context_files, rules_for
 from .feature_completeness import SiteCorpus, SiteEvidence, discover_sibling_sites
 from .injection import wrap_hints, wrap_intent, wrap_spec
@@ -531,6 +532,13 @@ def scan_files(file_patches: Sequence[_Patch], ctx: PRContext, cfg: ReviewConfig
             corpus = {p: t for p, t in ctx.file_contents.items() if p in reviewed_paths}
             corpus |= ctx.scan_contents
             sa_all = run_static_analysis(corpus, cfg)
+            # Contract diff tools (oasdiff, buf) compare each changed spec with
+            # its base, rebuilt from the RAW diff the head texts belong to. Only
+            # rebuilt when a selected tool would read it.
+            if contracts := wanted_contracts(sorted(corpus), cfg):
+                heads = {path: corpus[path] for path in contracts}
+                bases = contract_bases(heads, ctx.diff, ctx.changed_files)
+                sa_all = sa_all + run_contract_analysis(corpus, bases, cfg)
             # Split by mode in one stable pass: run_static_analysis returns
             # findings in `sa.tools` order on purpose, and the hint block is
             # part of the cacheable prompt prefix — reordering it run to run

@@ -626,6 +626,8 @@ static_analysis:
 | ast-grep | your own structural rules, set with `ast_grep_rules` (skipped when unset) - the deterministic sibling of `extra_lenses` |
 | osv-scanner | known vulnerabilities in your dependencies |
 | semgrep | multi-language SAST |
+| oasdiff | breaking changes to an OpenAPI spec (`openapi*.yaml`, `.yml` or `.json`); runs only when the PR changes one |
+| buf | breaking changes to a protobuf schema (`*.proto`); runs only when the PR changes one |
 
 ```yaml
 static_analysis:
@@ -647,8 +649,9 @@ installed is skipped, so a minimal install runs nothing. To turn it off, set
 
 **Installing the tools.** A tool that isn't installed is skipped silently.
 `pip install lgtmaybe[static-analysis]` installs ruff, bandit, mypy, semgrep and
-zizmor. ast-grep ships with lgtmaybe. gitleaks and osv-scanner are Go
-binaries you install separately. The GitHub Action image includes all eight.
+zizmor. ast-grep ships with lgtmaybe. gitleaks, osv-scanner, oasdiff and buf
+are Go binaries you install separately. The GitHub Action image includes all
+ten.
 
 **Sandboxing.** The tools run on the already-fetched file texts in a throwaway
 directory. That is never a checkout, and PR code never runs. Each tool runs in a
@@ -712,6 +715,25 @@ ships with lgtmaybe. `semgrep_rules` replaces it. Rules are always read from a
 local path, because semgrep's registry configs need the network. lgtmaybe
 doesn't bundle the well-known semgrep-rules or opengrep-rules collections. They
 are LGPL-2.1 plus a Commons Clause, which an MIT package can't redistribute. Point `semgrep_rules` at a fuller pack you have obtained yourself.
+
+**oasdiff and buf** check API contracts. A model reading a diff can only guess
+whether a change to an OpenAPI or protobuf file breaks clients. These tools
+compare the spec before and after the change and say exactly what broke, such
+as a removed required response field or a renumbered proto field. Each break
+becomes a hint, and the `api-design` lens (`lens_paths: [pack:interface]`)
+treats it as proof the contract broke. Other lenses see the hint too, so the
+break is still raised when that lens is off. An added optional field is not a
+break, so it produces nothing.
+
+The "before" text is rebuilt from the PR's own patch, not from the base
+branch. So it works on every code host and locally, and a change merged to main
+after your branch was cut never reads as one your PR made. Some files are not
+compared. A new spec file has nothing to break. A patch that does not match the
+fetched file text gives no trustworthy "before", so that file is skipped and
+the log names it. The buf tool sees only the protos the PR changes. So a schema
+that imports an unchanged proto does not compile, and buf reports nothing for
+that run. The oasdiff tool never follows a `$ref` to another file or URL, so a
+spec split across files is skipped the same way.
 
 **mypy** catches unguarded `Optional` bugs that a review lens reads straight
 past, such as a `dict.get()` result dereferenced without a `None` check. It runs
