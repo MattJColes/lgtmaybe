@@ -119,8 +119,8 @@ new commits. Optional `triage_model` lets a cheap model skip plainly
 non-substantive files. Optional `co_change` rules name files that must change
 together, such as code and its tests.
 `static_analysis`, on by default, runs any installed tools (ruff, bandit,
-mypy, semgrep, gitleaks, zizmor, ast-grep, osv-scanner) and feeds their results
-to the model as hints to confirm or discard. See
+mypy, semgrep, gitleaks, zizmor, ast-grep, osv-scanner, oasdiff, buf). It
+feeds their results to the model as hints to confirm or discard. See
 [Reduce review cost](docs/how-to/reduce-review-cost.md).
 
 <p align="center">
