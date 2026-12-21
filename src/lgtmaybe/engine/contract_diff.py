@@ -165,9 +165,9 @@ def run_contract_analysis(
     hints from that tool. Findings come back in `tools` order, then path
     order, so the hint block stays byte-stable run to run.
 
-    Every comparison runs at once (oasdiff once per spec, buf once), each under
-    its own timeout, so a PR changing many specs waits for the slowest one
-    rather than for their sum.
+    Every comparison (oasdiff once per spec, buf once) is submitted to one pool,
+    each under its own timeout, and up to ``_MAX_WORKERS`` run in parallel. A
+    PR changing many specs waits for the slowest batch, not for their sum.
     """
     jobs: list[Callable[[], list[ToolFinding]]] = []
     for tool in _selected(cfg):

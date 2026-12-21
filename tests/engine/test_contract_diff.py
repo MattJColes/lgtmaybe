@@ -22,6 +22,9 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -557,35 +560,61 @@ def test_the_api_design_lens_is_told_to_ground_on_contract_hints() -> None:
     assert "hint" in text.lower()
 
 
-def test_comparisons_run_concurrently_and_keep_a_stable_order(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Many changed specs must not stack one tool timeout after another."""
-    import threading
-    import time
-
+def _counting_run(
+    wait: Callable[[], object],
+) -> tuple[Callable[..., SimpleNamespace], Callable[[], int]]:
+    """A subprocess.run stand-in that records the most calls in flight at once."""
     active, peak = 0, 0
     lock = threading.Lock()
 
-    def slow(argv: list[str], **kwargs: object) -> SimpleNamespace:
+    def run(argv: list[str], **kwargs: object) -> SimpleNamespace:
         nonlocal active, peak
         with lock:
             active += 1
             peak = max(peak, active)
-        time.sleep(0.2)
+        wait()
         with lock:
             active -= 1
         tool = Path(str(argv[0])).name
         out = _OASDIFF_JSON if tool == "oasdiff" else _BUF_JSON
         return SimpleNamespace(stdout=out, stderr="", returncode=0 if tool == "oasdiff" else 100)
 
+    return run, lambda: peak
+
+
+def test_comparisons_run_concurrently_and_keep_a_stable_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Many changed specs must not stack one tool timeout after another.
+
+    A barrier, not a sleep: no call returns until all four are in flight, so a
+    serial runner times the barrier out rather than passing on a slow machine.
+    """
+    barrier = threading.Barrier(4, timeout=10)
+    run, peak = _counting_run(barrier.wait)
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(subprocess, "run", slow)
+    monkeypatch.setattr(subprocess, "run", run)
     specs = [f"svc{i}/openapi.yaml" for i in range(3)]
     head = {path: SPEC_REMOVED_FIELD for path in specs} | {"proto/user.proto": PROTO_RENUMBERED}
     base = {path: SPEC_BASE for path in specs} | {"proto/user.proto": PROTO_BASE}
 
     found = run_contract_analysis(head, base, _cfg())
 
-    assert peak == 4
+    assert 1 < peak() <= contract_diff._MAX_WORKERS
     assert [f.path for f in found] == [*specs, "proto/user.proto"]
+
+
+def test_concurrency_stays_under_the_worker_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A PR changing many specs queues the rest rather than forking one per spec."""
+    run, peak = _counting_run(lambda: time.sleep(0.01))
+    monkeypatch.setattr(contract_diff, "_MAX_WORKERS", 2)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(subprocess, "run", run)
+    specs = [f"svc{i}/openapi.yaml" for i in range(6)]
+
+    found = run_contract_analysis(
+        dict.fromkeys(specs, SPEC_REMOVED_FIELD), dict.fromkeys(specs, SPEC_BASE), _cfg()
+    )
+
+    assert peak() <= 2
+    assert [f.path for f in found] == specs
