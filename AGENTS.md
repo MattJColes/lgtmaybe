@@ -367,8 +367,11 @@ docstrings.
   cross-file probe but left eval recall flat, cost 7.6% more input tokens and
   lowered long-horizon precision (`docs/how-to/reduce-review-cost.md`).
 - **Tests lens weak patterns** (`prompt._WEAK_TESTS`, shared by the tests lens
-  and the fast artefacts group): happy path only, smoke only, bypass, each
-  about a test **the diff adds**, so the auditor can see it.
+  and the fast artefacts group): each about a test **the diff adds**, or an
+  existing test it weakens, skips or deletes, so the auditor can see it. The
+  ids (`engine/weak_tests.py`) are shared with feature-complete's test audit;
+  rename one only in both. `expectation_rewritten` belongs to the intent
+  rubric, because only the stated intent separates it from a planned change.
 - **Related-test discovery** (`engine/related_tests.py`, `related_tests`,
   default on): each insertion fits 4,000 tokens and an eighth of the input
   budget. Search for tests that use the changed functions in the base
@@ -639,7 +642,9 @@ Where a check lives depends on whether it can be deterministic.
   (staying silent), `spec-delivery`, `cross-file-fp` and `unshown-code-fp` (codebase humility),
   `mid-file-grounding` (reflection excerpts at a tight budget),
   `cross-file-recall` (`--mid-review-retrieval`), `happy-path-tests` (tests
-  lens weak patterns), `related-tests` (compare with `--no-related-tests`), `incomplete-feature` and
+  lens weak patterns), `weakened-assertion`, `skipped-test`, `deleted-test` and
+  `rewritten-expectation` with their silent controls `rewritten-expectation-stated`,
+  `renamed-test` and `deleted-with-code` (tests the diff weakens), `related-tests` (compare with `--no-related-tests`), `incomplete-feature` and
   `complete-feature` (feature completeness). A/B sweeps: `python -m
   evals.ab --sweep key=a,b`. Real-spend hosted e2e is label-gated in
   `action-e2e.yml`.

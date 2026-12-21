@@ -34,9 +34,9 @@ about unshown code like any other. An unparseable audit keeps everything.
 - **WHEN** `related_tests` found tests of the changed functions and a tests finding is audited
 - **THEN** the audit gets that block as evidence; with no tests finding it adds zero bytes
 
-#### Scenario: a finding flags a weak test the diff itself adds
-- **WHEN** a finding says an added test covers only the success case, only checks that the code ran, or calls a private helper instead of the public entry point
-- **THEN** the test is in front of the auditor, so it is judged on what it shows, never as an absence claim or a predicted test failure
+#### Scenario: a finding flags a weak test the diff adds or weakens
+- **WHEN** a finding says an added test covers only the success case, only checks that the code ran, or calls a private helper, or the diff loosens, skips or deletes a test
+- **THEN** it is judged on both sides of the diff, never as an absence claim or predicted failure; a rename, move or deletion with its code is dropped
 
 #### Scenario: the lens fan-out overruns a whole-review ceiling
 - **WHEN** lens calls pass `max_review_seconds` or `max_review_tokens`

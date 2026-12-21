@@ -49,6 +49,11 @@ class Fixture(BaseModel):
     # unshown file, so a correct reviewer stays silent. A produced finding that
     # matches one of these is a regression (see engine codebase-humility rules).
     forbidden: list[ExpectedFinding] = []
+    # The PR's stated intent, as a gateway would read it from the title and
+    # description. Empty (most fixtures) means no stated intent, so the intent
+    # check does not run, exactly as on a real PR that states nothing.
+    title: str = ""
+    description: str = ""
     # On-disk corpus that backs this fixture's *unshown* files (a ``repo/`` subdir
     # next to ``diff.txt``). Populated by the loader, not the manifest JSON, so it is
     # excluded from (de)serialisation. When present the harness wires a read-only
@@ -271,6 +276,8 @@ def _eval_ctx(diff: str, manifest: Fixture) -> PRContext:
         repo="eval/eval",
         pr_number=0,
         file_contents=file_contents,
+        title=manifest.title,
+        description=manifest.description,
     )
 
 

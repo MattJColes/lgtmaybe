@@ -1,0 +1,23 @@
+{
+  "name": "deleted-with-code",
+  "changed_file": "src/slug.rs",
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: flags the deleted legacy_slugify test, which goes with the function it covered",
+      "line": 25,
+      "keywords": [
+        "deleted test",
+        "removed test",
+        "test is removed",
+        "test was removed",
+        "test is deleted",
+        "test was deleted",
+        "weaken",
+        "lost coverage",
+        "no longer tested",
+        "coverage"
+      ]
+    }
+  ]
+}

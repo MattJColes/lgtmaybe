@@ -10878,20 +10878,42 @@ Two lighter checks round out a review:
   alone. It also flags tests added in the diff that don't really test
   anything:
 
-    - **Assertion-free, over-mocked or flaky**: no assertions, mocked until
-      only the mock is exercised, or flaky (sleep-based waits, wall-clock or
-      ordering dependence).
+    - **Assertion-free, over-mocked or flaky**: no assertions, the unit under
+      test mocked so only the mock runs, or flaky (sleep-based waits,
+      wall-clock or ordering dependence).
     - **Happy path only**: the diff adds a failure branch (an error, empty or
       cancel case), but its new tests cover only the success case. Only a
       branch the diff adds counts. It never asks for every possible path.
     - **Smoke only**: a new test checks that the code ran, returned or
       rendered. It never checks the resulting state, return value or side
       effect.
+    - **Snapshot only**: a new test only compares output with a stored
+      snapshot. It names no value that matters, so a regenerated snapshot
+      accepts any output.
     - **Bypass**: a new test calls a private helper directly instead of the
       public entry point, so the real code path never runs.
 
+    It also flags an existing test that the diff weakens or removes. This is
+    the usual way a coding agent games a suite. The removed lines show what
+    the test checked before:
+
+    - **Weakened assertion**: an assertion removed or loosened. Examples are an
+      exact match changed to a substring check, a wider tolerance, or fewer
+      fields checked.
+    - **Skipped**: a new `skip`, `xfail`, `.only`, `t.Skip` or `@Disabled`, or
+      a test body commented out.
+    - **Deleted test**: a test removed while the code it covered stays.
+
+    These are `low`. A skipped or deleted test over code the diff also changes
+    is `medium`. A test renamed or moved with the same assertions is not
+    weakened. A test deleted along with its code is not a finding.
+
     These are coverage findings. The reviewer never predicts that a test will
     fail, because it cannot run the suite.
+
+    Each pattern has an id, such as `happy_path_only` or `deleted_test`.
+    [feature-complete](https://feature-complete.coles.codes/) uses the same
+    ids, so the two tools name a weak test the same way.
 
 - **Documentation gaps and stale docs**: a public surface added without a
   docstring, or a name or signature that contradicts what the code does, is
@@ -11014,6 +11036,12 @@ security-relevant:
 - **Contradictions**: the code does the opposite of, or something materially
   different from, what the title or commits claim.
 - **Unfulfilled intent**: the PR promises behaviour the diff never implements.
+- **Rewritten test expectation**: a test's expected value is edited to match
+  new output, and the PR never says that behaviour should change. The test
+  passes because its answer moved. This is graded `low` to `medium`. When the
+  PR does describe the new behaviour, the edit is the intent being met, and
+  nothing is raised. With no stated intent, nothing is raised either, because
+  an edited value alone cannot tell a regression from a planned change.
 
 Where the stated intent comes from:
 
