@@ -1,5 +1,5 @@
 ---
-description: Choose Sonnet 5.5 for everyday reviews or Gemini 4 Neon for maximum recall. Compare results on 40 real pull requests and two synthetic suites.
+description: Choose Sonnet 5.5 for everyday reviews, Gemini 4 Neon for maximum recall, Haiku 5.5 for low cost or Swift-Qwen4 to run locally. Compare results on 40 real pull requests and two synthetic suites.
 ---
 
 # Choose a Review Model
@@ -19,9 +19,26 @@ more than review time or cost.
 lgtmaybe review --provider vertex --model gemini-4-neon
 ```
 
-The Sonnet example uses [OpenRouter](review-with-openrouter.md) and the Gemini
-example uses [Vertex AI](review-with-vertex-wif.md). We benchmarked both on
-OpenRouter, where Gemini’s model ID is `google/gemini-4-neon`.
+**Choose Claude Haiku 5.5 when cost matters most.** It costs about 6% of
+what Sonnet does per small PR and about 3% of what Neon does. Expect it to miss
+more bugs and raise more false alarms than Sonnet on small changes.
+
+```bash
+lgtmaybe review --provider openrouter --model anthropic/claude-haiku-5.5
+```
+
+Meta Muse Ember costs about the same and ties Haiku on small changes. It
+scores far higher on larger diffs, but litellm does not list it yet, so
+lgtmaybe cannot fit its context window or detect its features.
+
+**Choose Swift-Qwen4 to keep your code on your own machine.** It is the
+strongest [local model](#local-models) we tested.
+
+The Sonnet and Haiku examples use [OpenRouter](review-with-openrouter.md)
+and the Gemini example uses [Vertex AI](review-with-vertex-wif.md). We
+benchmarked them all on OpenRouter, where Gemini’s model ID is
+`google/gemini-4-neon`. Haiku 5.5 and Muse Ember were scored on the synthetic
+suites only, not on the real pull requests.
 
 ## Results on 40 Real Pull Requests
 
