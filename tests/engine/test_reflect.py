@@ -142,6 +142,55 @@ def test_reflection_omits_response_format_when_disabled() -> None:
     assert "response_format" not in provider.calls[0]["opts"]
 
 
+def test_quoted_false_is_false_in_both_verdict_flags() -> None:
+    provider = _fake_with_text(
+        '{"verdicts":[{"index":"0","keep":"true","broad":"false","confidence":9},'
+        '{"index":"1","keep":"false"}]}'
+    )
+
+    kept = reflect_findings([_HIGH, _LOW_CONF], _CTX, _CFG, provider)
+
+    assert len(kept) == 1
+    assert kept[0].title == _HIGH.title
+    assert kept[0].confidence == 9
+    assert not kept[0].broad
+
+
+def test_legacy_verdict_map_reads_quoted_false() -> None:
+    provider = _fake_with_text('{"0":"true","1":"false"}')
+    assert reflect_findings([_HIGH, _LOW_CONF], _CTX, _CFG, provider) == [_HIGH]
+
+
+@pytest.mark.parametrize("index", [False, 0.7, "invalid", pytest.param("9" * 5000, id="too-long")])
+def test_bad_verdict_index_cannot_drop_a_different_finding(index: object) -> None:
+    rows = [{"index": index, "keep": False}, {"index": 1, "keep": False}]
+    provider = _fake_with_text(json.dumps({"verdicts": rows}))
+    assert reflect_findings([_HIGH, _LOW_CONF], _CTX, _CFG, provider) == [_HIGH]
+
+
+def test_unknown_keep_uses_unscored_default_for_only_that_row() -> None:
+    provider = _fake_with_text(
+        '{"verdicts":[{"index":0,"keep":null,"confidence":0},{"index":1,"keep":false}]}'
+    )
+    assert reflect_findings([_HIGH, _LOW_CONF], _CTX, _CFG, provider) == [_HIGH]
+
+
+def test_nonfinite_score_does_not_cancel_a_neighbouring_drop() -> None:
+    provider = _fake_with_text(
+        '{"verdicts":[{"index":0,"keep":true,"confidence":1e309},{"index":1,"keep":false}]}'
+    )
+    assert reflect_findings([_HIGH, _LOW_CONF], _CTX, _CFG, provider) == [_HIGH]
+
+
+def test_a_deferral_does_not_need_a_valid_keep_decision_yet() -> None:
+    provider = _ScriptedProvider(
+        ['{"verdicts":[{"index":0,"keep":null,"needs":["other.py"]}]}', _envelope([(0, False)])]
+    )
+    fetch = _RecordingFetcher({"other.py": "value = 1\n"})
+    assert reflect_findings([_HIGH], _CTX, _CFG, provider, fetch_file=fetch) == []
+    assert fetch.calls == ["other.py"]
+
+
 def test_verdict_with_think_block_and_fence_parses() -> None:
     text = "<think>let me judge</think>\n```json\n" + _envelope([(0, False)]) + "\n```"
     provider = _fake_with_text(text)

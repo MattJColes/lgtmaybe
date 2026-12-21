@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -1407,6 +1408,15 @@ def _shadow_label(value: object) -> _Shadow:
         return _Shadow.UNCERTAIN
 
 
+def _verdict_flag(value: object) -> bool | None:
+    """Accept booleans, 0/1 and quoted booleans from routes without JSON mode."""
+    if isinstance(value, str):
+        return {"true": True, "false": False}.get(value.strip().lower())
+    if isinstance(value, int) and value in (0, 1):  # includes JSON booleans
+        return bool(value)
+    return None
+
+
 def _parse_verdicts(raw: str) -> dict[int, _ParsedVerdict]:
     """Parse the reflection verdict into an ``{index: _ParsedVerdict}`` map.
 
@@ -1424,20 +1434,38 @@ def _parse_verdicts(raw: str) -> dict[int, _ParsedVerdict]:
         if not isinstance(data, dict):
             continue
         if isinstance(data.get("verdicts"), list):
-            out: dict[int, _ParsedVerdict] = {}
-            for v in data["verdicts"]:
-                if isinstance(v, dict) and "index" in v and "keep" in v:
-                    out[int(v["index"])] = _ParsedVerdict(
-                        keep=bool(v["keep"]),
-                        broad=bool(v.get("broad", False)),
-                        needs=tuple(coerce_needs(v.get("needs"))),
-                        confidence=_coerce_confidence(v.get("confidence")),
-                        shadow=_shadow_label(v.get("shadow")),
-                    )
-            return out
-        # legacy {"0": true, ...} — a dict of digit keys to bools (no broad/needs).
-        if data and all(str(k).lstrip("-").isdigit() for k in data):
-            return {int(k): _ParsedVerdict(keep=bool(val)) for k, val in data.items()}
+            rows = data["verdicts"]
+        elif data and all(k.lstrip("-").isdigit() for k in data):
+            rows = [{"index": k, "keep": v} for k, v in data.items()]
+        else:
+            continue
+
+        out: dict[int, _ParsedVerdict] = {}
+        for row in rows:
+            if not isinstance(row, dict) or "keep" not in row:
+                continue
+            # int(False) and int(0.7) both address finding zero. Ignore an
+            # invalid row without losing valid decisions for its neighbours.
+            index = str(row.get("index")).strip()
+            if not index.isdecimal():
+                continue
+            try:
+                number = int(index)
+            except ValueError:  # quoted number exceeds Python's conversion limit
+                continue
+            keep = _verdict_flag(row["keep"])
+            needs = tuple(coerce_needs(row.get("needs")))
+            # A deferral asks for a recheck before acting on keep.
+            if keep is None and not needs:
+                continue
+            out[number] = _ParsedVerdict(
+                keep=keep is not False,
+                broad=_verdict_flag(row.get("broad")) is True,
+                needs=needs,
+                confidence=_coerce_confidence(row.get("confidence")),
+                shadow=_shadow_label(row.get("shadow")),
+            )
+        return out
 
     raise ValueError("unrecognised or unparseable verdict shape")
 
@@ -1450,5 +1478,7 @@ def _coerce_confidence(value: object) -> int | None:
     threshold, so a sloppy score can never drop a finding.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
         return None
     return max(0, min(10, int(value)))
