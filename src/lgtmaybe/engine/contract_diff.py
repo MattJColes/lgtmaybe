@@ -33,7 +33,9 @@ import json
 import subprocess
 import tempfile
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -65,6 +67,10 @@ __all__ = [
 ]
 
 _OPENAPI_SUFFIXES = frozenset({".yaml", ".yml", ".json"})
+
+# Ceiling on comparisons running at once. Each is a short-lived parser process;
+# the ceiling only keeps a PR that changes dozens of specs from forking dozens.
+_MAX_WORKERS = 8
 
 
 def is_openapi_file(path: str) -> bool:
@@ -158,8 +164,12 @@ def run_contract_analysis(
     installed, or no contract file has a base. Every failure degrades to no
     hints from that tool. Findings come back in `tools` order, then path
     order, so the hint block stays byte-stable run to run.
+
+    Every comparison runs at once (oasdiff once per spec, buf once), each under
+    its own timeout, so a PR changing many specs waits for the slowest one
+    rather than for their sum.
     """
-    findings: list[ToolFinding] = []
+    jobs: list[Callable[[], list[ToolFinding]]] = []
     for tool in _selected(cfg):
         pairs = {
             path: (base[path], head[path])
@@ -172,11 +182,18 @@ def run_contract_analysis(
         if binary is None:
             continue
         if tool is StaticAnalysisTool.oasdiff:
-            for path, (old, new) in pairs.items():
-                findings.extend(_oasdiff(binary, path, old, new))
+            jobs.extend(
+                partial(_oasdiff, binary, path, old, new) for path, (old, new) in pairs.items()
+            )
         else:
             protos = {path: text for path, text in head.items() if is_proto_file(path)}
-            findings.extend(_buf(binary, protos, {p: old for p, (old, _) in pairs.items()}))
+            bases = {path: old for path, (old, _) in pairs.items()}
+            jobs.append(partial(_buf, binary, protos, bases))
+    if not jobs:
+        return []
+    # `map` yields in submission order whatever order the processes finish in.
+    with ThreadPoolExecutor(max_workers=min(len(jobs), _MAX_WORKERS)) as pool:
+        findings = [finding for found in pool.map(lambda job: job(), jobs) for finding in found]
     return above_floor(findings, cfg)
 
 

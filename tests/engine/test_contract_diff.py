@@ -555,3 +555,37 @@ def test_the_api_design_lens_is_told_to_ground_on_contract_hints() -> None:
     text = lens["instructions"]
     assert "oasdiff" in text and "buf" in text
     assert "hint" in text.lower()
+
+
+def test_comparisons_run_concurrently_and_keep_a_stable_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Many changed specs must not stack one tool timeout after another."""
+    import threading
+    import time
+
+    active, peak = 0, 0
+    lock = threading.Lock()
+
+    def slow(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.2)
+        with lock:
+            active -= 1
+        tool = Path(str(argv[0])).name
+        out = _OASDIFF_JSON if tool == "oasdiff" else _BUF_JSON
+        return SimpleNamespace(stdout=out, stderr="", returncode=0 if tool == "oasdiff" else 100)
+
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(subprocess, "run", slow)
+    specs = [f"svc{i}/openapi.yaml" for i in range(3)]
+    head = {path: SPEC_REMOVED_FIELD for path in specs} | {"proto/user.proto": PROTO_RENUMBERED}
+    base = {path: SPEC_BASE for path in specs} | {"proto/user.proto": PROTO_BASE}
+
+    found = run_contract_analysis(head, base, _cfg())
+
+    assert peak == 4
+    assert [f.path for f in found] == [*specs, "proto/user.proto"]
