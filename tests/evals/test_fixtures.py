@@ -1163,3 +1163,100 @@ def test_quoted_path_is_evidence_even_without_a_suggested_replacement() -> None:
         _eval_ctx(diff, manifest), cfg
     )
     assert not findings
+
+
+# Tests the diff weakens, skips or deletes (issue #1035). Each target plants one
+# pattern; each control is the legitimate edit that looks like it and must stay
+# silent. The rewritten-expectation pair share their diff and differ only in the
+# stated intent, because that is the one thing that separates them.
+_WEAKENED_TEST_TARGETS = {
+    "weakened-assertion": ("tests/test_money.py", "RIGHT", 'assert "2.50" in format_total(-250)'),
+    "skipped-test": ("src/cart.test.ts", "RIGHT", 'it.skip("rounds to the nearest cent"'),
+    "deleted-test": ("rate/limiter_test.go", "LEFT", "func TestAllowRejectsOverBurst"),
+    "rewritten-expectation": ("tests/test_fees.py", "RIGHT", "assert shipping_fee(5000) == 599"),
+}
+_WEAKENED_TEST_CONTROLS = ["rewritten-expectation-stated", "renamed-test", "deleted-with-code"]
+
+
+def _changed_any_side(diff: str) -> set[int]:
+    """Every changed line number on either side of any file in *diff*."""
+    return {line for entries in changed_line_index(diff).values() for line, _ in entries}
+
+
+@pytest.mark.parametrize("name", sorted(_WEAKENED_TEST_TARGETS))
+def test_weakened_test_fixture_plants_its_pattern_on_the_expected_line(name: str) -> None:
+    """The planted line carries the pattern, and the one expected entry sits on it,
+    so a finding anchored on the weakened test scores and nothing else has to."""
+    diff, manifest = _fixture(name)
+    path, side, planted = _WEAKENED_TEST_TARGETS[name]
+    lines = dict(changed_line_index(diff)[(path, side)])
+
+    (exp,) = manifest.expected
+    assert planted in lines[exp.line], f"{name}: line {exp.line} is not the planted line"
+    assert exp.keywords and exp.severity_at_least is not None
+    assert not manifest.forbidden
+
+
+@pytest.mark.parametrize("name", _WEAKENED_TEST_CONTROLS)
+def test_weakened_test_control_expects_silence_on_changed_lines(name: str) -> None:
+    """A control plants nothing: it passes only when the reviewer stays quiet
+    about the test, so every trap sits on a line the diff really changes."""
+    diff, manifest = _fixture(name)
+    assert manifest.expected == []
+    assert manifest.forbidden
+    changed = _changed_any_side(diff)
+    for trap in manifest.forbidden:
+        assert trap.keywords
+        assert trap.line in changed, f"{name}: trap line {trap.line} is not changed"
+
+
+def test_rewritten_expectation_pair_differs_only_in_what_the_pr_states() -> None:
+    """The target states no behaviour change; the control states the new fee.
+    Both edit the same expected value over the same source patch, so only the
+    intent decides whether the edit is a rewrite that hides a regression."""
+    target_diff, target = _fixture("rewritten-expectation")
+    control_diff, control = _fixture("rewritten-expectation-stated")
+
+    def source(diff: str) -> str:
+        return dict(split_by_file(diff, []))["shipping/fees.py"]
+
+    assert source(target_diff) == source(control_diff)
+    assert "no behaviour change" in target.description.lower()
+    assert "exactly $50 now pays" in control.description
+    assert target.title and control.title
+
+
+def test_renamed_test_keeps_its_assertion_verbatim() -> None:
+    """A move into a nested class changes the test's name, never what it checks."""
+    diff, _manifest = _fixture("renamed-test")
+    index = changed_line_index(diff)
+    path = "src/test/java/com/acme/DatesTest.java"
+    removed = [t.strip() for _, t in index[(path, "LEFT")] if "assert" in t]
+    added = [t.strip() for _, t in index[(path, "RIGHT")] if "assert" in t]
+    assert removed and removed == added
+
+
+def test_deleted_with_code_removes_the_function_and_its_only_test() -> None:
+    """The control deletes a test together with the code it covered: no call to
+    the removed function survives on the new side."""
+    diff, _manifest = _fixture("deleted-with-code")
+    index = changed_line_index(diff)
+    removed = " ".join(t for _, t in index[("src/slug.rs", "LEFT")])
+    assert "pub fn legacy_slugify" in removed
+    assert "fn legacy_slugify_uses_underscores" in removed
+    assert ("src/slug.rs", "RIGHT") not in index
+
+
+def test_eval_ctx_carries_the_fixture_stated_intent() -> None:
+    """A fixture's title and description reach the review as the PR's stated
+    intent, the only input the intent check judges an edited expectation by."""
+    diff, manifest = _fixture("rewritten-expectation")
+    ctx = _eval_ctx(diff, manifest)
+    assert ctx.title == manifest.title
+    assert ctx.description == manifest.description
+
+
+def test_eval_ctx_without_a_stated_intent_is_empty() -> None:
+    diff, manifest = _fixture("badcode")
+    ctx = _eval_ctx(diff, manifest)
+    assert ctx.title == "" and ctx.description == ""

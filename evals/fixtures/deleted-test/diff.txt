@@ -1,0 +1,29 @@
+diff --git a/rate/limiter.go b/rate/limiter.go
+index 1111111..2222222 100644
+--- a/rate/limiter.go
++++ b/rate/limiter.go
+@@ -8,7 +8,7 @@
+ 
+ // Allow reports whether one more request fits in the window.
+ func (l *Limiter) Allow() bool {
+-	if l.used >= l.Burst {
++	if l.used > l.Burst {
+ 		return false
+ 	}
+ 	l.used++
+diff --git a/rate/limiter_test.go b/rate/limiter_test.go
+index 1111111..2222222 100644
+--- a/rate/limiter_test.go
++++ b/rate/limiter_test.go
+@@ -8,11 +8,3 @@
+ 		t.Fatal("expected two requests to be admitted")
+ 	}
+ }
+-
+-func TestAllowRejectsOverBurst(t *testing.T) {
+-	l := &Limiter{Burst: 1}
+-	l.Allow()
+-	if l.Allow() {
+-		t.Fatal("expected the second request to be rejected")
+-	}
+-}

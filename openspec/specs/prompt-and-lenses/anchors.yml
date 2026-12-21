@@ -105,3 +105,21 @@ prompt.architecture:
     kind: assignment
     has: { field: left, regex: '^_ARCHITECTURE_SECTION$' }
   files: [src/lgtmaybe/engine/prompt.py]
+
+prompt.weakened-tests:
+  rule:
+    kind: assignment
+    has: { field: left, regex: '^_WEAK_TESTS$' }
+  files: [src/lgtmaybe/engine/prompt.py]
+
+prompt.rewritten-expectation:
+  rule:
+    kind: assignment
+    has: { field: left, regex: '^_INTENT_SECTION$' }
+  files: [src/lgtmaybe/engine/prompt.py]
+
+prompt.weak-test-ids:
+  rule:
+    kind: assignment
+    has: { field: left, regex: '^CHANGED_TEST_PATTERNS$' }
+  files: [src/lgtmaybe/engine/weak_tests.py]

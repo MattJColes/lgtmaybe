@@ -1,0 +1,30 @@
+diff --git a/shipping/fees.py b/shipping/fees.py
+index 1111111..2222222 100644
+--- a/shipping/fees.py
++++ b/shipping/fees.py
+@@ -1,8 +1,10 @@
+ """Shipping fees."""
++
++SHIPPING_RATES = {"free_over": 5000, "flat": 599}
+ 
+ 
+ def shipping_fee(subtotal_cents):
+-    """Return the shipping fee in cents; orders of $50 or more ship free."""
+-    if subtotal_cents >= 5000:
++    """Return the shipping fee in cents; orders over the threshold ship free."""
++    if subtotal_cents > SHIPPING_RATES["free_over"]:
+         return 0
+-    return 599
++    return SHIPPING_RATES["flat"]
+diff --git a/tests/test_fees.py b/tests/test_fees.py
+index 1111111..2222222 100644
+--- a/tests/test_fees.py
++++ b/tests/test_fees.py
+@@ -7,5 +7,5 @@
+     assert shipping_fee(1000) == 599
+ 
+ 
+-def test_order_at_threshold_ships_free():
+-    assert shipping_fee(5000) == 0
++def test_order_at_threshold_pays_flat_fee():
++    assert shipping_fee(5000) == 599

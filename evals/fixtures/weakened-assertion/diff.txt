@@ -1,0 +1,26 @@
+diff --git a/billing/money.py b/billing/money.py
+index 1111111..2222222 100644
+--- a/billing/money.py
++++ b/billing/money.py
+@@ -1,8 +1,8 @@
+ """Money formatting."""
+ 
+ 
+-def format_total(cents):
+-    """Format a total in cents as dollars, e.g. -250 -> "-$2.50"."""
++def format_total(cents, symbol="$"):
++    """Format a total in cents, e.g. -250 -> "-$2.50"."""
+     sign = "-" if cents < 0 else ""
+     cents = abs(cents)
+-    return f"{sign}${cents // 100}.{cents % 100:02d}"
++    return f"{symbol}{sign}{cents // 100}.{cents % 100:02d}"
+diff --git a/tests/test_money.py b/tests/test_money.py
+index 1111111..2222222 100644
+--- a/tests/test_money.py
++++ b/tests/test_money.py
+@@ -8,4 +8,4 @@
+ 
+ 
+ def test_format_total_negative():
+-    assert format_total(-250) == "-$2.50"
++    assert "2.50" in format_total(-250)

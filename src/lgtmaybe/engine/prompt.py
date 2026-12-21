@@ -594,26 +594,53 @@ code you cannot see."""
 _DEPRECATION_SECTION = _deprecation_section(include_advisories=True)
 _DEPRECATION_SECTION_NO_ADVISORIES = _deprecation_section(include_advisories=False)
 
-# Weak tests the diff adds, shared by the full preset's tests lens and the fast
-# preset's artefacts group so both carry the same wording. Each pattern is about
-# a test the diff itself adds, so the auditor can see it (`reflect._REFLECT_SYSTEM`).
+# Weak tests, shared by the full preset's tests lens and the fast preset's
+# artefacts group so both carry the same wording. Each pattern is about a test
+# the diff adds, or an existing test the diff weakens, skips or deletes, so the
+# auditor can see it (`reflect._REFLECT_SYSTEM`). The ids in backticks are
+# `weak_tests.ADDED_TEST_PATTERNS` and `CHANGED_TEST_PATTERNS`, shared with
+# feature-complete; `expectation_rewritten` belongs to the intent rubric.
 _WEAK_TESTS = """\
 Also flag tests **added in the diff** that do not really test:
 
-- **Assertion-free, over-mocked or flaky**: a test with no assertions, a test so
-  over-mocked that only the mock is exercised, or flaky patterns (sleep-based
-  waits, dependence on wall-clock time or execution order).
-- **Happy path only**: the diff adds a function or code path with error, empty,
-  cancel or other failure branches, and the tests the diff adds exercise only the
-  success case. Flag only a branch the diff itself adds; never demand exhaustive
-  coverage of every conceivable path.
-- **Smoke only**: an added test asserts only that the code ran, returned, or
-  rendered, never the resulting state, return value or side effect.
-- **Bypass**: an added test calls a private helper or internal directly instead of
-  the public entry point, so the production path is never exercised.
+- **Assertion-free, over-mocked or flaky** (`assertion_free`, `mocks_unit`,
+  `flaky`): a test with no assertions, a test that mocks the unit under test so
+  only the mock is exercised, or flaky patterns (sleep-based waits, dependence
+  on wall-clock time or execution order).
+- **Happy path only** (`happy_path_only`): the diff adds a function or code path
+  with error, empty, cancel or other failure branches, and the tests the diff
+  adds exercise only the success case. Flag only a branch the diff itself adds;
+  never demand exhaustive coverage of every conceivable path.
+- **Smoke only** (`smoke_only`): an added test asserts only that the code ran,
+  returned, or rendered, never the resulting state, return value or side effect.
+- **Snapshot only** (`snapshot_only`): an added test's only check is a stored
+  snapshot of the output, so it names no value that matters and passes on
+  whatever output the snapshot is regenerated to hold.
+- **Bypass** (`bypass`): an added test calls a private helper or internal
+  directly instead of the public entry point, so the production path is never
+  exercised.
 
 Raise one of these only when a regression in that code could ship with the added
-tests still passing. A short test that checks the right thing is not weak."""
+tests still passing. A short test that checks the right thing is not weak.
+
+Also flag an **existing test the diff weakens or removes**. Read its removed
+(`-`) lines beside its added (`+`) lines: they show what it checked before.
+
+- **Weakened assertion** (`weakened_assertion`): an assertion removed or
+  loosened, such as an exact match changed to a substring or `contains` check,
+  a wider tolerance, `assertEqual` changed to `assertTrue`, or fewer fields
+  checked.
+- **Skipped** (`skipped`): a new `skip`, `xfail`, `.only`, `t.Skip` or
+  `@Disabled`, or a test body commented out.
+- **Deleted test** (`deleted_test`): a test function or file removed while the
+  code it covered stays. A test removed together with that code is not a
+  finding.
+
+A test renamed or moved with the same assertions is not weakened. Grade these
+`low`, or `medium` when the test is skipped or deleted and the diff also changes
+the code it covered. An expected value edited to a new value is not one of
+these: only the PR's own account of the change, which this check never sees, can
+say whether that behaviour was meant to change, so leave it to the intent check."""
 
 _TESTS_SECTION = f"""\
 ## Test coverage
@@ -634,7 +661,8 @@ setup, lazily-constructed clients, or patch targets defined elsewhere. Claims li
 call is wrong", or "the patch target is wrong" are runtime predictions you cannot
 verify from the diff. Flag only **missing** coverage for changed code paths and
 **weak** tests (assertion-free, over-mocked, flaky, happy path only, smoke only,
-bypass) — never predicted failures of tests that already pass."""
+snapshot only, bypass, or an existing test weakened, skipped or deleted) — never
+predicted failures of tests that already pass."""
 
 _DOCUMENTATION_SECTION = """\
 ## Documentation
@@ -789,6 +817,12 @@ change is security-relevant:
   something materially different from, what the title or commit messages claim.
 - **Unfulfilled intent** — the stated intent promises behaviour the diff never
   implements (e.g. "add input validation" with no validating code).
+- **Rewritten test expectation** (`expectation_rewritten`): an existing test's
+  expected value is edited to match new output, and the stated intent never
+  says that behaviour should change. The test passes because its answer moved,
+  which hides a regression. Grade it `low` to `medium`, and anchor it on the
+  edited expectation. When the stated intent describes the new behaviour, the
+  edit is the intent being met: raise nothing.
 
 A change that FULFILS the stated intent is not a defect. If the intent is to
 remove, delete, drop, or disable something, then the diff doing exactly that is
@@ -1061,7 +1095,8 @@ renames, comments, formatting, or otherwise trivial changes.
 Do NOT predict that an existing or newly added test will FAIL at runtime — you cannot
 run the suite and you cannot see its fixtures, conftest, or patch targets. Flag only
 missing coverage and weak tests (assertion-free, over-mocked, flaky, happy path only,
-smoke only, bypass), never predicted failures.
+smoke only, snapshot only, bypass, or an existing test weakened, skipped or deleted),
+never predicted failures.
 
 ### Documentation — category "documentation"
 

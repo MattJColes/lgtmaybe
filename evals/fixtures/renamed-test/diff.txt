@@ -1,0 +1,23 @@
+diff --git a/src/test/java/com/acme/DatesTest.java b/src/test/java/com/acme/DatesTest.java
+index 1111111..2222222 100644
+--- a/src/test/java/com/acme/DatesTest.java
++++ b/src/test/java/com/acme/DatesTest.java
+@@ -3,11 +3,15 @@
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ 
+ import java.time.LocalDate;
++import org.junit.jupiter.api.Nested;
+ import org.junit.jupiter.api.Test;
+ 
+ class DatesTest {
+-    @Test
+-    void testParse() {
+-        assertEquals(LocalDate.of(2026, 3, 1), Dates.parse("2026-03-01"));
++    @Nested
++    class Parse {
++        @Test
++        void readsIsoDate() {
++            assertEquals(LocalDate.of(2026, 3, 1), Dates.parse("2026-03-01"));
++        }
+     }
+ }
