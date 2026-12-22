@@ -29,6 +29,11 @@ is what makes `pull_request_target` (secrets available) safe on fork PRs.
 - **AND** a slash command that needs the diff (`/review`, `/improve`, …)
   takes the same path: the same notice, the same zero exit
 
+#### Scenario: the head moves while the diff is fetched
+- **WHEN** a push lands between the metadata read and the diff or file list
+- **THEN** the adapter fetches them again, raising after three attempts. A push
+  undone before the second metadata read is not detected
+
 ### Requirement: Posting is idempotent via a hidden marker
 
 Reviews SHALL reuse the latest summary across all pages matching the

@@ -22,6 +22,11 @@ scheme, host and port from the pull request URL.
 - **WHEN** the API returns a payload carrying no base or head SHA
 - **THEN** the adapter raises rather than reviewing an empty diff
 
+#### Scenario: the head moves while the diff is fetched
+- **WHEN** a push lands between the metadata read and the diff or file list
+- **THEN** the adapter fetches them again, raising after three attempts. A push
+  undone before the second metadata read is not detected
+
 ### Requirement: The summary lives in an editable comment
 
 A Gitea review object cannot be edited after submission, so the summary SHALL

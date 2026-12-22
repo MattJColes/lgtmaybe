@@ -66,6 +66,7 @@ from lgtmaybe.core.models import (
     StackLayer,
 )
 from lgtmaybe.core.ports import DiffUnavailable
+from lgtmaybe.core.stable_head import fetch_at_stable_head
 
 from .checkout import clone_base_tree
 
@@ -278,28 +279,42 @@ class RestGitHubGateway:
 
     def get_pr_context(self) -> PRContext:
         """Fetch PR metadata, unified diff, and the full paginated files list."""
-        # Fetch metadata (base/head SHAs)
-        meta = self._pr_meta()
-        try:
-            base_sha: str = meta["base"]["sha"]
-            head_sha: str = meta["head"]["sha"]
-        except (KeyError, TypeError) as exc:
-            raise RuntimeError(
-                f"PR metadata for {self._repo}#{self._pr_number} is missing the "
-                f"base/head SHA, an unexpected GitHub API response ({exc})."
-            ) from exc
+
+        def read_meta() -> Any:
+            # Bypasses `_pr_meta`'s cache, which would hide a push, and refreshes it.
+            self._meta = self._get_json(self._pr_api)
+            return self._meta
+
+        def shas(meta: Any) -> tuple[str, str]:
+            try:
+                return meta["base"]["sha"], meta["head"]["sha"]
+            except (KeyError, TypeError) as exc:
+                raise RuntimeError(
+                    f"PR metadata for {self._repo}#{self._pr_number} is missing the "
+                    f"base/head SHA, an unexpected GitHub API response ({exc})."
+                ) from exc
+
+        def fetch_listing() -> tuple[str, list[dict[str, Any]]]:
+            diff = self._fetch_pr_diff()
+            files = [
+                item
+                for resp in self._paginate(f"{self._pr_api}/files?per_page=100")
+                for item in resp.json()
+            ]
+            return diff, files
+
+        meta, listing = fetch_at_stable_head(
+            read_meta,
+            lambda m: shas(m)[1],
+            fetch_listing,
+            change=f"{self._repo}#{self._pr_number}",
+        )
+        diff, files = listing
+        base_sha, head_sha = shas(meta)
         self._head_sha = head_sha  # cache for on-demand get_file_contents fetches
 
-        # Fetch unified diff
-        diff = self._fetch_pr_diff()
-
-        # Fetch paginated files list. A deleted file stays a changed file but has
-        # no head text, so it never joins a content fetch (a guaranteed 404 each).
-        files = [
-            item
-            for resp in self._paginate(f"{self._pr_api}/files?per_page=100")
-            for item in resp.json()
-        ]
+        # A deleted file stays a changed file but has no head text, so it never
+        # joins a content fetch (a guaranteed 404 each).
         changed_files = [item["filename"] for item in files]
         present = [item["filename"] for item in files if item.get("status") != "removed"]
 
@@ -650,11 +665,12 @@ class RestGitHubGateway:
         return self._base_root
 
     def _pr_meta(self) -> Any:
-        """The PR metadata resource, fetched at most once per run.
+        """The PR metadata resource, shared rather than fetched per caller.
 
         The base/head SHAs, the base ref, and the title/body all live in this one
-        GET, and nothing mutates the PR mid-run — so the callers share it rather
-        than each paying their own round trip. A failure is not cached: it raises
+        GET, so the callers share it rather than each paying their own round
+        trip. Only `get_pr_context` reads it afresh, to catch a push that lands
+        while it fetches the diff. A failure is not cached: it raises
         (and the callers that must degrade to None still catch it), so a later
         caller retries rather than inheriting a transient error.
         """
