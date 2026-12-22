@@ -54,6 +54,7 @@ from lgtmaybe.core.ports import (
     SupportsIncremental,
     SupportsPermissions,
 )
+from lgtmaybe.core.terminal import strip_control_characters
 from lgtmaybe.core.version import package_version
 from lgtmaybe.engine import (
     INCOMPLETE_MARKER,
@@ -585,7 +586,8 @@ def execute_local_review(
     # json and sarif carry findings only, so the summary that says a lens failed
     # would otherwise be lost; stderr keeps stdout parseable.
     if fmt in ("json", "sarif") and INCOMPLETE_MARKER in summary:
-        click.echo(summary.replace(INCOMPLETE_MARKER, "").strip(), err=True)
+        notice = summary.replace(INCOMPLETE_MARKER, "").strip()
+        click.echo(strip_control_characters(notice), err=True)
     click.echo(render_findings(findings, summary, fmt=fmt))
     _write_profile_json(runtime)
     if runtime.profile:
@@ -651,7 +653,7 @@ def execute_local_diagram(
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
 
-    click.echo(flatten_details(body))
+    click.echo(strip_control_characters(flatten_details(body)))
 
 
 def _local_context(*, base: str | None, working: bool, uncommitted: bool) -> PRContext:
