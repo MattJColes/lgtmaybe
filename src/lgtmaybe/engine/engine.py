@@ -112,6 +112,7 @@ from .shadow_duplicates import (
 from .shadow_proof import verify_shadow
 from .stages import (
     _FOCUS_TOKENS,
+    _WRAPPER_OVERHEAD_TOKENS,
     UnbatchedHints,
     _redacted_stack,
     batch_patches,
@@ -908,8 +909,26 @@ class LLMReviewEngine:
         workers = _resolve_workers(cfg, len(batches) * len(lenses))
         unbatched = carry_unbatched_hints(scan.hints, ctx.scan_contents, batches, lenses)
         blocks_for = blocks_builder(ctx, cfg, scan.hints, clean_intent, clean_spec, dir_contents)
+        # A full PR can leave zero padding even though each request has room.
+        # Only retry on intact files. A recursive split must never pad across a cut.
+        # A deferral reuses this prefix and needs room for the fetched code.
+        unpadded = (
+            len(batches) > 1
+            and cfg.batching.context_lines > 0
+            and run.budget_at is None
+            and run.retrieval_budget is None
+            and file_patches == capped
+            and sum(map(len, batches)) == len(capped)
+        )
         per_batch = self._arm_calls(
-            run, batches, lenses, workers, blocks_for, unbatched, ctx.changed_files
+            run,
+            batches,
+            lenses,
+            workers,
+            blocks_for,
+            unbatched,
+            ctx.changed_files,
+            unpadded=ctx if unpadded else None,
         )
 
         focus, checks = focused_test_review(
@@ -974,6 +993,7 @@ class LLMReviewEngine:
         changed_files: Sequence[str],
         *,
         first_batch: int = 1,
+        unpadded: PRContext | None = None,
     ) -> list[tuple[bool, list[_PreparedCall]]]:
         """One prepared call per (batch, lens), and whether each batch warms the cache.
 
@@ -997,6 +1017,40 @@ class LLMReviewEngine:
             # when the batch shows the whole PR, so the common case adds nothing
             # to the cached prefix.
             hidden_block = wrap_not_shown(not_visible)
+            # Size and dispatch exactly the same lenses, including the first
+            # batch's carrier and excluding lenses bound to other paths.
+            carrier_lens = unbatched.carrier_lens
+            active = [
+                carrier_lens
+                if carrier_lens is not None and batch_num == 1 and lens is unbatched.carrier
+                else lens
+                for lens in lenses
+                if lens.only_paths is None or lens.only_paths & batch_paths
+            ]
+            if unpadded is not None and active:
+                padded = expand_context(batch, unpadded, run.cfg)
+                if padded != batch:
+                    candidate = wrap_diff("\n".join(patch for _, patch in padded))
+                    # Count all rendered blocks. Keep the normal packing reserve
+                    # for framing. The shared prefix hits the token-count cache.
+                    limit = run.cfg.batching.max_input_tokens - _WRAPPER_OVERHEAD_TOKENS
+                    prompts = (
+                        _lens_messages(
+                            run,
+                            candidate,
+                            intent_block,
+                            hint_block,
+                            dir_block,
+                            lens,
+                            spec_block=spec_block,
+                            hidden_block=hidden_block,
+                        )
+                        for lens in active
+                    )
+                    if all(sum(count_tokens(m["content"]) for m in ms) <= limit for ms in prompts):
+                        # Keep the unpadded batch: padding can merge its hunks,
+                        # and a truncated answer needs them apart to split.
+                        wrapped = candidate
             # Warm the prompt cache for this batch: a fully concurrent first
             # wave defeats it (every call misses, and on explicit-breakpoint
             # routes each also pays the cache write), so one lens is dispatched
@@ -1005,8 +1059,7 @@ class LLMReviewEngine:
             # re-writing it. Gated on diff size (see _WARMUP_MIN_TOKENS) so a
             # small diff keeps full concurrency, and on a fan-out wide enough
             # for there to be a wave at all.
-            warm = workers > 1 and len(lenses) > 1 and count_tokens(wrapped) >= _WARMUP_MIN_TOKENS
-            carrier_lens = unbatched.carrier_lens
+            warm = workers > 1 and len(active) > 1 and count_tokens(wrapped) >= _WARMUP_MIN_TOKENS
             batch_calls = [
                 _PreparedCall(
                     lens_id=lens.id,
@@ -1018,19 +1071,14 @@ class LLMReviewEngine:
                         hint_block,
                         dir_block,
                         batch_num,
-                        carrier_lens
-                        if carrier_lens is not None and batch_num == 1 and lens is unbatched.carrier
-                        else lens,
+                        lens,
                         batch,
                         spec_block=spec_block,
                         hidden_block=hidden_block,
                         blocks_for=blocks_for,
                     ),
                 )
-                for lens in lenses
-                # A lens bound to some paths (feature completeness: the files
-                # adding a member) runs only on the batches holding one.
-                if lens.only_paths is None or lens.only_paths & batch_paths
+                for lens in active
             ]
             per_batch.append((warm, batch_calls))
         return per_batch

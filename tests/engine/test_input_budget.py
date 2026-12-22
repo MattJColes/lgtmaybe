@@ -12,6 +12,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
+from lgtmaybe.core.diffbuild import file_patch
 from lgtmaybe.core.models import (
     PRContext,
     Provider,
@@ -19,9 +22,10 @@ from lgtmaybe.core.models import (
     ReviewCategory,
     ReviewConfig,
 )
-from lgtmaybe.core.ports import Message
+from lgtmaybe.core.ports import Message, ProviderTruncated
 from lgtmaybe.engine import LLMReviewEngine
 from lgtmaybe.engine.compress import count_tokens
+from lgtmaybe.engine.lenses import _Lens
 from tests.fakes import FakeProvider, RecoveringFakeProvider
 
 # Two equal-sized files, padded so the per-file token count is well clear of
@@ -168,3 +172,153 @@ def test_a_provider_that_cannot_answer_changes_nothing() -> None:
     provider = _Plain()
     LLMReviewEngine(provider).review(_ctx(), _cfg())
     assert provider.calls == 1
+
+
+def _multi_request(
+    *, guard: str = "if cancelled: return", provider: FakeProvider | None = None, **overrides: Any
+) -> list[str]:
+    # The same small edit would show its guard if reviewed alone. Make two
+    # unrelated files that each fit, but together leave no whole-PR padding.
+    old = f"def run():\n    {guard}\n    read()\n    validate()\n    begin()\n"
+    large = "".join(f"update_{i}({i}, amount_{i})\n" for i in range(1100))
+    heads = {"small.py": old + "    send()\n", "one.py": large, "two.py": large}
+    diff = "".join(
+        file_patch(
+            old_path=p if p == "small.py" else None,
+            new_path=p,
+            old_text=old if p == "small.py" else "",
+            new_text=s,
+        )
+        for p, s in heads.items()
+    )
+    snapshot = _ctx().model_copy(
+        update={"diff": diff, "changed_files": list(heads), "file_contents": heads}
+    )
+    cfg = ReviewConfig(
+        provider=Provider.ollama,
+        model="qwen3:8b",
+        categories=[ReviewCategory.correctness],
+        reflect=False,
+        function_context=overrides.pop("function_context", False),
+        max_input_tokens=overrides.pop("max_input_tokens", count_tokens(diff) - 10),
+        **overrides,
+    )
+    provider = provider or FakeProvider(findings=[])
+    LLMReviewEngine(provider, fetch_file=lambda path: "limit = 1").review(snapshot, cfg)
+    assert len(provider.calls) == 2
+    for call in provider.calls:
+        assert (
+            sum(count_tokens(m["content"]) for m in call["messages"])
+            <= cfg.batching.max_input_tokens
+        )
+    return [call["messages"][1]["content"] for call in provider.calls]
+
+
+def test_spare_request_room_shows_a_guard_once_without_splitting() -> None:
+    requests = _multi_request()
+    assert sum("if cancelled: return" in text for text in requests) == 1
+    assert sum("+    send()" in text for text in requests) == 1
+
+
+def test_spare_room_does_not_override_limits() -> None:
+    for requests in (
+        _multi_request(context_lines=0),
+        _multi_request(mid_review_retrieval=True),
+        _multi_request(max_review_tokens=90_000),
+        _multi_request(guard="if cancelled: return" + " long" * 40_000),
+    ):
+        assert all("if cancelled: return" not in text for text in requests)
+
+
+def test_spare_room_reserves_framing_after_counting_the_messages() -> None:
+    # Re-measure the padded request on this tokenizer. Its text still fits,
+    # but the wire format needs more than just the text.
+    provider = FakeProvider(findings=[])
+    guard = "if cancelled: return  #" + " xx" * 4_000
+    _multi_request(guard=guard, provider=provider, context_lines=1)
+    padded = next(c["messages"] for c in provider.calls if guard in c["messages"][1]["content"])
+    limit = sum(count_tokens(m["content"]) for m in padded) + 100
+    requests = _multi_request(guard=guard, max_input_tokens=limit, context_lines=1)
+    assert all(guard not in text for text in requests)
+
+
+def test_only_the_edited_function_needs_a_boundary_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    scanned = []
+
+    def spans(text: str, path: str) -> list[tuple[int, int]]:
+        scanned.append(path)
+        return [(1, 6)]
+
+    monkeypatch.setattr("lgtmaybe.engine.stages.definition_spans", spans)
+    fixed = _multi_request(context_lines=1)
+    expanded = _multi_request(context_lines=1, function_context=True)
+    assert all("def run():" not in text for text in fixed)
+    assert sum("def run():" in text for text in expanded) == 1
+    assert scanned == ["small.py"]
+
+
+def test_unrelated_path_lens_does_not_veto_padding(monkeypatch: pytest.MonkeyPatch) -> None:
+    lenses = [
+        _Lens("correctness", "Review the change."),
+        _Lens("other", " extra" * 40_000, only_paths=frozenset({"outside.py"})),
+    ]
+    monkeypatch.setattr("lgtmaybe.engine.engine._build_lenses", lambda *a, **kw: lenses)
+    assert any("if cancelled: return" in text for text in _multi_request())
+
+
+class _TruncatesBothEdits(FakeProvider):
+    def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+        result = super().complete(messages, model, **opts)
+        if "+first_" in messages[1]["content"] and "+second_" in messages[1]["content"]:
+            raise ProviderTruncated("cut off")
+        return result
+
+
+def _two_nearby_edits(*, whole_file_fits: bool) -> list[str]:
+    # Seven unchanged lines separate the edits, so padding joins the two hunks.
+    heads, patches = {}, {}
+    for name in ("one", "two"):
+        old = [f"{name}_line_{i} = {i}\n" for i in range(40)]
+        first, second = (
+            [f"{tag}_{name}_{i}({i}, amount_{i})\n" for i in range(800)]
+            for tag in ("first", "second")
+        )
+        path = f"{name}.py"
+        heads[path] = "".join([*old[:10], *first, *old[10:17], *second, *old[17:]])
+        patches[path] = file_patch(
+            old_path=path, new_path=path, old_text="".join(old), new_text=heads[path]
+        )
+    snapshot = _ctx().model_copy(
+        update={
+            "diff": "".join(patches.values()),
+            "changed_files": list(heads),
+            "file_contents": heads,
+        }
+    )
+    size = max(count_tokens(patch) for patch in patches.values())
+    cfg = ReviewConfig(
+        provider=Provider.ollama,
+        model="qwen3:8b",
+        categories=[ReviewCategory.correctness],
+        reflect=False,
+        function_context=False,
+        max_input_tokens=size + (5_600 if whole_file_fits else -100),
+    )
+    provider = _TruncatesBothEdits(findings=[])
+    LLMReviewEngine(provider).review(snapshot, cfg)
+    return [call["messages"][1]["content"] for call in provider.calls]
+
+
+def test_a_truncated_padded_request_can_still_split() -> None:
+    requests = _two_nearby_edits(whole_file_fits=True)
+    assert any("one_line_13 = 13" in text for text in requests)  # padded first
+    for name in ("one", "two"):
+        for tag in ("first", "second"):
+            other = "second" if tag == "first" else "first"
+            assert any(f"+{tag}_{name}_" in t and f"+{other}_{name}_" not in t for t in requests)
+
+
+def test_a_file_split_for_size_is_never_padded() -> None:
+    requests = _two_nearby_edits(whole_file_fits=False)
+    assert len(requests) > 2
+    assert all("_line_13 = 13" not in text for text in requests)

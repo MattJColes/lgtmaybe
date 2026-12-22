@@ -395,6 +395,11 @@ never carry comments. A definition widens the leading pad only while it still
 CONTAINS the hunk — one that closed above it encloses nothing.
 <!-- anchor: engine.context-expansion -->
 
+#### Scenario: Spare room in multiple intact batches
+- **WHEN** padding found no room, with retrieval and review token caps off
+- **THEN** retry enabled padding per batch only if all active prompts fit with
+  framing. Preserve file and batch boundaries.
+
 #### Scenario: Touching windows
 - **WHEN** padded windows meet
 - **THEN** merge the hunks and fill gaps with context so the patch stays
