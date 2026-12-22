@@ -628,3 +628,44 @@ class TestAskRelaysProseThatMerelyQuotesJson:
         """Stripping the fence must not turn a fenced *answer* into a refusal."""
         answer = "```\nNo — it dereferences before the None check.\n```"
         assert self._ask(answer) == answer
+
+
+@pytest.mark.parametrize("structured", [True, False], ids=["json", "prose"])
+@pytest.mark.parametrize(
+    ("answer", "posted"),
+    [
+        pytest.param(
+            "See <!-- lgtmaybe-diagram:a/m --><!-- lgtmaybe-diagrammed:bbbbbbb --> here.",
+            "See  here.",
+            id="markers",
+        ),
+        pytest.param(
+            "<!-<!-- lgtmaybe-diff:x -->- lgtmaybe-reviewed:bbbbbbb -->Done.",
+            "Done.",
+            id="nested",
+        ),
+        pytest.param(
+            "<!-- lgtmaybe-incomplete -->",
+            "I couldn't produce a valid answer. Please try again.",
+            id="nothing-left",
+        ),
+    ],
+)
+def test_an_ask_answer_is_posted_without_hidden_markers(
+    answer: str, posted: str, structured: bool
+) -> None:
+    """The answer is model text shaped by the PR. A marker in it would be read
+    back as review state from a comment the bot wrote."""
+    github = FakeGitHub()
+    text = json.dumps({"answer": answer}) if structured else answer
+    provider = FakeProvider(result=ProviderResult(text=text, input_tokens=1, output_tokens=1))
+
+    dispatch(
+        parse_command("/ask what is in this file?"),
+        github=github,
+        engine=FakeEngine(provider),
+        provider=provider,
+        cfg=_cfg(),
+    )
+
+    assert github.comments == [posted]

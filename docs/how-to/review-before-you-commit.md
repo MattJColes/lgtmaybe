@@ -86,9 +86,11 @@ the hook passes.
 
 With `--fail-on <severity>` (as in the example above), `lgtmaybe review` exits
 with exit code 3 when any finding is at or above that severity, after printing
-the findings, so pre-commit stops the push. A review that could not run at all
-(for example, missing credentials or an unreachable model) exits 1, which also
-stops the push; a usage error exits 2.
+the findings, so pre-commit stops the push. It also exits 3 when the review is
+incomplete (a model call failed or was skipped), because part of the change was
+never judged. A review that could not run at all (for example, missing
+credentials or an unreachable model) exits 1, which also stops the push; a usage
+error exits 2.
 
 Only the command-line flag gates a local review. A `fail_on` set in
 `.lgtmaybe.yml` is the GitHub Action's merge gate and never changes the exit
