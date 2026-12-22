@@ -59,10 +59,11 @@ from lgtmaybe.core.diff import (
     is_scannable_manifest,
     line_changed,
 )
-from lgtmaybe.core.head_texts import fetch_head_texts
+from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import PRContext, ReviewFinding, ReviewSubmission
 from lgtmaybe.core.paginate import paginate_pages
+from lgtmaybe.core.stable_head import fetch_at_stable_head
 
 _log = get_logger(__name__)
 
@@ -140,19 +141,25 @@ class GiteaGateway:
 
     def get_pr_context(self) -> PRContext:
         """Fetch PR metadata, unified diff, changed files, and head file text."""
-        meta = self._get_json(self._pr_api)
-        try:
-            base_sha: str = meta["base"]["sha"]
-            head_sha: str = meta["head"]["sha"]
-        except (KeyError, TypeError) as exc:
-            raise RuntimeError(
-                f"PR metadata for {self._repo}#{self._pr_number} is missing the "
-                f"base/head SHA, an unexpected Gitea API response ({exc})."
-            ) from exc
-        self._head_sha = head_sha
 
-        diff = self._fetch_pr_diff()
-        files = self._paginate(f"{self._pr_api}/files")
+        def shas(meta: Any) -> tuple[str, str]:
+            try:
+                return meta["base"]["sha"], meta["head"]["sha"]
+            except (KeyError, TypeError) as exc:
+                raise RuntimeError(
+                    f"PR metadata for {self._repo}#{self._pr_number} is missing the "
+                    f"base/head SHA, an unexpected Gitea API response ({exc})."
+                ) from exc
+
+        meta, listing = fetch_at_stable_head(
+            lambda: self._get_json(self._pr_api),
+            lambda m: shas(m)[1],
+            lambda: (self._fetch_pr_diff(), self._paginate(f"{self._pr_api}/files")),
+            change=f"{self._repo}#{self._pr_number}",
+        )
+        diff, files = listing
+        base_sha, head_sha = shas(meta)
+        self._head_sha = head_sha
         changed_files = [item["filename"] for item in files]
         # Deleted files stay in changed_files but have no head text to read.
         # Gitea and Forgejo say "deleted" here, not GitHub's "removed".
@@ -590,6 +597,10 @@ class GiteaGateway:
 
     def _read_file(self, path: str, ref: str) -> _Text:
         """One file's text at ``ref``: None when it is not there, else unreadable."""
+        path = path.removeprefix("./")
+        if not is_repository_path(path):
+            # Never looked up, so it must not read as "the file is gone".
+            return _Unreadable.unreadable
         try:
             resp = self._client.get(
                 # quote() the path, keeping `/` as a real separator — an

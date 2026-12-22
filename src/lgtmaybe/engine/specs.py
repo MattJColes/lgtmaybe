@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -42,7 +42,7 @@ from pathlib import Path, PurePosixPath
 from lgtmaybe.core.diffparse import walk_diff
 from lgtmaybe.core.logging import get_logger
 
-from . import retrieve
+from . import retrieve, worktree
 
 _log = get_logger(__name__)
 
@@ -113,12 +113,14 @@ class SpecBundle:
     ``root`` and ``files`` are repo-relative POSIX paths. ``slug`` is the
     directory's own name — the handle that shows up in branch names, commit
     subjects and PR titles, which is what makes it worth matching on.
+    ``configured`` marks a directory only ``spec_paths`` led to.
     """
 
     system: SpecSystem
     slug: str
     root: str
     files: tuple[str, ...]
+    configured: bool = False
 
 
 class _Tree:
@@ -301,7 +303,7 @@ def _detect_extra(tree: _Tree, patterns: Sequence[str]) -> list[SpecBundle]:
             # the prompt can still name what it is reading.
             bundle = _bundle(tree, _system_for(rel), rel)
             if bundle is not None:
-                bundles.append(bundle)
+                bundles.append(replace(bundle, configured=True))
     return bundles
 
 
@@ -438,19 +440,32 @@ def ticked_tasks(diff: str) -> list[str]:
     return claims
 
 
-def _reader(root: Path, head_texts: Mapping[str, str]) -> Callable[[str], str | None]:
+def _reader(
+    bundles: Sequence[SpecBundle], root: Path, head_texts: Mapping[str, str], local: bool
+) -> Callable[[str], str | None]:
     """Read a spec file: the PR's head text when it has one, else the workspace.
 
     Head text matters because spec-driven development commits the spec in the
     same PR that implements it — reading only the trusted base branch would hand
     the lens the version *before* the requirements it is meant to check. It is
     untrusted, which is why the rendered block is wrapped as untrusted data.
+
+    In a *local* review the reviewed branch can write ``spec_paths``, so a spec
+    found only through it must not be a file git ignores. A hosted review reads a
+    trusted checkout, which git may refuse to list.
     """
-    from_workspace = retrieve.local_file_fetcher(root)
+    configured = {path for bundle in bundles if bundle.configured for path in bundle.files}
+    if local:
+        from_layout = worktree.symlink_safe_file_fetcher(root)
+        from_config = worktree.worktree_file_fetcher(root)
+    else:
+        from_layout = from_config = retrieve.local_file_fetcher(root)
 
     def read(path: str) -> str | None:
         head = head_texts.get(path)
-        return head if head is not None else from_workspace(path)
+        if head is not None:
+            return head
+        return from_config(path) if path in configured else from_layout(path)
 
     return read
 
@@ -461,6 +476,7 @@ def load_spec_files(
     root: Path,
     head_texts: Mapping[str, str],
     budget_tokens: int,
+    local: bool = True,
 ) -> dict[str, str]:
     """Read the selected bundles' files, redacted and inside the token budget.
 
@@ -473,7 +489,7 @@ def load_spec_files(
         return {}
     return retrieve.resolve_needs(
         wanted,
-        _reader(root, head_texts),
+        _reader(bundles, root, head_texts, local),
         already=set(),
         budget_tokens=max(1, budget_tokens),
         max_files=MAX_SPEC_FILES,
@@ -487,6 +503,7 @@ def unfit_bundles(
     root: Path,
     head_texts: Mapping[str, str],
     budget_tokens: int,
+    local: bool = True,
 ) -> tuple[str, ...]:
     """Roots of the selected bundles no file of which could fit the budget on its own.
 
@@ -498,7 +515,7 @@ def unfit_bundles(
     wrong for the second, which is rank order doing its job and is logged rather
     than reported. Each file is costed exactly as the loader charged it.
     """
-    read = _reader(root, head_texts)
+    read = _reader(bundles, root, head_texts, local)
     unfit: list[str] = []
     for bundle in bundles:
         if any(path in contents for path in bundle.files):

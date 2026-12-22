@@ -53,17 +53,32 @@ _SIMPLE_PATTERNS: list[re.Pattern[str]] = [
 # (and can crash) everything downstream that counts lines.
 #
 # The body is matched line by line: each line is an optional diff marker and
-# indent, then one unbroken base64 run or a `Proc-Type:`/`DEK-Info:` header. A
-# character class over the whole body admitted letters and spaces, so fake
-# markers could still hide ordinary code (`import os`) from the reviewer; and an
-# unbounded `.*?` rescanned to end of text from every unterminated header. Lines
-# may be split by real newlines, JSON/YAML-escaped `\n`, or (one-line keys in
-# env files) a space before another long base64 run. Atomic groups keep every
-# step linear on attacker input.
+# indent, then one unbroken base64 run or a `Proc-Type:`/`DEK-Info:` header with
+# a value of the real shape. A character class over the whole body admitted
+# letters and spaces, so fake markers could still hide ordinary code
+# (`import os`) from the reviewer; taking any text after a header name did the
+# same for a command on a `Proc-Type:` line; and an unbounded `.*?` rescanned to
+# end of text from every unterminated header. Base64 only carries `=` at its end
+# (padding) or its start (a split pad, an armour checksum), so `DEBUG=True` is
+# not a key line. A bare word alone on a line still counts, because the last
+# line of a real key can be that short. Lines may be split by real newlines,
+# JSON/YAML-escaped `\n`, or (one-line keys in env files) a space between long
+# base64 runs, or between the BEGIN marker and one: a space after a short word
+# separates a command from its argument. Atomic groups keep every step linear on
+# attacker input.
 _PEM_KIND = r"(?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?"
-_PEM_SEP = r"(?:(?>[ \t]*)(?:\r?\n|(?:\\r)?\\n)|(?>[ \t]+)(?=[A-Za-z0-9+/=]{16}))"
+_PEM_SEP = (
+    r"(?:(?>[ \t]*)(?:\r?\n|(?:\\r)?\\n)"
+    r"|(?:(?<=[A-Za-z0-9+/=]{16})|(?<=-----))(?>[ \t]+)(?=[A-Za-z0-9+/=]{16}))"
+)
 _PEM_INDENT = r"(?>[ \t]*)(?:[+-](?>[ \t]*))?"
-_PEM_LINE = _PEM_INDENT + r"(?:(?>[A-Za-z0-9+/=]+)|(?:Proc-Type|DEK-Info):[^\n\\]*)?"
+_PEM_HEADER = (
+    r"Proc-Type:[ \t]*[0-9],[ \t]*[A-Z-]+"
+    # Ciphers without an IV carry the algorithm name alone.
+    r"|DEK-Info:[ \t]*[A-Za-z0-9-]+(?:[ \t]*,[ \t]*[0-9A-Fa-f]+)?"
+)
+_PEM_BASE64 = r"(?>=?[A-Za-z0-9+/]*={0,2})"  # may be empty: blank lines are allowed
+_PEM_LINE = _PEM_INDENT + rf"(?:{_PEM_HEADER}|{_PEM_BASE64})"
 _PEM_PATTERN = re.compile(
     rf"-----BEGIN {_PEM_KIND}PRIVATE KEY-----"
     rf"(?:{_PEM_SEP}{_PEM_LINE})*?(?:{_PEM_SEP})?{_PEM_INDENT}"
@@ -77,8 +92,13 @@ def _replace_pem(m: re.Match[str]) -> str:
 
 
 def _replace_value(m: re.Match[str]) -> str:
-    """Replace only the captured ``secret`` group, preserving the key name / scheme."""
+    """Replace only the captured ``secret`` group, preserving the key name / scheme.
+
+    A match without the group only moves the scan on, so its text is kept.
+    """
     full = m.group(0)
+    if m.group("secret") is None:
+        return full
     start = m.start("secret") - m.start()
     end = m.end("secret") - m.start()
     return full[:start] + REDACTED_PLACEHOLDER + full[end:]
@@ -98,6 +118,11 @@ def _replace_value(m: re.Match[str]) -> str:
 # does it follow a lone `\r`, which Python reads as a line end.
 _VALUE_GAP = r"[^\S\r\n]*(?:\r?\n[ \t]+)?"
 _KEY_TAIL = r"[\"']?\]?\s*(?:==|[:=])" + _VALUE_GAP
+
+# An unquoted value is one run of characters up to `;`, a quote, whitespace or
+# the end of the text.
+_UNQUOTED_KEY = r"(?:password|passwd|pwd)"
+_RUN_END = r"(?![^\s;\"'])"
 
 _VALUE_PATTERNS: list[re.Pattern[str]] = [
     # Generic high-entropy assignments: api_key = "..." or token = "..." (value ≥ 16 chars).
@@ -132,12 +157,19 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     # whole value is identifier-like and `password`/`passwd`/`pwd` sits in it as
     # its own dot/underscore component. A literal that merely embeds the word
     # (`Password=hunter2password;`) has no such separator and still redacts.
+    #
+    # The second branch keeps the scan linear. A run that yields no value is
+    # consumed whole, or every key inside it (`pwd=pwd=…)`) would read to its end
+    # again. It stops short of a key that closes the run, because that key's value
+    # comes after it (`pwd=user.password = hunter2`).
     re.compile(
-        r"(?i)(?:password|passwd|pwd)"
-        + _KEY_TAIL
-        + r"(?!(?:[A-Za-z0-9_.]*[._])?(?:password|passwd|pwd)"
-        r"(?:[._][A-Za-z0-9_.]*)?(?=[;\"'\s]|$))"
+        rf"(?i){_UNQUOTED_KEY}{_KEY_TAIL}"
+        # The guard: an identifier-like run with the key name as a component.
+        rf"(?!(?=[A-Za-z0-9_.]*+{_RUN_END})"
+        rf"(?:[A-Za-z0-9_.]*[._])?{_UNQUOTED_KEY}(?![^._\s;\"']))"
         r"(?P<secret>[^\s;\"\']{3,}[^\s;\"\'()\[\]])(?=[;\"'\s]|$)"
+        rf"|{_UNQUOTED_KEY}{_KEY_TAIL}"
+        rf"[^\s;\"']*?(?=(?:{_UNQUOTED_KEY}\]?(?:==|[:=])?)?{_RUN_END})"
     ),
     # Authorization headers carrying a Bearer/Basic credential. Tolerates a quoted
     # key and a quoted value, e.g. JSON `"Authorization": "Bearer <token>"`, or a

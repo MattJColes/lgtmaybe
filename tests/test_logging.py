@@ -134,3 +134,13 @@ def test_log_format_env_overrides_the_terminal_check(monkeypatch: pytest.MonkeyP
 
     assert type(on_terminal) is JsonFormatter
     assert isinstance(on_pipe, PlainFormatter)
+
+
+def test_plain_line_carries_no_control_characters() -> None:
+    """A terminal gets these lines, and extras can quote a model's reply."""
+    record = _record("dropped %s", "a\x1b[2Jb")
+    record.title = "c\x1b]0;owned\x07d\re"
+
+    out = PlainFormatter().format(record)
+
+    assert out == "lgtmaybe: dropped a[2Jb (title=c]0;ownedde)"

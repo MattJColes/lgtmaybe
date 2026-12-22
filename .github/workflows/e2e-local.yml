@@ -22,6 +22,9 @@ concurrency:
   group: e2e-local-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   e2e:
     runs-on: ubuntu-latest

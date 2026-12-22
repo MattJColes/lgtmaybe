@@ -28,7 +28,7 @@ from pathlib import Path
 
 from lgtmaybe.core.models import DirectoryRule, ReviewConfig
 
-from . import retrieve
+from . import retrieve, worktree
 from .injection import neutralise
 
 # Share of the input budget the context files may consume. They are background
@@ -63,15 +63,19 @@ def rules_for(batch_paths: set[str], cfg: ReviewConfig) -> list[DirectoryRule]:
     ]
 
 
-def load_context_files(cfg: ReviewConfig, root: Path) -> dict[str, str]:
+def load_context_files(cfg: ReviewConfig, root: Path, *, local: bool = True) -> dict[str, str]:
     """Read every rule's ``context_files`` from the workspace at *root*.
 
     Returns ``{path: redacted_text}``. Loaded once per review (the same file is
     commonly named by several rules) and bounded by ``retrieve.resolve_needs``:
     redaction on egress, a share of ``max_input_tokens``, and
     ``retrieve.MAX_FETCH_FILES`` files. A path that is missing, unreadable, or
-    resolves outside *root* is skipped silently — a context file is an aid, and
-    a typo in one must never fail the review.
+    resolves outside *root* is skipped silently — a context file is an aid, and a
+    typo in one must never fail the review.
+
+    A *local* review also skips files git ignores, because it reads its rules from
+    the reviewed branch. A hosted one reads them from a trusted checkout, which git
+    may refuse to list: the Action's container does not own the workspace.
     """
     wanted = [path for rule in cfg.directory_rules for path in rule.context_files]
     if not wanted:
@@ -79,7 +83,7 @@ def load_context_files(cfg: ReviewConfig, root: Path) -> dict[str, str]:
 
     return retrieve.resolve_needs(
         wanted,
-        retrieve.local_file_fetcher(root),
+        worktree.worktree_file_fetcher(root) if local else retrieve.local_file_fetcher(root),
         already=set(),
         budget_tokens=max(1, cfg.batching.max_input_tokens // _CONTEXT_BUDGET_DIVISOR),
         max_files=retrieve.MAX_FETCH_FILES,

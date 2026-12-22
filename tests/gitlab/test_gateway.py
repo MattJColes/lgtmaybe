@@ -1004,3 +1004,31 @@ class TestForgedFindingIds:
         decoy = FINDING.model_copy(update={"path": "other.py", "title": "Unrelated"})
         assert active.fingerprint == finding_fingerprint("other.py", "Unrelated")
         assert active.identity == finding_identity(decoy)
+
+
+class TestFilePathStaysUnderTheFilesRoute:
+    @pytest.mark.parametrize("path", ["", ".", "..", "../x", "a/./b"])
+    def test_a_path_that_is_not_in_the_repository_sends_no_request(self, path: str) -> None:
+        requested: list[str] = []
+
+        def _serve(request: httpx.Request) -> httpx.Response:
+            requested.append(str(request.url))
+            return httpx.Response(200, json={"content": "aW1wb3J0IG9z"})
+
+        gateway = _gateway(httpx.Client(transport=httpx.MockTransport(_serve)))
+
+        assert gateway._get_file_content(path, "deadbeef") is None
+        assert requested == []
+
+    def test_a_leading_dot_slash_is_dropped(self) -> None:
+        requested: list[bytes] = []
+
+        def _serve(request: httpx.Request) -> httpx.Response:
+            requested.append(request.url.raw_path)
+            return httpx.Response(200, json={"content": "aW1wb3J0IG9z"})
+
+        gateway = _gateway(httpx.Client(transport=httpx.MockTransport(_serve)))
+
+        assert gateway._get_file_content("./src/app.py", "deadbeef") == "import os"
+        assert gateway._get_file_content("./../x", "deadbeef") is None
+        assert [raw.split(b"/files/")[1] for raw in requested] == [b"src%2Fapp.py?ref=deadbeef"]

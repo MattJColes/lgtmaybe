@@ -34,7 +34,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import NamedTuple
 
-from lgtmaybe.core.diff import is_reviewable
+from lgtmaybe.core.diff import hides_content, is_reviewable
 from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -71,8 +71,9 @@ from .related_tests import (
     is_test_path,
     lens_block,
 )
-from .run import _BlocksFor
+from .run import _BlocksFor, _RunState
 from .static_analysis import (
+    ScanResults,
     ToolFinding,
     format_hints,
     partition_by_mode,
@@ -236,9 +237,15 @@ def _resolve_spec(cfg: ReviewConfig, ctx: PRContext, root: Path) -> _SpecContext
         root=root,
         head_texts=ctx.file_contents,
         budget_tokens=budget,
+        local=ctx.is_local,
     )
     unfit = specs.unfit_bundles(
-        selected, contents, root=root, head_texts=ctx.file_contents, budget_tokens=budget
+        selected,
+        contents,
+        root=root,
+        head_texts=ctx.file_contents,
+        budget_tokens=budget,
+        local=ctx.is_local,
     )
     if unfit:
         _log.warning(
@@ -461,6 +468,9 @@ class FilteredFiles(NamedTuple):
     patches: list[_Patch]
     #: Paths over ``max_file_diff_lines``, named in the summary.
     oversized: list[str]
+    #: Paths kept in ``patches`` whose content the diff does not show, named in
+    #: the summary.
+    binary_only: list[str]
 
 
 def filter_files(diff: str, ctx: PRContext, cfg: ReviewConfig) -> FilteredFiles:
@@ -492,7 +502,10 @@ def filter_files(diff: str, ctx: PRContext, cfg: ReviewConfig) -> FilteredFiles:
                 kept.append((path, patch))
             else:
                 oversized.append(path)
-    return FilteredFiles(kept, oversized)
+        # Kept in the review, so scanner hints on the file's head text still
+        # reach a lens, but no lens sees its code.
+        binary_only = [path for path, patch in kept if hides_content(path, patch)]
+    return FilteredFiles(kept, oversized, binary_only)
 
 
 class ScanOutcome(NamedTuple):
@@ -508,8 +521,16 @@ class ScanOutcome(NamedTuple):
     scope: str
 
 
-def scan_files(file_patches: Sequence[_Patch], ctx: PRContext, cfg: ReviewConfig) -> ScanOutcome:
-    """Stage 3b: static-analysis grounding over the reviewed files' head texts."""
+def scan_files(
+    file_patches: Sequence[_Patch],
+    ctx: PRContext,
+    cfg: ReviewConfig,
+    state: _RunState | None = None,
+) -> ScanOutcome:
+    """Stage 3b: static-analysis grounding over the reviewed files' head texts.
+
+    A failed dependency scan is recorded on *state* for the summary.
+    """
     # 3b. Static-analysis grounding (default off): deterministic tool
     #     findings over the reviewed files' head texts, fed to each batch's
     #     lens calls as untrusted hints to confirm or discard. Guarded here
@@ -532,6 +553,8 @@ def scan_files(file_patches: Sequence[_Patch], ctx: PRContext, cfg: ReviewConfig
             corpus = {p: t for p, t in ctx.file_contents.items() if p in reviewed_paths}
             corpus |= ctx.scan_contents
             sa_all = run_static_analysis(corpus, cfg)
+            if state is not None and isinstance(sa_all, ScanResults):
+                state.dependency_scan_failed = sa_all.dependency_scan_failed
             # Contract diff tools (oasdiff, buf) compare each changed spec with
             # its base, rebuilt from the RAW diff the head texts belong to. Only
             # rebuilt when a selected tool would read it.
@@ -788,14 +811,14 @@ def batch_patches(
         )
 
 
-def directory_context(cfg: ReviewConfig, root: Path) -> dict[str, str]:
+def directory_context(cfg: ReviewConfig, root: Path, *, local: bool = True) -> dict[str, str]:
     """Stage 4b: the directory-rule context files, read once for the whole review."""
     # 4b. Directory-scoped context files, read ONCE for the whole review from
     #     the checked-out workspace (trusted base content — never the PR
     #     head, which is why no gateway fetcher is involved). Which of them
     #     a given batch actually sees is decided per batch.
     with profiler.stage("directory_context"):
-        return load_context_files(cfg, root) if cfg.directory_rules else {}
+        return load_context_files(cfg, root, local=local) if cfg.directory_rules else {}
 
 
 class UnbatchedHints(NamedTuple):

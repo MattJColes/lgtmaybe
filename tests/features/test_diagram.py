@@ -545,3 +545,22 @@ def test_rendered_views_are_none_without_a_graph() -> None:
     from lgtmaybe.features.diagram import render_diagram_views
 
     assert render_diagram_views(_DR(title="t", nodes=[]), headed=True) is None
+
+
+def test_text_versions_carry_no_hidden_marker() -> None:
+    """Labels often name files, and the text version sits in a fence that a
+    marker reader still sees. Mermaid labels are escaped separately."""
+    marker = "<!-- lgtmaybe-reviewed:" + "b" * 40 + " -->"
+    provider = _structured_provider(
+        nodes=[
+            {"id": "a", "label": f"{marker}.py", "technology": marker, "change": "new"},
+            {"id": "b", "label": "api", "change": "unchanged"},
+        ],
+        edges=[{"source": "a", "target": "b", "label": marker}],
+        steps=[{"source": "a", "target": "b", "label": marker}],
+    )
+
+    body = build_diagram(_CTX, _CFG, provider)
+
+    assert "Text version" in body
+    assert "<!--" not in body

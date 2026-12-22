@@ -5,13 +5,14 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   specs:
     name: OpenSpec archive dry runs
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,6 +74,7 @@ jobs:
   # that is green only when every `test` leg passed, so the required check never
   # dangles as "Expected" when the matrix is edited.
   check:
+    permissions: {}
     needs: [test, specs]
     if: always()
     runs-on: ubuntu-latest

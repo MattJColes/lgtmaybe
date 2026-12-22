@@ -58,10 +58,11 @@ from lgtmaybe.core.diff import (
 )
 from lgtmaybe.core.diffbuild import has_unsafe_path_chars, patch_from_hunks
 from lgtmaybe.core.diffparse import walk_diff
-from lgtmaybe.core.head_texts import fetch_head_texts
+from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import ActiveFinding, PRContext, ReviewFinding, ReviewSubmission
 from lgtmaybe.core.paginate import paginate_pages
+from lgtmaybe.core.stable_head import fetch_at_stable_head
 
 _log = get_logger(__name__)
 
@@ -160,26 +161,35 @@ class GitLabGateway:
 
     def get_pr_context(self) -> PRContext:
         """Fetch MR metadata, unified diff, changed files, and head file text."""
-        meta = self._get_json(self._mr_api)
-        refs = meta.get("diff_refs") or {}
-        base_sha = refs.get("base_sha")
-        head_sha = refs.get("head_sha")
-        if not base_sha or not head_sha:
-            raise RuntimeError(
-                f"Merge request metadata for {self._repo}!{self._pr_number} is missing the "
-                "base/head SHA, an unexpected GitLab API response."
-            )
+
+        def shas(meta: Any) -> tuple[str, str]:
+            refs = meta.get("diff_refs") or {}
+            base_sha = refs.get("base_sha")
+            head_sha = refs.get("head_sha")
+            if not base_sha or not head_sha:
+                raise RuntimeError(
+                    f"Merge request metadata for {self._repo}!{self._pr_number} is missing "
+                    "the base/head SHA, an unexpected GitLab API response."
+                )
+            return base_sha, head_sha
+
+        meta, listing = fetch_at_stable_head(
+            lambda: self._get_json(self._mr_api),
+            lambda m: shas(m)[1],
+            lambda: (self._fetch_mr_diff(), self._paginate(f"{self._mr_api}/diffs")),
+            change=f"{self._repo}!{self._pr_number}",
+        )
+        diff, diff_items = listing
+        base_sha, head_sha = shas(meta)
         self._head_sha = head_sha
         self._diff_refs = {
             "base_sha": base_sha,
             "head_sha": head_sha,
             # start_sha only differs from base_sha on a rebased MR; falling back
             # keeps a position valid rather than rejecting it outright.
-            "start_sha": refs.get("start_sha") or base_sha,
+            "start_sha": meta["diff_refs"].get("start_sha") or base_sha,
         }
 
-        diff = self._fetch_mr_diff()
-        diff_items = list(self._paginate(f"{self._mr_api}/diffs"))
         changed_files: list[str] = []
         present: list[str] = []
         for item in diff_items:
@@ -735,7 +745,9 @@ class GitLabGateway:
         request with no such note costs no extra request. An identity that
         cannot be established yields None: no note is trusted without it.
         "Newest" is decided by note id, not list position, so the answer does
-        not depend on the order GitLab returns the notes in.
+        not depend on the order GitLab returns the notes in. Finding comments
+        are notes too, and their suggestion is posted as the model wrote it, so
+        one is never read as a summary note whatever markers it carries.
         """
         # Reverse so ties (including missing ids) keep the last listed note.
         candidates = (
@@ -743,6 +755,7 @@ class GitLabGateway:
             for note in reversed(self._notes())
             if not note.get("system")
             and family in (body := note.get("body") or "")
+            and not any(stamped_ids(body))
             and (required is None or required.search(body))
             and self._is_ours(note)
         )
@@ -874,6 +887,9 @@ class GitLabGateway:
 
     def _get_file_content(self, path: str, ref: str) -> str | None:
         """One file's text at ``ref``, or None when absent or undecodable."""
+        path = path.removeprefix("./")
+        if not is_repository_path(path):
+            return None
         try:
             resp = self._client.get(
                 f"{self._api}/repository/files/{quote(path, safe='')}",

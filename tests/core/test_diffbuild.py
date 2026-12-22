@@ -187,3 +187,12 @@ class TestUnsafePaths:
     @pytest.mark.parametrize("path", ["src/app.py", "docs/my file.md", "src/café.py"])
     def test_ordinary_paths_are_safe(self, path: str) -> None:
         assert not has_unsafe_path_chars(path)
+
+
+@pytest.mark.parametrize("path", ['app".py', "a\\b.py", "src/café.py"])
+def test_a_rendered_header_with_an_unquoted_special_name_round_trips(path: str) -> None:
+    """This renderer writes names verbatim, so the parser must take them as they are."""
+    patch = file_patch(old_path=path, new_path=path, old_text="a\n", new_text="b\n")
+
+    assert split_by_file(patch, [])[0][0] == path
+    assert {walked for walked, *_ in walk_diff(patch)} == {path}

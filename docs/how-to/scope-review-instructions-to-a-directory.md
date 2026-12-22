@@ -28,7 +28,7 @@ different things about different directories.
 |---|---|---|
 | `paths` | no | fnmatch globs against the repo-relative path. A `**/` prefix also matches at the repo root. **Omit it** (or leave it empty) and the rule applies everywhere. |
 | `instructions` | no | Free text handed to every [lens](../reference/glossary.md#lens) call whose [batch](../reference/glossary.md#batch) contains a file the rule matches. |
-| `context_files` | no | Repo-relative files whose text is read from the checked-out workspace and included alongside the instructions. |
+| `context_files` | no | Repo-relative files whose text is read from the checked-out workspace and included alongside the instructions. A local review does not read files that git ignores. |
 
 A rule needs at least one of `instructions` and `context_files` to do anything.
 

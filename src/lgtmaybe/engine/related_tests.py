@@ -45,7 +45,8 @@ from .boundaries import BoundaryRunner, named_definitions
 from .compress import count_tokens
 from .injection import wrap_related_tests
 from .redact import redact
-from .retrieve import FileFetcher, local_file_fetcher
+from .retrieve import FileFetcher
+from .worktree import worktree_file_fetcher
 
 _log = get_logger(__name__)
 
@@ -183,7 +184,7 @@ def build_reference_corpus(
     @functools.cache
     def reader() -> FileFetcher | None:
         root = root_once()
-        return local_file_fetcher(root) if root is not None else None
+        return worktree_file_fetcher(root) if root is not None else None
 
     def read(path: str) -> str | None:
         fetch = reader()
