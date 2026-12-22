@@ -8,7 +8,14 @@ the install docs, because a mismatch between the two only shows up at release ti
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
+import yaml
 
 from tests.conftest import read_workflow
 
@@ -21,7 +28,7 @@ FORMULA = f"{TAP}/lgtmaybe"
 
 def test_homebrew_workflow_targets_the_tap_repo() -> None:
     text, workflow = read_workflow("homebrew.yml")
-    steps = {step["name"]: step for step in workflow["jobs"]["formula"]["steps"]}
+    steps = {step["name"]: step for step in workflow["jobs"]["push"]["steps"]}
     checkout = steps["Checkout the tap"]
 
     assert checkout["with"]["repository"] == TAP_REPO
@@ -158,3 +165,138 @@ def test_homebrew_installs_mcp_and_checks_the_server_handshake() -> None:
     assert "brew --prefix local/tap/lgtmaybe" in run
     assert "await session.list_tools()" in run
     assert '"review_changes", "review_instructions"' in run
+
+
+def _homebrew_jobs() -> dict:
+    return read_workflow("homebrew.yml")[1]["jobs"]
+
+
+def _installs(job: dict) -> bool:
+    """Whether the job runs a package installer, and so third-party code."""
+    return any(
+        command in step.get("run", "")
+        for step in job["steps"]
+        for command in ("brew install", "pip install")
+    )
+
+
+def test_homebrew_install_job_never_sees_the_tap_token() -> None:
+    """The smoke test installs dependencies resolved at run time.
+
+    Any of them can run code in that job, so it must hold no secret and leave no
+    git credential on disk.
+    """
+    _, workflow = read_workflow("homebrew.yml")
+    # Workflow-level `env` reaches every job.
+    assert "secrets" not in yaml.safe_dump(workflow.get("env", {}))
+    installing = [job for job in workflow["jobs"].values() if _installs(job)]
+
+    assert installing
+    for job in installing:
+        assert "secrets" not in yaml.safe_dump(job)
+        checkouts = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+        assert checkouts
+        for checkout in checkouts:
+            assert checkout["with"]["persist-credentials"] is False
+
+
+def test_homebrew_token_job_installs_nothing_and_regenerates_the_formula() -> None:
+    """The bytes published are written where no dependency has ever run."""
+    jobs = _homebrew_jobs()
+    holders = [name for name, job in jobs.items() if "secrets" in yaml.safe_dump(job)]
+    assert holders == ["push"]
+    push = jobs["push"]
+
+    assert not _installs(push)
+    # The gate: nothing is pushed unless the install job succeeded, which a
+    # job-level `always()` or similar would defeat.
+    assert "formula" in push["needs"]
+    assert "if" not in push
+    # Nothing crosses over from the install job: no artifact and no output.
+    text = yaml.safe_dump(push)
+    assert "needs.formula" not in text
+    assert "download-artifact" not in text
+    runs = "\n".join(step.get("run", "") for step in push["steps"])
+    assert "scripts/update-homebrew-formula.sh" in runs
+    assert "git push" in runs
+    # Values reach the shell through `env`, never spliced into the script.
+    assert "${{" not in runs
+    # Every job reads the tap by branch name, without a REST call to find it.
+    tap_checkouts = [
+        s for job in jobs.values() for s in job["steps"] if s.get("name") == "Checkout the tap"
+    ]
+    assert len(tap_checkouts) == 3
+    assert all(s["with"]["ref"] == "main" for s in tap_checkouts)
+
+
+def _scratch_git_env() -> dict[str, str]:
+    """An environment in which git sees only the repository it is run in.
+
+    A git hook exports `GIT_DIR`, which would point these commands, and their
+    push, at the developer's own repository. Their global config may also sign
+    commits.
+    """
+    inherited = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return {**inherited, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=cwd,
+        env=_scratch_git_env(),
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    ).stdout.strip()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("bash") is None,
+    reason="runs the step's bash against a local git remote",
+)
+@pytest.mark.parametrize("tap_moved", [False, True])
+def test_homebrew_push_refuses_to_overwrite_a_tap_that_moved(
+    tmp_path: Path, tap_moved: bool
+) -> None:
+    """The install job takes minutes, and another run may publish meanwhile.
+
+    The push job checks the tap out afresh, so git alone would accept an older
+    version on top of a newer one.
+    """
+    remote = tmp_path / "remote.git"
+    tap = tmp_path / "tap"
+    _git(tmp_path, "init", "--bare", "--initial-branch=main", str(remote))
+    _git(tmp_path, "clone", str(remote), str(tap))
+    formula = tap / "Formula" / "lgtmaybe.rb"
+    formula.parent.mkdir()
+    formula.write_text("version 1\n", encoding="utf-8")
+    _git(tap, "add", ".")
+    _git(tap, "commit", "-m", "one")
+    _git(tap, "push", "origin", "HEAD:main")
+    tested_against = _git(tap, "rev-parse", "HEAD")
+    if tap_moved:
+        formula.write_text("version 3\n", encoding="utf-8")
+        _git(tap, "commit", "-am", "three")
+        _git(tap, "push", "origin", "HEAD:main")
+    formula.write_text("version 2\n", encoding="utf-8")
+    step = next(s for s in _homebrew_jobs()["push"]["steps"] if s.get("name") == "Commit and push")
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tap,
+        env={**_scratch_git_env(), "VERSION": "2", "TAP_SHA": tested_against},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+    published = _git(remote, "show", "main:Formula/lgtmaybe.rb")
+    if tap_moved:
+        assert result.returncode != 0
+        assert published == "version 3"
+    else:
+        assert result.returncode == 0, result.stderr
+        assert published == "version 2"
