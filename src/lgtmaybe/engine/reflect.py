@@ -1059,18 +1059,34 @@ def _grounding_block(
     )
     sizes = {path: count_tokens(neutralise(redacted)) for path, redacted in head.items()}
     asked = head.keys() & (shown_fetch | requested.keys())
+    # The least each flagged file can be shown in: its finding lines alone, or
+    # all of it when the deferral asked for it.
+    floors = {
+        path: _narrowest_tokens(path, redacted, by_path[path]) for path, redacted in head.items()
+    }
+    sliceable = None not in floors.values()
+    least = {
+        path: sizes[path] if path in asked else min(sizes[path], floor or 0)
+        for path, floor in floors.items()
+    }
     room = max(0, budget_tokens - sum(sizes[path] for path in asked))
-    sliceable = all(
-        _slice_lines(by_path[path], len(file_lines(redacted))) is not None
-        for path, redacted in head.items()
-    )
+    # A test or doc file is kept whole too, while that still leaves every other
+    # file its least and the fetched code a useful share.
+    useful = min(pending, _MIN_GROUNDING_TOKENS)
+    for path in head:
+        if path in asked or not (is_test_path(path) or is_doc_path(path)):
+            continue
+        if sum(least.values()) - least[path] + sizes[path] + useful <= budget_tokens:
+            least[path] = sizes[path]
+            room -= sizes[path]
     # A requested head can be the only fetch. Give it priority even when
     # pending is zero, preserving the original order within each group.
     paths = list(head)
     prioritize = sliceable and bool(asked)
     if prioritize:
         paths.sort(key=lambda path: path not in asked)
-    reserve = min(pending, room // 2) if sliceable else 0
+    spare = max(0, budget_tokens - sum(least.values()))
+    reserve = min(pending, room // 2, spare) if sliceable else 0
 
     remaining = budget_tokens - reserve
     blocks: list[str] = []
@@ -1084,6 +1100,9 @@ def _grounding_block(
         if (reserve or prioritize) and path not in asked:
             later = paths[i:]
             hold = min(sum(sizes[p] for p in later), remaining * len(later) // (len(later) + 1))
+            # An even share can still be too small for a long finding line.
+            hold = max(hold, sum(least[p] for p in later))
+            hold = min(hold, max(0, remaining - least[path]))
         rendered = _file_block(
             path,
             head[path],
@@ -1102,7 +1121,7 @@ def _grounding_block(
         if kind == "whole":
             whole.add(path)
         excerpted = excerpted or kind == "excerpt"
-        if remaining <= 0 or (not prioritize and remaining + reserve < _MIN_GROUNDING_TOKENS):
+        if remaining <= 0 or (not (prioritize or reserve) and remaining < _MIN_GROUNDING_TOKENS):
             break
 
     # Deferral-fetched text, verbatim: it may already be a slice of a file (a
@@ -1153,6 +1172,16 @@ def _slice_lines(findings: list[ReviewFinding], total: int) -> list[int] | None:
             return None
         lines.append(finding.line)
     return lines
+
+
+def _narrowest_tokens(path: str, redacted: str, findings: list[ReviewFinding]) -> int | None:
+    """Tokens for *findings*' lines alone, or None when they cannot be trusted."""
+    lines = file_lines(neutralise(redacted))
+    targets = _slice_lines(findings, len(lines))
+    if targets is None:
+        return None
+    view = render_excerpts(lines, window_ranges(targets, 0, total=len(lines)))
+    return count_tokens(f"--- {path} (excerpts) ---\n{view}")
 
 
 def _file_block(

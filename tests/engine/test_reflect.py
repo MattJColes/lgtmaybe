@@ -2906,3 +2906,146 @@ def test_requested_flagged_file_fits_in_either_order(requested_index: int, exter
     assert "fee_0 = quote" in block and "fee_1 = quote" in block
     if external:
         assert "quote = None" in block
+
+
+@pytest.mark.parametrize("path", ["tests/test_a.py", "readme.md"])
+def test_a_flagged_test_or_doc_file_that_fits_stays_whole_beside_fetched_code(path: str) -> None:
+    """The missing-test/doc carve-out turns on seeing all of the file, so the
+    room held for fetched code never cuts one that fits."""
+    source = "t = v\n" * 200
+    block, whole = _grounding_block(
+        [_HIGH.model_copy(update={"path": path, "line": 101, "anchored": True})],
+        _CTX.model_copy(update={"file_contents": {path: source}}),
+        count_tokens(source) + 300,
+        fetched={"other.py": "helper = x\n" * 100},
+        window=20,
+        find_definitions=named_definitions,
+    )
+    assert whole == {path}
+    assert source in block
+    assert "helper = x" in block
+
+
+@pytest.mark.parametrize("test_first", [True, False])
+def test_a_flagged_test_file_stays_whole_beside_another_flagged_file(test_first: bool) -> None:
+    files = {"tests/test_a.py": "t = v\n" * 200, "a.py": "u = w\n" * 300}
+    paths = list(files) if test_first else list(reversed(files))
+    block, whole = _grounding_block(
+        [_HIGH.model_copy(update={"path": p, "line": 101, "anchored": True}) for p in paths],
+        _CTX.model_copy(update={"file_contents": files}),
+        1_500,
+        fetched={"other.py": "quote = None\n" * 20},
+        window=20,
+        find_definitions=named_definitions,
+    )
+    assert "tests/test_a.py" in whole
+    assert "101 | u = w" in block
+    assert "quote = None" in block
+
+
+def test_a_test_file_that_nearly_fills_the_budget_still_shows_the_fetched_code() -> None:
+    """Keeping it whole would repeat the first prompt, so it gives up context."""
+    source = "t = v\n" * 200
+    block, _ = _grounding_block(
+        [_HIGH.model_copy(update={"path": "tests/test_a.py", "line": 101, "anchored": True})],
+        _CTX.model_copy(update={"file_contents": {"tests/test_a.py": source}}),
+        count_tokens(source) + 20,
+        fetched={"other.py": "x = 1\n" * 50 + "quote = None\n"},
+        window=20,
+        find_definitions=named_definitions,
+    )
+    assert "101 | t = v" in block
+    assert "quote = None" in block
+
+
+def test_a_long_flagged_line_survives_beside_a_requested_file() -> None:
+    files = {
+        "a.py": "t = v\n" * 170,
+        "b.py": "t = v\n" * 80 + "fee = " + "abc " * 600 + "\n" + "t = v\n" * 80,
+    }
+    block, whole = _grounding_block(
+        [_HIGH.model_copy(update={"path": p, "line": 81, "anchored": True}) for p in files],
+        _CTX.model_copy(update={"file_contents": files}),
+        1_500,
+        fetched={"other.py": "helper = x\n" * 120},
+        window=20,
+        find_definitions=named_definitions,
+        requested={"a.py": ()},
+    )
+    assert "a.py" in whole
+    assert "81 | fee = " in block
+
+
+@pytest.mark.parametrize("test_first", [True, False])
+def test_a_test_file_gives_up_its_whole_view_for_another_files_flagged_line(
+    test_first: bool,
+) -> None:
+    files = {
+        "tests/test_a.py": "t = v\n" * 250,
+        "b.py": "t = v\n" * 80 + "fee = " + "abc " * 600 + "\n" + "t = v\n" * 80,
+    }
+    paths = list(files) if test_first else list(reversed(files))
+    block, _ = _grounding_block(
+        [_HIGH.model_copy(update={"path": p, "line": 81, "anchored": True}) for p in paths],
+        _CTX.model_copy(update={"file_contents": files}),
+        1_500,
+        fetched={"other.py": "x = 1\n" * 50 + "quote = None\n"},
+        window=20,
+        find_definitions=named_definitions,
+    )
+    assert "81 | fee = " in block
+    assert "81 | t = v" in block
+    assert "quote = None" in block
+
+
+@pytest.mark.parametrize("budget", range(2_270, 2_351, 20))
+def test_a_recheck_still_reaches_a_small_flagged_file_after_a_whole_test_file(budget: int) -> None:
+    files = {
+        "a.py": "t = v\n" * 200,
+        "tests/test_a.py": "t = v\n" * 500,
+        "z.py": "t = v\n" * 11 + "fee = quote\n" + "t = v\n" * 11,
+    }
+    block, _ = _grounding_block(
+        [_HIGH.model_copy(update={"path": p, "line": 12, "anchored": True}) for p in files],
+        _CTX.model_copy(update={"file_contents": files}),
+        budget,
+        fetched={"other.py": "helper = x\n" * 120},
+        window=20,
+        find_definitions=named_definitions,
+    )
+    assert "fee = quote" in block
+
+
+def test_a_test_file_too_big_to_show_whole_still_leaves_room_for_fetched_code() -> None:
+    lines = ["total = tax\n"] * 800
+    lines[400] = "fee = quote\n"
+    block, whole = _grounding_block(
+        [_HIGH.model_copy(update={"path": "tests/test_a.py", "line": 401, "anchored": True})],
+        _CTX.model_copy(update={"file_contents": {"tests/test_a.py": "".join(lines)}}),
+        1_500,
+        fetched={"other.py": _OTHER},
+        window=20,
+        find_definitions=named_definitions,
+    )
+    assert whole == set()
+    assert "fee = quote" in block
+    assert "quote = None" in block
+
+
+@pytest.mark.parametrize(("long_index", "flagged"), [(0, 1), (0, 2), (1, 2)])
+def test_fetched_code_never_displaces_a_long_flagged_line(long_index: int, flagged: int) -> None:
+    """The narrowest view of a flagged file is its finding line. Room held for
+    fetched code, or for another flagged file, must leave space for it."""
+    files = {}
+    for i in range(flagged):
+        line = f"fee_{i} = " + "abc " * (410 if i == long_index else 1) + "\n"
+        files[f"f{i}.py"] = "t = v\n" * 80 + line + "t = v\n" * 80
+    block, _ = _grounding_block(
+        [_HIGH.model_copy(update={"path": p, "line": 81, "anchored": True}) for p in files],
+        _CTX.model_copy(update={"file_contents": files}),
+        820,
+        fetched={"other.py": "helper = x\n" * 120},
+        window=20,
+        find_definitions=named_definitions,
+    )
+    assert [i for i in range(flagged) if f"fee_{i} = " not in block] == []
