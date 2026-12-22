@@ -57,13 +57,13 @@ _SIMPLE_PATTERNS: list[re.Pattern[str]] = [
 # character class over the whole body admitted letters and spaces, so fake
 # markers could still hide ordinary code (`import os`) from the reviewer; and an
 # unbounded `.*?` rescanned to end of text from every unterminated header. Lines
-# may be split by real newlines, JSON/YAML-escaped `\n`, or (one-line keys in
+# may be split by line ends (a lone `\r` included), JSON/YAML-escaped `\n`, or (one-line keys in
 # env files) a space before another long base64 run. Atomic groups keep every
 # step linear on attacker input.
 _PEM_KIND = r"(?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?"
-_PEM_SEP = r"(?:(?>[ \t]*)(?:\r?\n|(?:\\r)?\\n)|(?>[ \t]+)(?=[A-Za-z0-9+/=]{16}))"
+_PEM_SEP = r"(?:(?>[ \t]*)(?:\r\n|\r(?!\n)|\n|(?:\\r)?\\n)|(?>[ \t]+)(?=[A-Za-z0-9+/=]{16}))"
 _PEM_INDENT = r"(?>[ \t]*)(?:[+-](?>[ \t]*))?"
-_PEM_LINE = _PEM_INDENT + r"(?:(?>[A-Za-z0-9+/=]+)|(?:Proc-Type|DEK-Info):[^\n\\]*)?"
+_PEM_LINE = _PEM_INDENT + r"(?:(?>[A-Za-z0-9+/=]+)|(?:Proc-Type|DEK-Info):[^\r\n\\]*)?"
 _PEM_PATTERN = re.compile(
     rf"-----BEGIN {_PEM_KIND}PRIVATE KEY-----"
     rf"(?:{_PEM_SEP}{_PEM_LINE})*?(?:{_PEM_SEP})?{_PEM_INDENT}"
@@ -113,7 +113,7 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
         r"(?i)(?:password|passwd|passphrase|pwd)"
         + _KEY_TAIL
-        + r"(?P<q>[\"'])(?P<secret>(?:[^\"'\n\\]|\\.){4,})(?P=q)"
+        + r"(?P<q>[\"'])(?P<secret>(?:[^\"'\r\n\\]|\\[^\r\n]){4,})(?P=q)"
     ),
     # Unquoted connection-string passwords: Server=db;Password=hunter2;User ID=sa
     # (ADO.NET / JDBC). The value is bare and ends at `;`, a quote, whitespace or

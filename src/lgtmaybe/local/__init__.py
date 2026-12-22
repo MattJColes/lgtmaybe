@@ -253,9 +253,6 @@ def _untracked_patches(cwd: Path | None, paths: list[str]) -> str:
                 ],
                 cwd=cwd,
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=_TIMEOUT,
             )
         except (FileNotFoundError, subprocess.SubprocessError):
@@ -263,8 +260,17 @@ def _untracked_patches(cwd: Path | None, paths: list[str]) -> str:
         # 0 = identical (an empty file), 1 = differs. Anything else is a real
         # git failure on this one path; skip it rather than lose the review.
         if result.returncode in (0, 1) and result.stdout:
-            patches.append(result.stdout)
+            patches.append(_decode(result.stdout))
     return "".join(patches)
+
+
+def _decode(output: bytes) -> str:
+    """Git output as text, with only real line ends normalised.
+
+    ``text=True`` would also turn a lone carriage return into a newline. Content
+    could then put ``diff --git`` at the start of a line and pass for a header.
+    """
+    return output.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
 
 def _git(cwd: Path | None, *args: str) -> str:
@@ -279,18 +285,15 @@ def _git(cwd: Path | None, *args: str) -> str:
             cwd=cwd,
             check=True,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=_TIMEOUT,
         )
     except FileNotFoundError as exc:
         raise ValueError("git is not installed or not on PATH") from exc
     except subprocess.CalledProcessError as exc:
-        raise ValueError(f"git {' '.join(args)} failed: {exc.stderr.strip()}") from exc
+        raise ValueError(f"git {' '.join(args)} failed: {_decode(exc.stderr).strip()}") from exc
     except subprocess.TimeoutExpired as exc:
         raise LocalGitError(f"git {' '.join(args)} timed out after {_TIMEOUT}s") from exc
-    return result.stdout
+    return _decode(result.stdout)
 
 
 def _ensure_repo(cwd: Path | None) -> Path:
