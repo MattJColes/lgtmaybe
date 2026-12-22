@@ -126,6 +126,10 @@ def run_review(
     validated. A completed same-head run is a no-op; every degraded case
     (first review, force-push, compare failure, incomplete state, or a gateway
     without the adapter methods) falls back to a full review.
+
+    ``cfg.fail_on`` overrides that narrowing: the merge gate is a verdict on the
+    PR head, so the whole pull request is reviewed and no head is skipped. The
+    new commits are then used only to validate earlier findings.
     """
     if ctx is None:
         ctx = fetch_context(github, cfg)
@@ -135,11 +139,18 @@ def run_review(
         # prefetch upstream cannot bypass it.
         overview_note = existing_overview_note(github, ctx, cfg)
         diagram_required = overview_note is None
-    review_ctx, incremental_since, nothing_to_review = _incremental_context(
+    increment_ctx, incremental_since, nothing_to_review = _incremental_context(
         github, ctx, cfg, diagram_required=diagram_required
     )
     if nothing_to_review is not None:
         return [], nothing_to_review
+    # The one place that decides what gets reviewed, for every entrypoint. A
+    # check run computed from the new commits alone would drop findings from
+    # earlier ones and pass a pull request that still carries them.
+    narrowed_since = incremental_since if cfg.fail_on is None else None
+    review_ctx = ctx if narrowed_since is None else increment_ctx
+    if cfg.incremental and cfg.fail_on is not None:
+        _log.info("fail_on is set: reviewing the whole pull request, not only the new commits")
     if cfg.risk.enabled and ctx.risk is None:
         # Assessed on `ctx`, the WHOLE pull request, not on `review_ctx`, which
         # incremental scoping may have narrowed: every surface (summary, labels,
@@ -164,7 +175,7 @@ def run_review(
     findings, summary = engine.review(review_ctx, cfg)
 
     validated_fixed: frozenset[str] | None = None
-    if incremental_since is not None:
+    if narrowed_since is not None:
         # LEFT-side line numbers in an incremental diff are relative to the
         # last-reviewed head, not the PR base — posting them would mis-anchor,
         # so a (rare) deleted-line finding is dropped rather than mis-posted.
@@ -175,12 +186,13 @@ def run_review(
                 extra={"count": len(dropped)},
             )
         findings = [f for f in findings if f.side == "RIGHT"]
-        validation_summary, validated_fixed = _validate_prior_findings(
-            github, provider, cfg, review_ctx, findings
-        )
         summary += (
-            f"\n\n_Incremental review of the changes since {incremental_since[:7]}. "
+            f"\n\n_Incremental review of the changes since {narrowed_since[:7]}. "
             "Earlier findings stay open until fixed._"
+        )
+    if incremental_since is not None:
+        validation_summary, validated_fixed = _validate_prior_findings(
+            github, provider, cfg, increment_ctx, findings
         )
         if validation_summary:
             summary += f"\n\n{validation_summary}"
@@ -205,10 +217,12 @@ def run_review(
             # The WHOLE pull request's diff, never the increment: the next run
             # compares it against its own whole diff (see _incremental_context).
             diff_fingerprint=diff_fingerprint(ctx.diff) if complete else None,
-            # Resolve-on-fix may only touch threads on files this run actually
-            # re-reviewed — absence elsewhere proves nothing.
+            # On a follow-up run, resolve-on-fix may only touch threads on files
+            # the new commits changed, which is what validation was shown.
             incremental_scope=(
-                frozenset(_diff_paths(review_ctx.diff)) if incremental_since is not None else None
+                frozenset(_diff_paths(increment_ctx.diff))
+                if incremental_since is not None
+                else None
             ),
             validated_fixed_threads=validated_fixed,
         )
@@ -217,11 +231,12 @@ def run_review(
         # older comment that notifies nobody, while this run's new findings post
         # as individual review comments (which GitHub wraps in bodiless reviews).
         # A partial review would then be indistinguishable from a clean one, so
-        # the notice also posts as its own PR comment. Only when a call actually
-        # failed, so a healthy review adds no noise; not swallowed, because a
-        # disclosure that silently fails to post is the bug this fixes. Posted
-        # BEFORE the review for the reason given below: nothing may follow that
-        # write, and a disclosure lost to a cancelled run is the whole bug.
+        # the notice also posts as its own PR comment. Only when a call or a
+        # posting scan actually failed, so a healthy review adds no noise; not
+        # swallowed, because a disclosure that silently fails to post is the bug
+        # this fixes. Posted BEFORE the review for the reason given below:
+        # nothing may follow that write, and a disclosure lost to a cancelled
+        # run is the whole bug.
         if INCOMPLETE_MARKER in summary:
             _log.warning("review incomplete — posting a visible notice on the PR")
             github.post_issue_comment(summary)
@@ -235,7 +250,9 @@ def run_review(
             # Merge-gate: create a Check Run so branch protection can require it.
             # Enforcement rides the Check Run, never PR approval state. Best-effort
             # and only on gateways that support it (fakes/plain gateways don't).
-            conclusion, title, check_summary = fail_on_check(findings, cfg.fail_on)
+            conclusion, title, check_summary = fail_on_check(
+                findings, cfg.fail_on, complete=complete
+            )
             github.create_check_run(ctx.head_sha, conclusion, title, check_summary)
         # Last write of the run, on purpose: the inline comments this posts fire
         # pull_request_review_comment events, so a consumer whose concurrency
@@ -260,6 +277,10 @@ def _incremental_context(
 ) -> tuple[PRContext, str | None, str | None]:
     """Return ``(context, completed_sha, nothing_to_review)`` for this run.
 
+    ``context`` carries only the diff since ``completed_sha`` when that is set.
+    Whether the engine reviews that increment or the whole PR is
+    ``run_review``'s call.
+
     Incremental only when ``cfg.incremental`` is truthy (None = auto resolves
     upstream, and unresolved auto means full), the gateway is
     ``SupportsIncremental`` (fakes and the frozen port aren't), a completion
@@ -270,16 +291,19 @@ def _incremental_context(
     ``nothing_to_review`` is the reason this run has no work, or None: the head
     is the completed one, or a new head whose whole diff fingerprints the same
     as the completed head's (a rebase that only moved the PR, as GitHub does to
-    every stacked PR above one that merges).
+    every stacked PR above one that merges). With ``cfg.fail_on`` set there is
+    always work: the check run has to be decided by a review of this head.
     """
     if not cfg.incremental or not isinstance(github, SupportsIncremental):
         return ctx, None, None
     last_sha = github.last_completed_sha(diagram_required=diagram_required)
     if not last_sha:
         return ctx, None, None
+    gated = cfg.fail_on is not None
     if last_sha == ctx.head_sha:
-        return ctx, None, f"Head {ctx.head_sha[:7]} is already complete; nothing changed."
-    if _diff_unchanged_since(github, ctx, last_sha):
+        reason = f"Head {ctx.head_sha[:7]} is already complete; nothing changed."
+        return ctx, None, None if gated else reason
+    if not gated and _diff_unchanged_since(github, ctx, last_sha):
         _log.info("diff unchanged since the last review", extra={"since": last_sha})
         return (
             ctx,
@@ -422,19 +446,26 @@ def _validate_prior_findings(
     ), fixed
 
 
-def fail_on_check(findings: list[ReviewFinding], fail_on: Severity) -> tuple[str, str, str]:
+def fail_on_check(
+    findings: list[ReviewFinding], fail_on: Severity, *, complete: bool
+) -> tuple[str, str, str]:
     """Build the (conclusion, title, summary) for the merge-gate Check Run.
 
     ``failure`` when any surviving finding is at or above ``fail_on`` (the
-    findings are already the severity-floor-filtered set), else ``success``.
-    The summary carries the count at/above the threshold plus a per-severity
-    breakdown so the check page explains the verdict.
+    findings are already the severity-floor-filtered set) or the review is not
+    ``complete``, else ``success``. A call that failed or was skipped leaves
+    code unjudged, so finding nothing there is not a pass. Never ``neutral``,
+    which branch protection accepts for a required check. The summary carries the
+    count at/above the threshold plus a per-severity breakdown so the check page
+    explains the verdict.
     """
     failing = [f for f in findings if f.severity >= fail_on]
-    conclusion = "failure" if failing else "success"
+    conclusion = "failure" if failing or not complete else "success"
     counts = Counter(f.severity for f in findings)
     breakdown = ", ".join(f"{counts[s]} {s.value}" for s in Severity if counts[s]) or "none"
-    if failing:
+    if not complete:
+        title = f"Review incomplete: {len(failing)} finding(s) at or above {fail_on.value} so far"
+    elif failing:
         title = f"{len(failing)} finding(s) at or above {fail_on.value}"
     else:
         title = f"No findings at or above {fail_on.value}"
@@ -442,6 +473,12 @@ def fail_on_check(findings: list[ReviewFinding], fail_on: Severity) -> tuple[str
         f"{len(failing)} of {len(findings)} finding(s) are at or above the "
         f"`{fail_on.value}` threshold.\n\nFindings by severity: {breakdown}."
     )
+    if not complete:
+        summary = (
+            "The review did not finish: at least one model call failed or was skipped, so "
+            "this check fails whatever was found. The review summary says what was lost."
+            f"\n\n{summary}"
+        )
     return conclusion, title, summary
 
 

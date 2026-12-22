@@ -85,6 +85,8 @@ On a `synchronize` push (new commits on the PR), the review is
 commits added since the last completed review. Earlier
 [findings](../reference/glossary.md#finding) stay open until fixed. Comment `/review full` for a
 full re-review, or pin the behaviour with the `incremental` input or config key.
+With [`fail_on`](#gate-merges-on-findings) set, every review covers the whole
+pull request.
 
 Replies inside finding threads do not trigger lgtmaybe. A reply is not evidence
 that a finding is fixed, so push the fix instead. lgtmaybe resolves the thread
@@ -339,7 +341,7 @@ review question for the model, such as security or correctness. The
 | Input | Default | Description |
 |---|---|---|
 | `preset` | `fast` | `fast` runs five calls (security, correctness, code health, artefacts for tests and documentation, and architecture) on every provider; `full` runs one call per lens. An explicit `categories` list in `.lgtmaybe.yml` overrides it |
-| `incremental` | auto | Review only the commits added since the last completed review on `synchronize` pushes, and the whole PR elsewhere. `true`/`false` forces it. Falls back to a full review after a force-push or when there is no earlier review. A push that only moves the PR onto a new base, leaving its diff unchanged, is skipped. A retargeted PR gets a full review. `/review full` forces a full re-review on demand |
+| `incremental` | auto | Review only the commits added since the last completed review on `synchronize` pushes, and the whole PR elsewhere. `true`/`false` forces it. Falls back to a full review after a force-push or when there is no earlier review. A push that only moves the PR onto a new base, leaving its diff unchanged, is skipped. A retargeted PR gets a full review. `/review full` forces a full re-review on demand. Has no effect on what is reviewed when `fail_on` is set: every review then covers the whole PR |
 | `recursive` | `true` | Review a file whose diff exceeds `max_input_tokens` [hunk](../reference/glossary.md#hunk) by hunk instead of sending it whole. Set `false` to disable |
 | `spec_review` | `true` | Check the diff against a committed spec (OpenSpec, GitHub Spec Kit, Kiro). Runs only when a spec is detected and matches the PR, so a repository without specs pays nothing |
 | `static_analysis` | `true` | Run deterministic tools (ruff, bandit, mypy, gitleaks, zizmor, ast-grep, osv-scanner, semgrep, oasdiff, buf) in a sandbox with no network over the changed files. Every tool feeds the model untrusted hints to confirm or discard; set `static_analysis.tool_mode` in `.lgtmaybe.yml` to make a tool post directly. Set `false` to turn it off. The image bundles every tool and an offline vulnerability database |
@@ -359,7 +361,7 @@ review question for the model, such as security or correctness. The
 | `high_impact` | `true` | Include the High Impact Areas section: infrastructure, security posture, outage risk, data migrations, backups and recovery, compatibility, observability, dependencies, cost, and compliance. Set `false` to drop the section and its model call |
 | `risk` | `true` | Rate the PR's risk of change (low/medium/high/critical) from importer counts, sensitive paths, size, and untested code. Deterministic, no model call. Shown on the summary line, in the overview, as a hidden `lgtmaybe-risk` marker, and (with `pr_labels`) as a `risk/<level>` label |
 | `pr_labels` | `false` | Attach derived labels: `review-effort/1-5`, `possible-security-issue`, `consider-splitting`, and `risk/<level>`. Best-effort, no extra model calls |
-| `fail_on` | off | Merge-gate threshold (`info`/`low`/`medium`/`high`/`critical`). Creates a `lgtmaybe` Check Run that **fails** when any finding is at or above this severity. See [Gate merges on findings](#gate-merges-on-findings) |
+| `fail_on` | off | Merge-gate threshold (`info`/`low`/`medium`/`high`/`critical`). Creates a `lgtmaybe` Check Run that **fails** when any finding is at or above this severity, or when the review is incomplete. Every review then covers the whole PR. See [Gate merges on findings](#gate-merges-on-findings) |
 | `profile` | `false` | Print a timing profile in the Action log: per-stage and per-call tables with token and prompt-cache usage |
 
 ### Limits and Model Tuning
@@ -415,8 +417,21 @@ Set [`fail_on`](../reference/glossary.md#fail-on) to a [severity](../reference/g
 review into a merge gate. After posting the review, lgtmaybe creates a
 **Check Run** named `lgtmaybe`: a pass or fail result GitHub shows on the PR.
 Its conclusion is `failure` when any surviving finding is at or above that
-severity, and `success` otherwise. lgtmaybe never sets PR approval state, so a
-clean review stays comment-only.
+severity, or when the review is incomplete, and `success` otherwise. lgtmaybe
+never sets PR approval state, so a clean review stays comment-only.
+
+A review is incomplete when a model call failed or was skipped, for example on a
+provider error, at the `max_review_seconds` deadline or at the
+`max_review_tokens` budget. Code that call should have read was never judged, so
+the check fails and its title says `Review incomplete`, with the number of
+blocking findings found so far. Re-run the job once the cause is fixed.
+
+If every model call fails, for example because the API key is wrong, the job
+itself fails and creates no check. A required check then stays pending.
+
+A file left out by a configured limit, such as `max_files` or
+`max_file_diff_lines`, does not make the review incomplete. The review summary
+names what was left out.
 
 ```yaml
 permissions:
@@ -441,6 +456,16 @@ To make it block merges, mark the check as required in **branch protection**:
 2. Enable **Require status checks to pass before merging**.
 3. Search for and add the **`lgtmaybe`** check. It appears in the list once the
    Action has run with `fail_on` set on a PR against that branch.
+
+The check judges the whole pull request, not only the newest commits. So with
+`fail_on` set, a push is never reviewed
+[incrementally](../reference/glossary.md#incremental-review), even with
+`incremental: true`. This costs more than an incremental review, especially on a
+large PR with many pushes. Earlier findings are still checked against the new
+commits, so fixed conversations are still resolved.
+
+The check counts what this review found. An earlier finding that it does not
+report again does not fail the check, even if its conversation is still open.
 
 A PR with a finding at or above the threshold then shows a failing `lgtmaybe`
 check. It cannot merge until the finding is resolved, or until `fail_on` is set
@@ -506,7 +531,8 @@ The fingerprint ignores line numbers and blob ids, which a rebase moves. Any
 change to an added, removed or surrounding line still counts, so that layer is
 reviewed again. The skip is part of
 [incremental review](../reference/glossary.md#incremental-review), which is on
-by default for pushes.
+by default for pushes. With [`fail_on`](#gate-merges-on-findings) set nothing is
+skipped, because the check needs a review of each new commit.
 
 **It reviews a retargeted pull request.** Tools that chain branches move a pull
 request onto its parent's base when the parent merges. GitHub reports that as
@@ -561,7 +587,8 @@ of their own. Otherwise a title edit joins the review's group, and
 `cancel-in-progress` cancels the running review. The minimal workflow shows how.
 
 Every layer runs its own review, so a stack of five pull requests costs five
-reviews. The rebase skip keeps the repeat cost down when lower layers merge.
+reviews. The rebase skip keeps the repeat cost down when lower layers merge,
+unless `fail_on` is set.
 
 ### Review a Stacked Branch Locally
 
@@ -588,7 +615,7 @@ It tracks the newest release of that major version. To pin the action
 exactly, use a full version tag:
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.9.2 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.9.3 # x-release-please-version
 ```
 
 The action's default `image` is the floating `ghcr.io/mattjcoles/lgtmaybe:v4`. <!-- x-release-please-major -->
@@ -596,9 +623,9 @@ Pinning the tag alone therefore still runs the newest container of that major
 version. To pin the reviewer too, set the image to the matching version tag (no `v` prefix):
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.9.2 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.9.3 # x-release-please-version
 with:
-  image: ghcr.io/mattjcoles/lgtmaybe:4.9.2 # x-release-please-version
+  image: ghcr.io/mattjcoles/lgtmaybe:4.9.3 # x-release-please-version
   # ...provider, model, api_key as usual
 ```
 

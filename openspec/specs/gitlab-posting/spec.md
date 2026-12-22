@@ -34,6 +34,11 @@ reviewing an empty diff.
 - **WHEN** the API returns a merge request payload carrying no diff refs
 - **THEN** the adapter raises rather than posting positionless findings
 
+#### Scenario: the head moves while the diff is fetched
+- **WHEN** a push lands between the metadata read and the diff or file list
+- **THEN** the adapter fetches them again, raising after three attempts. A push
+  undone before the second metadata read is not detected
+
 ### Requirement: Each finding is its own positioned discussion
 
 GitLab has no batched review object, so every inline finding SHALL be posted as
@@ -130,8 +135,13 @@ partial run) SHALL keep the previous watermark rather than move it.
   limit), unsafe path or API failure.
 
 #### Scenario: a plain push after a complete review
-- **WHEN** the head descends linearly from the watermark
+- **WHEN** `fail_on` is unset and the head descends linearly from the watermark
 - **THEN** only the commits since it are reviewed and the new head is stamped
+
+#### Scenario: a merge gate is set
+- **WHEN** `fail_on` is set
+- **THEN** the whole merge request is reviewed, and the compare diff only
+  validates and scopes the resolution of earlier findings
 
 #### Scenario: the branch was rebased
 - **WHEN** the commit chain from the head does not reach the watermark

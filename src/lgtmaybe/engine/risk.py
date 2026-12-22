@@ -29,11 +29,12 @@ from __future__ import annotations
 import posixpath
 import re
 import subprocess
+import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from lgtmaybe.core.comment import code_span
-from lgtmaybe.core.diff import is_deleted_patch
+from lgtmaybe.core.diff import is_added_patch, is_deleted_patch
 from lgtmaybe.core.diffparse import changed_line_count, split_by_file
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -172,17 +173,20 @@ def default_scanner(binary: str, rules: str, root: Path) -> str | None:
     half-counted blast radius would look precise without being so.
     """
     try:
-        proc = subprocess.run(
-            [binary, "scan", "--inline-rules", rules, "--json=compact", "."],
-            cwd=root,
-            env=scrubbed_env(root),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=SCAN_TIMEOUT_SECONDS,
-            check=False,
-        )
+        with tempfile.TemporaryDirectory(
+            prefix="lgtmaybe-home-", ignore_cleanup_errors=True
+        ) as home:
+            proc = subprocess.run(
+                [binary, "scan", "--inline-rules", rules, "--json=compact", "."],
+                cwd=root,
+                env=scrubbed_env(Path(home)),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=SCAN_TIMEOUT_SECONDS,
+                check=False,
+            )
     except (OSError, subprocess.SubprocessError):
         _log.warning("risk import scan did not complete", exc_info=True)
         return None
@@ -218,7 +222,7 @@ def _assess(
     ctx: PRContext, cfg: ReviewConfig, root: Path | None, scanner: ImportScanner
 ) -> RiskAssessment:
     patches = split_by_file(ctx.diff, ctx.changed_files) if ctx.diff else []
-    added = {path for path, patch in patches if _is_added(patch)}
+    added = {path for path, patch in patches if is_added_patch(patch)}
     deleted = {path for path, patch in patches if is_deleted_patch(patch)}
     files = list(dict.fromkeys(ctx.changed_files))
 
@@ -260,10 +264,6 @@ def _assess(
         reasons.append(RiskReason(factor="scope", key="scope", level="low", text="no risk signals"))
     reasons.sort(key=lambda r: (-_RANK[r.level], _FACTOR_ORDER[r.factor]))
     return RiskAssessment(level=level, reasons=reasons, unassessed=unassessed)
-
-
-def _is_added(patch: str) -> bool:
-    return "\n--- /dev/null" in patch or "\nnew file mode" in patch
 
 
 def _level(reasons: Sequence[RiskReason]) -> RiskLevel:

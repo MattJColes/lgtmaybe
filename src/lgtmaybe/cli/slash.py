@@ -16,6 +16,7 @@ import json
 from dataclasses import dataclass
 from enum import StrEnum
 
+from lgtmaybe.core.comment import strip_markers
 from lgtmaybe.core.models import ReviewConfig
 from lgtmaybe.core.ports import GitHubGateway, ProviderClient, ReviewEngine
 from lgtmaybe.core.schemas import AnswerResult
@@ -136,7 +137,10 @@ def dispatch(
         return
 
     if parsed.name is SlashCommand.ask:
-        github.post_issue_comment(_answer_question(provider, github, cfg, parsed.arg))
+        # Model text shaped by the PR, posted under the bot's own name: a marker
+        # in it would be read back as review state.
+        answer = strip_markers(_answer_question(provider, github, cfg, parsed.arg)).strip()
+        github.post_issue_comment(answer or _ASK_FALLBACK)
         return
 
     if parsed.name is SlashCommand.describe:

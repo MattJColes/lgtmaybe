@@ -11,8 +11,16 @@ recur.
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
+
+import pytest
+
+from lgtmaybe.core.diff import is_scannable_manifest
 
 _REPO_ROOT = Path(__file__).parent.parent
 _PYPROJECT = _REPO_ROOT / "pyproject.toml"
@@ -82,3 +90,124 @@ def test_dockerfile_bakes_the_tiktoken_vocab_for_air_gapped_runs() -> None:
     )
     assert warm > cache_env, "set the cache dir before warming, or the vocab lands in /tmp"
     assert warm > venv_path, "warm with the venv's python, the one that has tiktoken"
+
+
+# Every ecosystem osv-scanner can name for a file in the scan-only channel, except
+# Packagist, whose current database makes osv-scanner 2.0.2 panic.
+_OSV_ECOSYSTEMS = (
+    "PyPI",
+    "npm",
+    "Go",
+    "crates.io",
+    "RubyGems",
+    "Maven",
+    "NuGet",
+    "Pub",
+    "Hex",
+)
+
+
+def _osv_seed_script() -> str:
+    """The Dockerfile step that downloads the OSV database, as the shell sees it."""
+    dockerfile = _DOCKERFILE.read_text(encoding="utf-8")
+    after = dockerfile.split("ENV OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/opt/osv-db\n", 1)[1]
+    step: list[str] = []
+    for line in after.splitlines():
+        step.append(line.removesuffix("\\"))
+        if not line.endswith("\\"):
+            break
+    return "".join(step).removeprefix("RUN ")
+
+
+def _run_osv_seed(
+    tmp_path: Path, *, exit_status: int, ecosystems: tuple[str, ...]
+) -> subprocess.CompletedProcess[str]:
+    """Run the seed step with a stand-in osv-scanner that "downloads" *ecosystems*."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "osv-scanner"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'ls > "$SEEN"; cat ./* >> "$SEEN"\n'
+        "for eco in $STUB_ECOSYSTEMS; do\n"
+        '  mkdir -p "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scanner/$eco"\n'
+        '  echo zip > "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scanner/$eco/all.zip"\n'
+        "done\n"
+        'exit "$STUB_EXIT"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    database = tmp_path / "osv-db"
+    script = _osv_seed_script()
+    script = script.replace("/opt/osv-db", str(database))
+    script = script.replace("/tmp/osv-seed", str(tmp_path / "seed"))
+    return subprocess.run(
+        ["sh", "-c", script],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(database),
+            "SEEN": str(tmp_path / "seen"),
+            "STUB_EXIT": str(exit_status),
+            "STUB_ECOSYSTEMS": " ".join(ecosystems),
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+
+
+needs_sh = pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("sh") is None, reason="needs a POSIX shell"
+)
+
+
+@needs_sh
+@pytest.mark.parametrize("exit_status", [0, 1])
+def test_dockerfile_osv_seed_names_a_package_in_every_ecosystem(
+    tmp_path: Path, exit_status: int
+) -> None:
+    # osv-scanner downloads only the databases of the packages it is given.
+    result = _run_osv_seed(tmp_path, exit_status=exit_status, ecosystems=_OSV_ECOSYSTEMS)
+
+    assert result.returncode == 0, result.stderr
+    seen = (tmp_path / "seen").read_text(encoding="utf-8")
+    packages = {
+        "requirements.txt": "jinja2==",
+        "package-lock.json": "node_modules/lodash",
+        "go.mod": "golang.org/x/text",
+        "Cargo.lock": 'name = "time"',
+        "Gemfile.lock": "rack (",
+        "gradle.lockfile": "log4j-core:",
+        "packages.lock.json": "Newtonsoft.Json",
+        "pubspec.lock": "name: http",
+        "mix.lock": ":hex, :plug",
+    }
+    for manifest, package in packages.items():
+        assert is_scannable_manifest(manifest)
+        assert manifest in seen.splitlines()
+        assert package in seen
+
+
+@needs_sh
+@pytest.mark.parametrize("exit_status", [127, 128])
+def test_dockerfile_osv_seed_fails_the_build_when_the_scan_fails(
+    tmp_path: Path, exit_status: int
+) -> None:
+    result = _run_osv_seed(tmp_path, exit_status=exit_status, ecosystems=_OSV_ECOSYSTEMS)
+
+    assert result.returncode != 0
+
+
+@needs_sh
+@pytest.mark.parametrize("missing", _OSV_ECOSYSTEMS)
+def test_dockerfile_osv_seed_fails_the_build_without_every_database(
+    tmp_path: Path, missing: str
+) -> None:
+    present = tuple(eco for eco in _OSV_ECOSYSTEMS if eco != missing)
+
+    result = _run_osv_seed(tmp_path, exit_status=0, ecosystems=present)
+
+    assert result.returncode != 0
+    assert missing in result.stderr

@@ -10,6 +10,11 @@ name: homebrew
 # use the upstream wheels instead. The CI install smoke-test below gates the
 # commit, so we never publish a formula that doesn't install.
 #
+# That smoke-test runs whatever releases pip resolves that day, so it is kept
+# apart from the credential: the `formula` job holds no tap token, and the `push`
+# job installs nothing and regenerates the formula itself. Do not merge the two,
+# and do not hand files or outputs from `formula` to `push`.
+#
 # Invocation: workflow_call (release-please calls it post-release, since a
 # `release: published` event isn't delivered for a GITHUB_TOKEN release),
 # workflow_dispatch (manual; `force` re-publishes the same version), a daily
@@ -44,8 +49,13 @@ permissions:
   contents: read
 
 jobs:
-  formula:
-    runs-on: macos-latest
+  # Decides what to publish. No dependency code runs here or in `push`.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      skip: ${{ steps.idem.outputs.skip }}
+      tap_sha: ${{ steps.idem.outputs.tap_sha }}
     steps:
       - name: Resolve version
         id: ver
@@ -64,24 +74,20 @@ jobs:
           v="${v#v}"
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout lgtmaybe (for the generator script)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          path: lgtmaybe
-
       - name: Checkout the tap
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: MattJColes/homebrew-tap
           # Without a ref, checkout asks the REST API for the default branch,
-          # spending the PAT owner's hourly quota; a release failed on it.
+          # spending the token owner's hourly quota; a release failed on it.
           ref: main
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: tap
+          persist-credentials: false
 
       - name: Skip if the tap is already on this version
         id: idem
         run: |
+          echo "tap_sha=$(git -C tap rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           f="tap/Formula/lgtmaybe.rb"
           cur=""
           if [ -f "$f" ]; then
@@ -95,18 +101,39 @@ jobs:
             echo "Tap already at ${cur}; nothing to do."
           fi
 
+  # Proves the formula installs. The tap is public, so it needs no tap token.
+  formula:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout lgtmaybe (for the generator script)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: lgtmaybe
+          persist-credentials: false
+
+      - name: Checkout the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MattJColes/homebrew-tap
+          # Without a ref, checkout asks the REST API for the default branch,
+          # spending the token owner's hourly quota; a release failed on it.
+          ref: main
+          path: tap
+          persist-credentials: false
+
       - name: Regenerate the formula
-        id: gen
-        if: steps.idem.outputs.skip != 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           lgtmaybe/scripts/update-homebrew-formula.sh \
-            "${{ steps.ver.outputs.version }}" \
+            "$VERSION" \
             "tap/Formula/lgtmaybe.rb"
 
       # Install the regenerated formula exactly as a user would (sandbox on, no
       # build-bottle), so the commit is gated on a real, working install.
       - name: Smoke-test that the formula installs and runs
-        if: steps.idem.outputs.skip != 'true'
         run: |
           # The directory name sets the tap slug: homebrew-tap -> local/tap.
           tap_link="$(brew --repository)/Library/Taps/local/homebrew-tap"
@@ -144,16 +171,49 @@ jobs:
           asyncio.run(check())
           PY
 
+  # Publishes. Runs only when `formula` succeeded, on a fresh runner.
+  push:
+    needs: [version, formula]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAP_SHA: ${{ needs.version.outputs.tap_sha }}
+    steps:
+      - name: Checkout lgtmaybe (for the generator script)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: lgtmaybe
+          persist-credentials: false
+
+      - name: Checkout the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MattJColes/homebrew-tap
+          ref: main
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Regenerate the formula
+        run: |
+          lgtmaybe/scripts/update-homebrew-formula.sh \
+            "$VERSION" \
+            "tap/Formula/lgtmaybe.rb"
+
       - name: Commit and push
-        if: ${{ success() && steps.idem.outputs.skip != 'true' }}
         working-directory: tap
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Formula/lgtmaybe.rb
           if git diff --cached --quiet; then
-            echo "Formula already up to date for ${{ steps.ver.outputs.version }}."
+            echo "Formula already up to date for $VERSION."
             exit 0
           fi
-          git commit -m "lgtmaybe ${{ steps.ver.outputs.version }}"
+          # A tap that moved while the formula was being tested may already hold a
+          # newer version, which this run must not overwrite.
+          if [ "$(git rev-parse HEAD)" != "$TAP_SHA" ]; then
+            echo "::error::The tap changed during this run. Re-run all jobs."
+            exit 1
+          fi
+          git commit -m "lgtmaybe $VERSION"
           git push
