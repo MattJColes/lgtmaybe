@@ -21,8 +21,8 @@ branch, add a [pre-commit hook](how-to/review-before-you-commit.md), or
 [hand its findings to your coding agent](how-to/fix-findings-with-an-ai-agent.md)
 to fix. With a local model, your code stays local.
 
-It reads the diff plus a little surrounding code and comments only on changed
-lines. It never checks out or runs the change, skips generated files and
+It comments inline only on changed lines.
+It never checks out or runs the change, skips generated files and
 binaries, [redacts](reference/glossary.md#redaction) secrets, and treats
 author-supplied text as untrusted.
 
@@ -35,10 +35,11 @@ It checks for:
 - **Ponytail:** code you don't need, and simpler or standard-library ways to do the job.
 - **Architecture:** wrong-way dependencies and broken contracts that will be hard to undo.
 
-Each [finding](reference/glossary.md#finding) is graded `info` to `critical`
-and lands on its changed line. A clean change gets a 👍 **LGTM!**.
+Each [finding](reference/glossary.md#finding) is graded `info` to `critical`.
+Findings on [unchanged files](explanation/feature-completeness.md) appear in the summary.
+A clean change gets a 👍 **LGTM!**.
 
-![An inline lgtmaybe comment flagging a critical SQL injection and suggesting a fix](assets/marketplace/marketplace-screenshot-1.png){ width="720" }
+![Example critical SQL injection finding at 90% confidence with a parameterised fix](assets/marketplace/marketplace-screenshot-1.png){ width="720" }
 
 Slash commands refresh a review (`/review`, `/improve`), answer a question
 (`/ask`), or post a description (`/describe`) or
@@ -6252,6 +6253,12 @@ section (worked out by code, with no model call). In reading order:
    comes as plain text. A terminal shows that text, and it is the fallback if
    the Mermaid can't be rendered.
 
+This example shows the start of an overview. A database migration makes
+email addresses mandatory. The reviewer can check for missing addresses
+before the migration runs.
+
+![Example overview rating a data migration as high risk. One null email address would block the migration.](../assets/marketplace/marketplace-screenshot-4.png){ width="720" }
+
 The description, High Impact Areas and diagrams are three calls rather than
 one. A single prompt doing three jobs does all three worse. The calls run at the
 same time, so the overview takes about as long as its slowest call.
@@ -10959,6 +10966,11 @@ A missing test, with a runnable test in the suggestion:
 
     ![The lgtmaybe CLI printing a [LOW] missing-test finding for demo/discount.py](../assets/cli-tests.png){ width="660" }
 
+In this example, a weaker assertion lets a pending payment pass. The
+suggested fix checks that the expired card was declined.
+
+![Example test finding. The suggestion replaces a check for any status except approved with an exact check for declined.](../assets/marketplace/marketplace-screenshot-2.png){ width="660" }
+
 A documentation gap on a new public function:
 
 === "On a pull request"
@@ -11672,6 +11684,11 @@ so no other [lens](../reference/glossary.md#lens) can see the gap.
 The feature-completeness lens looks for exactly this. It is on by default, and it
 is built to stay quiet: it only speaks about a file it found and showed the model,
 and only when that file plainly needs the new member.
+
+In this example, the factory file has no changed line to comment on.
+The review lists the missing entry under **Additional findings**.
+
+![Adding ZAI to the provider enum leaves providers/factory.py without a matching entry. The review summary names the unchanged file.](../assets/marketplace/marketplace-screenshot-3.png){ width="720" }
 
 !!! note "Not the same as feature-complete"
     This lens reads code and never runs it. Its sister project,
