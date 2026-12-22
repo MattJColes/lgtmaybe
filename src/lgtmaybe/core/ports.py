@@ -384,6 +384,11 @@ class SupportsRecovery(Protocol):
         """Step ``model``'s structured output down a rung from now on."""
         ...
 
+    def raise_output_ceiling(self) -> dict[str, Any] | None:
+        """Per-call opts with a higher output ceiling, or None unless the
+        ceiling in force is lgtmaybe's own default."""
+        ...
+
     def lower_reasoning_effort(self) -> dict[str, Any] | None:
         """Per-call opts one effort level down, or None when there is no lower level."""
         ...

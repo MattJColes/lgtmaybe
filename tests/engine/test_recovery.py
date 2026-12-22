@@ -7,6 +7,7 @@ adapter's recovery steps and of the two callbacks into the engine.
 
 from __future__ import annotations
 
+import time
 from functools import partial
 from typing import Any
 
@@ -86,6 +87,97 @@ class _Fallback(RecoveringFakeProvider):
 class _StepsDown(RecoveringFakeProvider):
     def lower_reasoning_effort(self) -> dict[str, Any] | None:
         return {"reasoning_effort": "low"}
+
+
+class _Raises(_StepsDown):
+    """The ceiling is lgtmaybe's own default, so the adapter offers a higher one."""
+
+    def raise_output_ceiling(self) -> dict[str, Any] | None:
+        return {"max_tokens": 49152}
+
+
+class TestRaisedCeiling:
+    """A reasoning-bound cut at lgtmaybe's own default ceiling first gets the
+    room the default withheld, at the effort the user chose."""
+
+    @staticmethod
+    def _remedy(recorder: _Recorder, run: _Run, **overrides: Any) -> _LensOutcome:
+        fields: dict[str, Any] = {
+            "messages": _MESSAGES,
+            "response_format": ReviewResult,
+            "batch_num": 1,
+            "lens": _LENS,
+            "run": run,
+            "on_oversized": None,
+            "effort": None,
+            "escalate_to": None,
+            "elapsed": 100.0,
+        }
+        fields.update(overrides)
+        return recorder.ladder(_Raises())._remedy_oversized(
+            [_finding("salvaged")], "cut", "thought too long", **fields
+        )
+
+    def test_an_answer_at_the_raised_ceiling_ends_the_ladder(self) -> None:
+        recorder = _Recorder(([_finding()], None))
+        run = _run()
+
+        findings, error = self._remedy(recorder, run)
+
+        assert error is None
+        assert [f.title for f in findings] == ["salvaged", "f"]
+        assert [call["effort"] for call in recorder.reissued] == [{"max_tokens": 49152}]
+        assert run.state.raised_ceiling == {"security"}
+        assert run.state.stepped_down == set()
+
+    def test_a_raised_retry_that_fails_hands_over_to_the_step_down(self) -> None:
+        recorder = _Recorder(([_finding("partial")], "refused"))
+        run = _run()
+
+        findings, error = self._remedy(recorder, run)
+
+        assert [call["effort"] for call in recorder.reissued] == [
+            {"max_tokens": 49152},
+            {"reasoning_effort": "low"},
+        ]
+        assert error == "refused"
+        assert [f.title for f in findings] == ["salvaged", "partial", "partial"]
+        assert run.state.raised_ceiling == set()
+
+    def test_a_retry_is_never_raised_again(self) -> None:
+        recorder = _Recorder()
+
+        _, error = self._remedy(recorder, _run(), effort={"max_tokens": 49152})
+
+        assert error == "thought too long"
+        assert recorder.reissued == []
+
+    def test_a_slow_call_keeps_the_time_for_the_step_down(self) -> None:
+        """The longer retry may run three times as long as the cut call. When
+        the deadline leaves no room for it and the step-down after it, the
+        step-down that worked before goes first."""
+        recorder = _Recorder(([_finding()], None))
+        run = _run(deadline_at=time.perf_counter() + 300)
+
+        self._remedy(recorder, run, elapsed=100.0)
+
+        assert [call["effort"] for call in recorder.reissued] == [{"reasoning_effort": "low"}]
+
+    def test_a_token_budget_the_raised_retry_could_spend_goes_to_the_step_down(self) -> None:
+        recorder = _Recorder(([_finding()], None))
+        run = _run(budget_at=49_000)
+
+        self._remedy(recorder, run)
+
+        assert [call["effort"] for call in recorder.reissued] == [{"reasoning_effort": "low"}]
+
+    def test_a_deadline_with_room_allows_the_raised_retry(self) -> None:
+        recorder = _Recorder(([_finding()], None))
+        run = _run(deadline_at=time.perf_counter() + 1000)
+
+        self._remedy(recorder, run, elapsed=100.0)
+
+        assert [call["effort"] for call in recorder.reissued] == [{"max_tokens": 49152}]
 
 
 class TestEscalateModel:

@@ -1003,3 +1003,51 @@ class TestCredentialsNeverReachALogLine:
         build_provider(Provider.openai_compatible, "m", api_base="http://x", api_key=placeholder)
 
         assert placeholder in self._logged(f"key {placeholder}")
+
+
+class TestRaisedOutputCeiling:
+    """The one higher ceiling a reasoning-bound cut may be retried at, offered
+    only where the ceiling that cut it was lgtmaybe's own default."""
+
+    @pytest.mark.parametrize("provider", [Provider.openai_compatible, Provider.openrouter])
+    def test_the_default_ceiling_can_be_raised_once(self, provider: Provider) -> None:
+        built = build_provider(provider, "m", api_key="k", api_base="http://x/v1")
+
+        raised = built.raise_output_ceiling()
+
+        assert raised is not None
+        assert raised["max_tokens"] == 3 * built.default_opts["max_tokens"]
+
+    @pytest.mark.parametrize("configured", [0, 8192, 16384])
+    def test_a_configured_ceiling_is_left_alone(self, configured: int) -> None:
+        built = build_provider(Provider.openrouter, "m", api_key="k", max_tokens=configured)
+
+        assert built.raise_output_ceiling() is None
+
+    @pytest.mark.parametrize("provider", [Provider.ollama, Provider.openai])
+    def test_other_routes_have_nothing_to_raise(self, provider: Provider) -> None:
+        assert build_provider(provider, "m", api_key="k").raise_output_ceiling() is None
+
+    def test_a_refused_raise_never_reaches_the_fallback_model(self) -> None:
+        """The engine still has cheaper steps on the user's own model, so a
+        limit the endpoint refuses must come straight back to it."""
+        import litellm
+
+        built = build_provider(Provider.openrouter, "m", api_key="k", fallback_model="backup")
+        sent: list[tuple[str, int]] = []
+
+        def refuse(**kwargs: Any) -> Any:
+            sent.append((kwargs["model"], kwargs["max_tokens"]))
+            raise litellm.BadRequestError(
+                message="max_tokens is too large", model=kwargs["model"], llm_provider="openrouter"
+            )
+
+        with (
+            patch("litellm.completion", side_effect=refuse),
+            pytest.raises(litellm.BadRequestError),
+        ):
+            built.complete(
+                [{"role": "user", "content": "hi"}], "m", **(built.raise_output_ceiling() or {})
+            )
+
+        assert sent == [("openrouter/m", 49152)]

@@ -602,6 +602,9 @@ class TestReviewFixes:
                 answered = "openai/fallback" if len(self.calls) == 2 else self.model
                 return result.model_copy(update={"model": answered})
 
+            def raise_output_ceiling(self) -> None:
+                return None
+
             def lower_reasoning_effort(self) -> None:
                 return None
 

@@ -123,6 +123,37 @@ The token counts cannot say which is the fix:
 Only a re-run at a higher cap tells them apart. So the reader gets the choice,
 rather than one answer stated as proven.
 
+## Raising Our Own Ceiling
+
+When lgtmaybe chose the ceiling, it can do that re-run itself. On
+`openai-compatible` and `openrouter` with `max_tokens` unset, a call whose
+thinking filled the default 16,384 tokens is retried once at 49,152, before any
+drop in effort.
+
+We measured this on 29 public pull requests with DeepSeek V4.1 Flash: one
+correctness call each, no effort set. Thinking filled the default ceiling on 19 of them. Of those,
+18 were also run with a 65,536 ceiling:
+
+- 13 finished within 32,768 tokens;
+- 17 finished within 49,152;
+- one did not finish at all.
+
+So 49,152 covers every call that a higher ceiling fixed. It is also below the
+runaways the default exists to stop, which all passed 70,000 tokens. These runs
+count calls that finished. They do not show that the extra thinking finds more
+bugs.
+
+Some models do fill any ceiling, as GLM 5.3 did below. For them the retry costs
+up to 49,152 more output tokens, and then the step-down runs as before.
+
+The retry is skipped in three cases:
+
+- You set `max_tokens`, including `0`. Your ceiling is never exceeded.
+- The provider is `ollama`. Its answer shares the `num_ctx` window with the
+  prompt, so a higher ceiling is not real room.
+- The review deadline or `max_review_tokens` is too close to fit both the longer
+  call and the step-down after it. A slow local server keeps the step-down.
+
 ## Stepping the Thinking Down
 
 Before the step-down retry, a reasoning-bound truncation was diagnosed and then

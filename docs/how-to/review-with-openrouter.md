@@ -85,8 +85,12 @@ You requested up to 65536 tokens, but can only afford 25905.
 ```
 
 To keep that reservation realistic, OpenRouter reviews send a default cap of
-16384 tokens per call. If a refusal names a larger number, something has
-overridden the default. Check the `per-call budget resolved` log line, which
+16384 tokens per call. One retry can reserve 49152: it runs when a call spent the
+whole default cap on thinking and you left `max_tokens` unset. If your balance
+cannot cover it, lgtmaybe carries on with a lower reasoning effort instead.
+
+If a refusal names any other larger number, something has overridden the default.
+Check the `per-call budget resolved` log line, which
 names the ceiling and where it came from:
 
 ```

@@ -341,9 +341,14 @@ essentially the whole ceiling, lgtmaybe does not split the batch. Smaller
 pieces would each spend the same ceiling on thought. Instead, lgtmaybe re-runs
 the lens:
 
-1. once at one lower `reasoning_effort` level;
-2. once with reasoning off, if that also truncates;
-3. only then on `fallback_model`.
+1. once with a 49152-token ceiling, on `openai-compatible` and `openrouter`, if
+   you left `max_tokens` unset;
+2. once at one lower `reasoning_effort` level;
+3. once with reasoning off, if that also truncates;
+4. only then on `fallback_model`.
+
+To rule out the first step and its cost, set `max_tokens` yourself. lgtmaybe never
+goes above a ceiling you chose.
 
 You do not have to wait for a truncation to see this coming. `--profile`
 reports the same split on calls that succeeded (`think_tok` and the
@@ -391,7 +396,7 @@ Some models treat effort as a switch rather than a dial. GLM 5.3 through
 OpenRouter spent a 12,288-token ceiling on thought at `low`, and again at
 `minimal`, in 10 retries of 11. Only `none` changed it. lgtmaybe's recovery
 ladder takes that step for you: one level down, then reasoning off, then the
-fallback model. On such a model, configuring `none` saves the two failed calls
+fallback model. On such a model, configuring `none` saves the failed calls
 that come first.
 
 #### Cheaper Is Not Better Value

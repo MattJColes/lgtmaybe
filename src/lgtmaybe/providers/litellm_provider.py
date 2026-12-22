@@ -778,6 +778,7 @@ class LiteLLMProvider:
         effort_override_supported: bool = True,
         effort_levels: frozenset[str] | None = None,
         default_effort: str | None = None,
+        raised_ceiling: int | None = None,
         **default_opts: Any,
     ) -> None:
         if "prompt_cache" in default_opts:
@@ -806,6 +807,10 @@ class LiteLLMProvider:
         # nothing here reaches a healthy call's request.
         self._effort_levels = effort_levels
         self._default_effort = default_effort
+        # The higher `max_tokens` one retry may use, set by the factory only
+        # when the ceiling in `default_opts` is its own default. None: the user
+        # chose the ceiling (or there is none), so it is never raised.
+        self._raised_ceiling = raised_ceiling
         self.default_opts: dict[str, Any] = default_opts
         # Where each model's structured output stands on the ladder (see
         # `_SchemaMode`): enforcement preserved by another mechanism, or given
@@ -1198,6 +1203,22 @@ class LiteLLMProvider:
             "configured temperature not sent to this model — reviews may not be reproducible",
             extra={"model": model, "reason": why},
         )
+
+    def raise_output_ceiling(self) -> dict[str, Any] | None:
+        """Per-call opts for one retry above lgtmaybe's default output ceiling.
+
+        ``None`` when the user configured ``max_tokens`` (including ``0``), or the
+        route has no default ceiling to raise. Consulted only after a
+        reasoning-bound truncation, so a healthy call never sends it.
+
+        The primary is named as the override so that a refused limit (a smaller
+        output cap, a prepaid balance that cannot cover the reservation) comes
+        back to the engine, which still has a lower effort to try, instead of
+        switching to the fallback model.
+        """
+        if self._raised_ceiling is None:
+            return None
+        return {"max_tokens": self._raised_ceiling, "model_override": self.model}
 
     def lower_reasoning_effort(self) -> dict[str, Any] | None:
         """Per-call opts that step this provider's reasoning effort down one level.

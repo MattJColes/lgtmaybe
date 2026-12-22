@@ -158,3 +158,13 @@ class TestFeatureCompletenessNotices:
         ran = [_Lens(id="security", user_block=""), _Lens(id="feature-completeness", user_block="")]
         assert "feature-completeness" in _lenses_marker(ran, [])
         assert "feature-completeness" not in _lenses_marker(ran[:1], [])
+
+
+def test_a_raised_ceiling_is_named_with_the_setting_that_makes_it_first() -> None:
+    assert _build_notices(_notice_state(raised_ceiling=[])) == []
+    [notice] = _build_notices(_notice_state(raised_ceiling=["correctness", "security"]))
+
+    assert "2 lenses" in notice
+    assert "`correctness`, `security`" in notice
+    assert "higher `max_tokens`" in notice
+    assert "—" not in notice

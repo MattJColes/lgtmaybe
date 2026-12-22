@@ -149,6 +149,15 @@ _OLLAMA_NUM_CTX = 32768
 _CAPPED_BY_DEFAULT = frozenset({Provider.ollama, Provider.openai_compatible, Provider.openrouter})
 _DEFAULT_MAX_TOKENS = _OLLAMA_NUM_CTX // 2
 
+# The one higher ceiling a call may be retried at when its thinking filled the
+# default one (`LiteLLMProvider.raise_output_ceiling`). Three times the default:
+# of 18 benchmark reviews DeepSeek V4.1 Flash cut at 16,384, 17 finished within
+# 49,152, and a 65,536 ceiling finished no more. It still stops the 70k+
+# runaways the default exists for. Not ollama: its answer shares the `num_ctx`
+# window with the prompt, so a ceiling above that window is not real room.
+_RAISED_BY_DEFAULT = _CAPPED_BY_DEFAULT - {Provider.ollama}
+_RAISED_MAX_TOKENS = 3 * _DEFAULT_MAX_TOKENS
+
 
 def resolve_max_tokens(provider: Provider, configured: int | None = None) -> int | None:
     """The output ceiling to send for one call, or None to send none at all.
@@ -478,7 +487,14 @@ def build_provider(
     # the ceiling — and so the one value that must never be sent (0, the
     # uncapped escape hatch, which litellm would forward as "generate nothing")
     # is removed in the same place it is interpreted.
-    ceiling = resolve_max_tokens(provider, opts.pop("max_tokens", None))
+    configured_ceiling = opts.pop("max_tokens", None)
+    ceiling = resolve_max_tokens(provider, configured_ceiling)
+    # A ceiling the user chose is theirs, so only our own default may be raised.
+    raised_ceiling = (
+        _RAISED_MAX_TOKENS
+        if configured_ceiling is None and provider in _RAISED_BY_DEFAULT
+        else None
+    )
     if ceiling is not None:
         opts["max_tokens"] = ceiling
 
@@ -550,6 +566,7 @@ def build_provider(
         effort_override_supported=effort_supported,
         effort_levels=effort_levels,
         default_effort=default_effort,
+        raised_ceiling=raised_ceiling,
         **opts,
     )
     if withheld_temperature:

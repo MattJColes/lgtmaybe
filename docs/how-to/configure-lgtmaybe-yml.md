@@ -144,7 +144,7 @@ When the fallback runs depends on the failure:
 |---|---|
 | Transient provider failure, such as a connection error, capacity rate limit, or 5xx | Exhausts the primary model's bounded retries, then tries the fallback. |
 | Permanent provider failure, such as an unknown model, rejected request, or exhausted quota | Skips further primary attempts and tries the fallback. A shared credential, quota or endpoint failure usually rejects both. |
-| Output hits the `max_tokens` ceiling, or the reply stops mid-JSON | First retries on the primary with a smaller payload or lower `reasoning_effort`, as the token counts suggest. Tries the fallback only if that also fails. |
+| Output hits the `max_tokens` ceiling, or the reply stops mid-JSON | First retries on the primary with a smaller payload, a higher default ceiling or a lower `reasoning_effort`, as the token counts suggest. Tries the fallback only if that also fails. |
 
 The fallback does not judge the primary's answer. A clean review, a weak
 [finding](../reference/glossary.md#finding) or zero findings never trigger it. Unparseable output has its own
