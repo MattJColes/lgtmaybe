@@ -70,6 +70,7 @@ from lgtmaybe.engine import (
 )
 from lgtmaybe.engine.audit import capture
 from lgtmaybe.engine.lenses import feature_completeness_wanted
+from lgtmaybe.engine.notices import DEPENDENCY_SCAN_FAILED
 from lgtmaybe.engine.profiling import profiler
 from lgtmaybe.gitea import GiteaGateway
 from lgtmaybe.github import RestGitHubGateway
@@ -584,9 +585,11 @@ def execute_local_review(
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
 
-    # json and sarif carry findings only, so the summary that says a lens failed
-    # would otherwise be lost; stderr keeps stdout parseable.
-    if fmt in ("json", "sarif") and INCOMPLETE_MARKER in summary:
+    # json and sarif carry findings only, so the summary that says a lens or the
+    # dependency scan failed would otherwise be lost; stderr keeps stdout parseable.
+    if fmt in ("json", "sarif") and (
+        INCOMPLETE_MARKER in summary or DEPENDENCY_SCAN_FAILED in summary
+    ):
         click.echo(summary.replace(INCOMPLETE_MARKER, "").strip(), err=True)
     click.echo(render_findings(findings, summary, fmt=fmt))
     _write_profile_json(runtime)
