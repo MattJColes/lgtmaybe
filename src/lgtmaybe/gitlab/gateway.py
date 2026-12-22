@@ -58,7 +58,7 @@ from lgtmaybe.core.diff import (
 )
 from lgtmaybe.core.diffbuild import has_unsafe_path_chars, patch_from_hunks
 from lgtmaybe.core.diffparse import walk_diff
-from lgtmaybe.core.head_texts import fetch_head_texts
+from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import ActiveFinding, PRContext, ReviewFinding, ReviewSubmission
 from lgtmaybe.core.paginate import paginate_pages
@@ -874,6 +874,9 @@ class GitLabGateway:
 
     def _get_file_content(self, path: str, ref: str) -> str | None:
         """One file's text at ``ref``, or None when absent or undecodable."""
+        path = path.removeprefix("./")
+        if not is_repository_path(path):
+            return None
         try:
             resp = self._client.get(
                 f"{self._api}/repository/files/{quote(path, safe='')}",

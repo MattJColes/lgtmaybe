@@ -51,7 +51,7 @@ from lgtmaybe.core.diff import (
     is_reviewable,
     is_scannable_manifest,
 )
-from lgtmaybe.core.head_texts import fetch_head_texts
+from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
     EFFORT_PREFIX,
@@ -1173,6 +1173,9 @@ class RestGitHubGateway:
         Deleted/renamed-away files (404) and any other fetch error degrade to
         None so the engine simply reviews the bare diff for that file.
         """
+        path = path.removeprefix("./")
+        if not is_repository_path(path):
+            return None
         # quote() the path, keeping `/` as a real separator: `#` in a filename
         # would otherwise open a client-side URL fragment, truncating the request
         # path and swallowing the `?ref=` query — a request that 404s and reads

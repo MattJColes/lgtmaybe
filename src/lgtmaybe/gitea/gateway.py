@@ -59,7 +59,7 @@ from lgtmaybe.core.diff import (
     is_scannable_manifest,
     line_changed,
 )
-from lgtmaybe.core.head_texts import fetch_head_texts
+from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import PRContext, ReviewFinding, ReviewSubmission
 from lgtmaybe.core.paginate import paginate_pages
@@ -590,6 +590,10 @@ class GiteaGateway:
 
     def _read_file(self, path: str, ref: str) -> _Text:
         """One file's text at ``ref``: None when it is not there, else unreadable."""
+        path = path.removeprefix("./")
+        if not is_repository_path(path):
+            # Never looked up, so it must not read as "the file is gone".
+            return _Unreadable.unreadable
         try:
             resp = self._client.get(
                 # quote() the path, keeping `/` as a real separator — an
