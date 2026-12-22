@@ -7,10 +7,11 @@ current branch (or working tree) with no GitHub involvement at all.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from lgtmaybe.core.diff import is_reviewable, is_scannable_manifest
 from lgtmaybe.core.diffparse import split_by_file
@@ -41,6 +42,14 @@ _DIFF_FORMAT = (
     "--src-prefix=a/",
     "--dst-prefix=b/",
 )
+
+# Names `git cat-file --batch` would not read as one path in the commit. It takes one
+# name per line, and Git 2.47 reads `<commit>:x-g1a2b3c4` as `git describe` output,
+# which names any object in the repository by four or more digits of its hash.
+_NOT_ONE_PATH = re.compile(r"[\n\r\0]|-g[0-9a-fA-F]{4,}(?:[\^~].*)?$")
+
+# The longest path worth asking git for: Linux opens none longer.
+_MAX_PATH = 4096
 
 
 class LocalGitError(Exception):
@@ -201,6 +210,56 @@ def local_head_file_reader(cwd: Path | None = None) -> Callable[[str], str | Non
     return read
 
 
+def local_commit_file_reader(commit: str, cwd: Path | None = None) -> Callable[[str], str | None]:
+    """A reader for the files a branch review asks for, as they are at *commit*.
+
+    The diff and head text of a branch review are committed code, so an
+    uncommitted edit, or a commit made while the model is answering, must not
+    be shown beside them. Only the commit is read: an ignored file, an untracked
+    file or git metadata is never in it, and a committed symlink is followed
+    only to another path in it.
+
+    Git keeps a submodule's files in a repository of their own. They are read
+    there, at the commit that *commit* records for the submodule.
+    """
+    root = (Path(cwd) if cwd is not None else local_repo_root()).resolve()
+
+    def read(path: str) -> str | None:
+        name = Path(path).as_posix()
+        if len(name) > _MAX_PATH or _NOT_ONE_PATH.search(name):
+            return None
+        folders = [parent.as_posix() for parent in PurePosixPath(name).parents][:-1]
+        try:
+            blob = _git(
+                root,
+                "cat-file",
+                "--batch=%(objecttype)",
+                "--follow-symlinks",
+                stdin=f"{commit}:{name}\n",
+            )
+            if blob.startswith("blob\n"):
+                return blob.removeprefix("blob\n").removesuffix("\n")
+            if not folders:
+                return None
+            entries = _git(
+                root, "--literal-pathspecs", "ls-tree", "--full-tree", "-z", commit, "--", *folders
+            )
+        except (OSError, ValueError, LocalGitError):
+            return None
+        for entry in entries.split("\0"):
+            details, _, folder = entry.partition("\t")
+            # Listing a folder also lists its neighbours, so match the path too.
+            if not details.startswith("160000 ") or folder not in folders:
+                continue
+            submodule = root / folder
+            if not os.path.exists(submodule / ".git"):
+                return None  # not checked out: git would answer from the repository around it
+            return local_commit_file_reader(details.split()[2], submodule)(name[len(folder) + 1 :])
+        return None
+
+    return read
+
+
 def local_repo_root(cwd: Path | None = None) -> Path:
     """The worktree's top level, or *cwd* itself when git can't say.
 
@@ -275,7 +334,7 @@ def _decode(output: bytes) -> str:
     return output.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
 
-def _git(cwd: Path | None, *args: str) -> str:
+def _git(cwd: Path | None, *args: str, stdin: str | None = None) -> str:
     """Run a git command and return stdout.
 
     Raises ValueError when git fails (not installed, non-zero exit) and
@@ -287,6 +346,7 @@ def _git(cwd: Path | None, *args: str) -> str:
             cwd=cwd,
             check=True,
             capture_output=True,
+            input=None if stdin is None else stdin.encode(),
             timeout=_TIMEOUT,
         )
     except FileNotFoundError as exc:
