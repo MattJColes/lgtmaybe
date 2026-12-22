@@ -79,7 +79,8 @@ your [code host](#code-host)'s API and never checks out or runs the change.
 The `fail_on` setting. When it is set, lgtmaybe adds a check to the pull
 request that fails if any finding is at or above that [severity](#severity), or
 if the review did not finish. Make the check required in branch protection and it
-blocks the merge.
+blocks the merge. The check judges the whole pull request, so it turns
+[incremental review](#incremental-review) off.
 
 ## False Positive
 

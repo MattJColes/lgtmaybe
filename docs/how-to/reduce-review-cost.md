@@ -246,6 +246,9 @@ The `gitlab-ci` command does the same on every merge request pipeline after
 the first. To re-review everything there, run the pipeline with
 `LGTMAYBE_INCREMENTAL=false`.
 
+A [`fail_on`](../reference/glossary.md#fail-on) merge gate turns this saving off.
+Every run then reviews the whole PR, so the check covers all of it.
+
 Locally there is no [watermark](../reference/glossary.md#watermark), so every
 `lgtmaybe review` re-reviews the whole branch at full price. If you are
 iterating, review only what you just changed:

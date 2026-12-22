@@ -881,7 +881,8 @@ def action() -> None:
     envvar="LGTMAYBE_INCREMENTAL",
     help="Review only the commits since the last completed review (default: on whenever "
     "a watermark exists). --no-incremental, or LGTMAYBE_INCREMENTAL=false on a manual "
-    "pipeline, forces a full re-review.",
+    "pipeline, forces a full re-review. With fail_on set the whole merge request is "
+    "always reviewed.",
 )
 def gitlab_ci(
     provider: str | None,

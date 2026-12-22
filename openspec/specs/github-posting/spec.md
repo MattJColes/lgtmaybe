@@ -159,7 +159,7 @@ summaries and diagrams from the authenticated GitHub viewer.
 - **THEN** review in full. Advance only once the full result and any enabled current-head diagram post.
 
 #### Scenario: a later push follows a complete review
-- **WHEN** the current head is ahead of the completed head without a merge
+- **WHEN** `fail_on` is unset and the current head is ahead of the completed head without a merge
 - **THEN** only the compare diff is scanned for new problems and prior open findings are classified against the new head
 
 #### Scenario: validation clears a thread outside the increment
@@ -167,7 +167,7 @@ summaries and diagrams from the authenticated GitHub viewer.
 - **THEN** the thread stays open: the increment carries no fresh evidence about it
 
 #### Scenario: the completed head runs again
-- **WHEN** a run starts on the same head recorded as complete
+- **WHEN** a run without `fail_on` starts on the same head recorded as complete
 - **THEN** it succeeds without model calls or GitHub writes
 
 #### Scenario: a review attempt is incomplete
@@ -310,6 +310,12 @@ approval state is never set. `fail_on` unset (default) creates no check run.
 - **WHEN** `fail_on` is set and the review is incomplete
 - **THEN** the conclusion is `failure`, never `neutral`, and the title says the
   review was incomplete and counts the blocking findings so far
+
+#### Scenario: an earlier commit introduced the blocking finding
+- **WHEN** `fail_on` is set and a later push does not touch the flagged code,
+  whether `incremental` is auto or true
+- **THEN** every head is reviewed against the whole pull request, never skipped;
+  the compare diff only validates and scopes the resolution of earlier findings
 
 ### Requirement: App-authenticated activity carries one identity
 
