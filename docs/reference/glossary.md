@@ -77,8 +77,9 @@ your [code host](#code-host)'s API and never checks out or runs the change.
 ## Fail On
 
 The `fail_on` setting. When it is set, lgtmaybe adds a check to the pull
-request that fails if any finding is at or above that [severity](#severity).
-Make the check required in branch protection and it blocks the merge.
+request that fails if any finding is at or above that [severity](#severity), or
+if the review did not finish. Make the check required in branch protection and it
+blocks the merge.
 
 ## False Positive
 
@@ -249,8 +250,9 @@ How much a finding matters: `info`, `low`, `medium`, `high` or `critical`.
 
 ## SHA
 
-The ID of a git commit: a 40-character hash such as `9f2c1e7…`. Tools often
-show only the first 7 characters.
+The ID of a git commit: a 40-character hash such as `9f2c1e7…`. A repository
+that uses Git's SHA-256 object format has 64-character IDs instead. Tools
+often show only the first 7 characters.
 
 ## Spec Lens
 

@@ -13,6 +13,7 @@ layer names both, loading raises ``ProviderNotConfigured`` up front instead.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,7 @@ def load_config(
     config_path: Path | None = None,
     user_config_path: Path | None = None,
     config_required: bool = False,
+    vet_file_api_base: Callable[[ReviewConfig, object], None] | None = None,
     **cli_inputs: Any,
 ) -> ReviewConfig:
     """Return a ReviewConfig by merging configs and CLI inputs.
@@ -70,15 +72,20 @@ def load_config(
     With ``config_required`` (a user-chosen ``--config`` path, not the default
     probe), a missing or non-mapping file raises instead of being ignored.
     With no provider or model from any layer, raises ``ProviderNotConfigured``.
+
+    When the ``api_base`` in effect came from the ``config_path`` file,
+    ``vet_file_api_base`` is called with the merged config and the user layer's
+    ``api_base``, and raises to refuse it.
     """
-    merged: dict[str, Any] = {}
+    user_data: dict[str, Any] = {}
 
     if user_config_path is not None:
         try:
-            merged.update(store.load(user_config_path))
+            user_data = store.load(user_config_path)
         except (OSError, yaml.YAMLError) as exc:
             raise ValueError(f"could not read YAML file {user_config_path}: {exc}") from exc
 
+    merged = dict(user_data)
     file_data = _load_file(config_path, required=config_required)
     merged.update(file_data)
 
@@ -99,7 +106,11 @@ def load_config(
     if missing:
         raise ProviderNotConfigured(missing)
 
-    return ReviewConfig.model_validate(merged)
+    cfg = ReviewConfig.model_validate(merged)
+    from_file = file_data.get("api_base") and not cli_inputs.get("api_base")
+    if vet_file_api_base is not None and from_file:
+        vet_file_api_base(cfg, user_data.get("api_base"))
+    return cfg
 
 
 def _load_lens_files(lens_paths: Any) -> list[dict[str, Any]]:

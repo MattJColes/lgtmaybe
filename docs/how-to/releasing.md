@@ -124,6 +124,14 @@ The workflow:
   install is never published. The gate trusts the tap rather than setting
   `HOMEBREW_NO_REQUIRE_TAP_TRUST`. That way it runs the same steps the install
   guide gives users.
+- **Keeps the tap token away from that install.** `pip` picks dependency versions
+  at run time, so the install can run code from any of those releases. The
+  workflow therefore has three jobs:
+    - `version` picks the version to publish.
+    - `formula` installs it on macOS. It has no tap token.
+    - `push` starts on a fresh runner. It installs nothing, regenerates the
+      formula and pushes it. It takes no file or value from `formula`.
+- If the tap changes while `formula` is running, `push` fails. Re-run all jobs.
 
 A new version reaches the tap within minutes of release. There is no PyPI
 cooldown to wait out, because the workflow doesn't use

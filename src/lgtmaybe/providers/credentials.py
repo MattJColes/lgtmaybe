@@ -56,6 +56,74 @@ _ENV_VAR: dict[Provider, str] = {
 }
 
 
+# The endpoint variables that go with each provider. An endpoint the developer put
+# in one of these is their own choice.
+_BASE_ENV_VARS: dict[Provider, tuple[str, ...]] = {
+    Provider.openai: ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
+    Provider.anthropic: ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_BASE"),
+    Provider.openrouter: ("OPENROUTER_API_BASE",),
+    Provider.azure: ("AZURE_API_BASE",),
+    Provider.ollama: ("OLLAMA_API_BASE",),
+    Provider.openai_compatible: ("OPENAI_COMPATIBLE_API_BASE",),
+    Provider.zai: ("ZAI_API_BASE",),
+}
+
+
+def _sends_credential(provider: Provider, api_base: str, api_key: str | None) -> bool:
+    """Whether a review against *api_base* would carry a credential to it."""
+    if provider is Provider.chatgpt:
+        return False  # `resolve_credentials` drops the endpoint
+    if provider is Provider.openai_compatible:
+        # Keyless servers are sent a placeholder, never another provider's key. The
+        # OpenAI client adds OPENAI_CUSTOM_HEADERS, which can carry a token.
+        return bool(
+            api_key
+            or os.environ.get("OPENAI_COMPATIBLE_API_KEY")
+            or os.environ.get("OPENAI_CUSTOM_HEADERS")
+        )
+    if provider is Provider.ollama:
+        # litellm sends OLLAMA_API_KEY as a bearer token. The built-in address
+        # receives it with or without a configured endpoint.
+        return api_base.rstrip("/") != DEFAULT_OLLAMA_BASE and bool(
+            os.environ.get("OLLAMA_API_KEY")
+        )
+    return True
+
+
+def require_own_api_base(
+    provider: Provider,
+    api_base: str,
+    *,
+    api_key: str | None,
+    user_api_base: object,
+    source: Path,
+) -> None:
+    """Refuse a repository file's ``api_base`` that would redirect a credential.
+
+    *source* is the ``.lgtmaybe.yml`` found in the working directory. Whoever
+    wrote the branch under review may have written it, so it cannot choose where
+    the developer's credential goes unless the developer named the same endpoint,
+    in their user config (*user_api_base*) or the provider's environment
+    variable. Raises ValueError saying how to allow it.
+    """
+    if not _sends_credential(provider, api_base, api_key):
+        return
+    variables = _BASE_ENV_VARS.get(provider, ())
+    own = [user_api_base, *(os.environ.get(name) for name in variables)]
+    wanted = api_base.rstrip("/")
+    if any(isinstance(url, str) and url.rstrip("/") == wanted for url in own):
+        return
+    env_hint = f", set {variables[0]}" if variables else ""
+    raise ValueError(
+        f"{source} sets api_base to {api_base!r}, and your {provider.value} credentials "
+        "would be sent there. A file in the repository cannot choose that on its own, "
+        "because the author of the code under review can write it.\n"
+        f"If you trust the endpoint, pass --api-base <url>{env_hint}, run "
+        f"`lgtmaybe config set api_base <url>`, or trust the whole file with "
+        f"--config {source.name}."
+    )
+
+
 def default_gcp_probe() -> bool:
     """Detect ambient GCP credentials.
 
