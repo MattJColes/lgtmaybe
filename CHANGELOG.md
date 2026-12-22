@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.9.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.0...lgtmaybe-v4.9.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **engine:** cap new members across containers in diff order ([#1040](https://github.com/MattJColes/lgtmaybe/issues/1040)) ([78503de](https://github.com/MattJColes/lgtmaybe/commit/78503de9d740a73b3ffe3fc8b5c7c5957833f8a6))
+* **reflect:** read quoted verdict flags and isolate malformed rows ([#1041](https://github.com/MattJColes/lgtmaybe/issues/1041)) ([e6efbae](https://github.com/MattJColes/lgtmaybe/commit/e6efbae898d529dd76234adc8f2ca98782d4975d))
+
 ## [4.9.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.8.1...lgtmaybe-v4.9.0) (2026-12-21)
 
 
