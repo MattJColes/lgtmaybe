@@ -77,8 +77,13 @@ def _replace_pem(m: re.Match[str]) -> str:
 
 
 def _replace_value(m: re.Match[str]) -> str:
-    """Replace only the captured ``secret`` group, preserving the key name / scheme."""
+    """Replace only the captured ``secret`` group, preserving the key name / scheme.
+
+    A match without the group only moves the scan on, so its text is kept.
+    """
     full = m.group(0)
+    if m.group("secret") is None:
+        return full
     start = m.start("secret") - m.start()
     end = m.end("secret") - m.start()
     return full[:start] + REDACTED_PLACEHOLDER + full[end:]
@@ -92,6 +97,11 @@ def _replace_value(m: re.Match[str]) -> str:
 # comparison against a literal (`password == "hunter2"`) redacts exactly like
 # an assignment instead of leaking past the first `=`.
 _KEY_TAIL = r"[\"']?\]?\s*(?:==|[:=])\s*"
+
+# An unquoted value is one run of characters up to `;`, a quote, whitespace or
+# the end of the text.
+_UNQUOTED_KEY = r"(?:password|passwd|pwd)"
+_RUN_END = r"(?![^\s;\"'])"
 
 _VALUE_PATTERNS: list[re.Pattern[str]] = [
     # Generic high-entropy assignments: api_key = "..." or token = "..." (value ≥ 16 chars).
@@ -126,12 +136,19 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     # whole value is identifier-like and `password`/`passwd`/`pwd` sits in it as
     # its own dot/underscore component. A literal that merely embeds the word
     # (`Password=hunter2password;`) has no such separator and still redacts.
+    #
+    # The second branch keeps the scan linear. A run that yields no value is
+    # consumed whole, or every key inside it (`pwd=pwd=…)`) would read to its end
+    # again. It stops short of a key that closes the run, because that key's value
+    # comes after it (`pwd=user.password = hunter2`).
     re.compile(
-        r"(?i)(?:password|passwd|pwd)"
-        + _KEY_TAIL
-        + r"(?!(?:[A-Za-z0-9_.]*[._])?(?:password|passwd|pwd)"
-        r"(?:[._][A-Za-z0-9_.]*)?(?=[;\"'\s]|$))"
+        rf"(?i){_UNQUOTED_KEY}{_KEY_TAIL}"
+        # The guard: an identifier-like run with the key name as a component.
+        rf"(?!(?=[A-Za-z0-9_.]*+{_RUN_END})"
+        rf"(?:[A-Za-z0-9_.]*[._])?{_UNQUOTED_KEY}(?![^._\s;\"']))"
         r"(?P<secret>[^\s;\"\']{3,}[^\s;\"\'()\[\]])(?=[;\"'\s]|$)"
+        rf"|{_UNQUOTED_KEY}{_KEY_TAIL}"
+        rf"[^\s;\"']*?(?=(?:{_UNQUOTED_KEY}\]?(?:==|[:=])?)?{_RUN_END})"
     ),
     # Authorization headers carrying a Bearer/Basic credential. Tolerates a quoted
     # key and a quoted value, e.g. JSON `"Authorization": "Bearer <token>"`, or a
