@@ -294,6 +294,8 @@ class _Run:
     # prefix of every call, split pieces and deferral re-runs included.
     stack_block: str | None = None
     audit: CandidateAudit | None = field(default_factory=current_audit.get)
+    # For same-file drills, use the reviewed revision, never a fresh worktree read.
+    heads: dict[str, str] = field(default_factory=dict, repr=False)
 
     def can_verify(self) -> bool:
         """Check the remaining review budget before each optional verification."""

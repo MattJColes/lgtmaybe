@@ -19,10 +19,13 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from lgtmaybe.core.diffparse import walk_diff
+
 from .astgrep import SymbolResolver, block_kinds_for_path, symbol_name
+from .boundaries import definition_outline
 from .compress import count_tokens
 from .redact import redact
-from .symbol_slice import symbol_context
+from .symbol_slice import render_slice, symbol_context
 
 # A read-only file reader: path → file text, or None when it can't be fetched
 # (missing, deleted, an API/disk error). The ONLY I/O the resolver performs — it
@@ -119,6 +122,8 @@ def resolve_needs(
     sliced: dict[str, list[str]] | None = None,
     outliner: Outliner | None = None,
     oversize: OversizeViews | None = None,
+    batch: Sequence[tuple[str, str]] = (),
+    heads: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Fetch the requested *needs* read-only, redacted, within budget.
 
@@ -173,6 +178,10 @@ def resolve_needs(
     when a path need's whole file does not fit the remaining budget: its first
     view that fits is sent instead of nothing. A file that fits is sent whole
     exactly as before.
+
+    A lens may supply its batch and its reviewed head texts. These paths
+    remain blocked for whole reads. A requested definition outside the hunks
+    can use spare space after the normal cross-file requests.
     """
     out: dict[str, str] = {}
     costs: dict[str, int] = {}
@@ -185,6 +194,13 @@ def resolve_needs(
     slices: dict[str, list[str]] = {path: list(names) for path, names in (sliced or {}).items()}
     # Only what was shown WHOLE blocks a refetch.
     blocked = already - slices.keys()
+    partial: dict[str, set[str]] = {}
+
+    def request_hidden(path: str, name: str) -> None:
+        # A dotted owner cannot be checked by matching only the last segment.
+        if heads and path in heads and path in blocked and symbol_name(name) == name:
+            partial.setdefault(path, set()).add(name)
+
     # Paths this call answered with an outline: a body asked for beside one is
     # kept inside it (see ``accept_symbol``).
     outlined_here: set[str] = set()
@@ -303,11 +319,10 @@ def resolve_needs(
         """
         assert resolve_symbol is not None
         # A file whose slice already holds this symbol has nothing new to give.
-        candidates = [
-            p
-            for p in dict.fromkeys(resolve_symbol(need))
-            if p not in blocked and need not in slices.get(p, ())
-        ]
+        paths = list(dict.fromkeys(resolve_symbol(need)))
+        if len(paths) == 1:
+            request_hidden(paths[0], need)
+        candidates = [p for p in paths if p not in blocked and need not in slices.get(p, ())]
         for path in candidates:
             if path in slices and path in out:
                 accept_symbol(path, need)
@@ -343,6 +358,8 @@ def resolve_needs(
             if drill is not None:
                 if drill[0] not in blocked:
                     accept_symbol(*drill)
+                else:
+                    request_hidden(*drill)
                 continue
             if resolve_module and need not in blocked and fetched.get(need) is None and not at_cap:
                 module = resolve_module(need)
@@ -357,6 +374,14 @@ def resolve_needs(
             # boundary. ast-grep is a local scan, so it stays on the ordered
             # walk; only its resulting fetches are batched.
             take_symbol(need)
+    # Never displace a cross-file request or pay for a whole-file fallback.
+    for path, names in partial.items():
+        if len(out) >= max_files or used >= budget_tokens:
+            break
+        if heads and (source := heads.get(path)):
+            text, shown_names = _hidden_slice(redact(source), path, names, batch)
+            if text and charge(path, text):
+                slices[path] = shown_names
     if sliced is not None:
         for path in out:
             if path in slices:
@@ -370,3 +395,21 @@ def _fetch_path(need: str) -> str:
     """The file a need fetches: a ``path::name`` need's path, else the need."""
     drill = split_symbol_need(need)
     return need if drill is None else drill[0]
+
+
+def _hidden_slice(
+    text: str, path: str, names: set[str], batch: Sequence[tuple[str, str]]
+) -> tuple[str | None, list[str]]:
+    """Read a unique definition only if this batch left part of it out."""
+    patches = [patch for p, patch in batch if p == path]
+    if not patches or not (outline := definition_outline(text, path)):
+        return None, []
+    shown = {new for patch in patches for _, kind, _, new, _ in walk_diff(patch) if kind != "-"}
+    hidden = []
+    for name in sorted(names):
+        spans = [(a, b) for n, a, b in outline.named if name == n]
+        if len(spans) == 1:
+            start, end = spans[0]
+            if any(line not in shown for line in range(start, end + 1)):
+                hidden.append(name)
+    return (render_slice(text, outline, hidden) if hidden else None), hidden

@@ -40,6 +40,7 @@ from lgtmaybe.core.models import (
 )
 from lgtmaybe.core.ports import Message, ProviderClient, SupportsRecovery
 
+from . import stages
 from .astgrep import SymbolResolver
 from .audit import checkpoint
 from .cochange import co_change_breaks, co_change_findings
@@ -1248,17 +1249,20 @@ class LLMReviewEngine:
         # whole, exactly as before. Only one too big to send at all, which got
         # nothing, falls back to its outline, with the bodies of the
         # definitions the batch's diff names when those fit too.
+        batch_paths = {path for path, _ in batch}
         called = _diff_identifiers(batch)
         coverage: dict[str, list[str]] = {}
         fetched = resolve_needs(
             needs,
             self._fetch_file,
-            already={path for path, _ in batch},
+            already=batch_paths,
             budget_tokens=run.retrieval_budget,
             max_files=MAX_FETCH_FILES,
             resolve_symbol=self._resolve_symbol,
             sliced=coverage,
             oversize=lambda text, path: outline_views(text, path, called),
+            batch=batch,
+            heads=run.heads,
         )
         if not fetched:
             # Nothing readable came back (bad paths, a symbol with no definition,
@@ -1269,24 +1273,37 @@ class LLMReviewEngine:
                 extra={"lens": lens.id, "batch": batch_num, "needs": needs},
             )
             return findings, None
+
+        earlier = wrap_earlier(redact(earlier_findings_list(findings)))
+
+        def rerun(files: dict[str, str]) -> list[Message]:
+            outlined = any(OUTLINED in coverage.get(path, ()) for path in files)
+            return _lens_messages(
+                run,
+                wrapped,
+                intent_block,
+                hint_block,
+                dir_block,
+                lens,
+                spec_block=spec_block,
+                hidden_block=hidden_block,
+                context=f"{wrap_context(files, outlined=outlined)}\n\n{earlier}",
+                closing=RERUN_INSTRUCTION,
+            )
+
+        messages = rerun(fetched)
+        # The retrieval quarter limits source text, not the full request.
+        # Drop only the new slices if they crowd out an existing deferral.
+        if batch_paths.intersection(fetched):
+            limit = run.cfg.batching.max_input_tokens - stages._WRAPPER_OVERHEAD_TOKENS
+            if sum(count_tokens(m["content"]) for m in messages) > limit:
+                fetched = {p: text for p, text in fetched.items() if p not in batch_paths}
+                if not fetched:
+                    return findings, None
+                messages = rerun(fetched)
         _log.info(
             "lens deferred for context — re-reviewing with fetched files",
             extra={"lens": lens.id, "batch": batch_num, "files": sorted(fetched)},
-        )
-        messages = _lens_messages(
-            run,
-            wrapped,
-            intent_block,
-            hint_block,
-            dir_block,
-            lens,
-            spec_block=spec_block,
-            hidden_block=hidden_block,
-            context=(
-                f"{wrap_context(fetched, outlined=any(OUTLINED in n for n in coverage.values()))}"
-                f"\n\n{wrap_earlier(redact(earlier_findings_list(findings)))}"
-            ),
-            closing=RERUN_INSTRUCTION,
         )
         withdrawals: list[Withdrawal] = []
         retry, error = self._complete_lens(
@@ -1541,6 +1558,7 @@ def _new_run(
         provider=provider,
         state=state,
         changed_files=tuple(ctx.changed_files),
+        heads=ctx.file_contents,
         stack_block=wrap_stack(_redacted_stack(ctx.stack)),
     )
 
