@@ -19,7 +19,7 @@ TOKEN = "ghp_test"
 
 BASE_URL = "https://api.github.com"
 PR_URL = f"{BASE_URL}/repos/{REPO}/pulls/{PR_NUMBER}"
-FILES_URL = f"{BASE_URL}/repos/{REPO}/pulls/{PR_NUMBER}/files"
+COMPARE_URL = f"{BASE_URL}/repos/{REPO}/compare/abc1234base...def5678head"
 COMMITS_URL = f"{BASE_URL}/repos/{REPO}/pulls/{PR_NUMBER}/commits"
 
 
@@ -34,28 +34,8 @@ def _load_json(name: str) -> object:
 @respx.mock
 def test_get_pr_context_returns_expected_shas_and_diff() -> None:
     """get_pr_context fetches the PR diff and extracts base/head SHAs."""
-    # Route matching is first-match; register the more-specific diff route first.
-    respx.route(
-        method="GET",
-        url=PR_URL,
-        headers={"Accept": "application/vnd.github.v3.diff"},
-    ).mock(return_value=httpx.Response(200, content=_load("pr_diff.patch").encode()))
-    respx.route(
-        method="GET",
-        url=PR_URL,
-    ).mock(return_value=httpx.Response(200, json=_load_json("pr_detail.json")))
-    respx.route(
-        method="GET",
-        url__startswith=FILES_URL,
-    ).mock(return_value=httpx.Response(200, json=_load_json("pr_files_page1.json")))
-    respx.route(
-        method="GET",
-        url__startswith=COMMITS_URL,
-    ).mock(return_value=httpx.Response(200, json=_load_json("pr_commits.json")))
-    respx.route(
-        method="GET",
-        url__startswith=f"{BASE_URL}/repos/{REPO}/contents/",
-    ).mock(return_value=httpx.Response(200, text="raw file content"))
+    _base_routes()
+    _all_contents_ok()
 
     client = httpx.Client()
     gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=client)
@@ -85,64 +65,27 @@ def test_get_pr_context_raises_clear_error_when_metadata_lacks_shas() -> None:
 
 
 @respx.mock
-def test_get_pr_context_paginates_files_list() -> None:
-    """get_pr_context follows Link rel=next to retrieve all files across pages."""
-    page1_url = f"{FILES_URL}?per_page=100"
-    page2_url = f"{FILES_URL}?per_page=100&page=2"
+def test_comparison_lists_every_file_including_lockfiles() -> None:
+    _base_routes()
+    _all_contents_ok()
+    gw = RestGitHubGateway(REPO, PR_NUMBER, TOKEN, client=httpx.Client())
+    assert gw.get_pr_context().changed_files == [
+        "src/app.py",
+        "src/utils.py",
+        "package-lock.json",
+        "app.min.js",
+    ]
 
-    link_header = f'<{page2_url}>; rel="next", <{page2_url}>; rel="last"'
 
-    respx.route(
-        method="GET",
-        url=PR_URL,
-        headers={"Accept": "application/vnd.github.v3.diff"},
-    ).mock(return_value=httpx.Response(200, content=_load("pr_diff.patch").encode()))
-    respx.route(
-        method="GET",
-        url=PR_URL,
-    ).mock(return_value=httpx.Response(200, json=_load_json("pr_detail.json")))
-    respx.route(method="GET", url=page1_url).mock(
-        return_value=httpx.Response(
-            200,
-            json=_load_json("pr_files_page1.json"),
-            headers={"Link": link_header},
-        )
-    )
-    respx.route(method="GET", url=page2_url).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_files_page2.json"))
-    )
-    respx.route(
-        method="GET",
-        url__startswith=COMMITS_URL,
-    ).mock(return_value=httpx.Response(200, json=_load_json("pr_commits.json")))
-    respx.route(
-        method="GET",
-        url__startswith=f"{BASE_URL}/repos/{REPO}/contents/",
-    ).mock(return_value=httpx.Response(200, text="raw file content"))
-
-    client = httpx.Client()
-    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=client)
-    ctx = gw.get_pr_context()
-
-    # Page 1 files
-    assert "src/app.py" in ctx.changed_files
-    assert "package-lock.json" in ctx.changed_files
-    # Page 2 files
-    assert "src/models.py" in ctx.changed_files
-    assert "yarn.lock" in ctx.changed_files
+def _comparison(diff: str, count: int) -> None:
+    meta = json.loads(_load("pr_detail.json"))
+    meta["changed_files"] = count
+    respx.get(PR_URL).respond(json=meta)
+    respx.get(COMPARE_URL, headers={"Accept": "application/vnd.github.v3.diff"}).respond(text=diff)
 
 
 def _base_routes(*, commits_status: int = 200) -> None:
-    """Register the meta/diff/files/commits routes shared by the remaining tests."""
-    respx.route(
-        method="GET", url=PR_URL, headers={"Accept": "application/vnd.github.v3.diff"}
-    ).mock(return_value=httpx.Response(200, content=_load("pr_diff.patch").encode()))
-    respx.route(method="GET", url=PR_URL).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_detail.json"))
-    )
-    respx.route(method="GET", url__startswith=FILES_URL).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_files_page1.json"))
-    )
+    _comparison(_load("pr_diff.patch"), 4)
     respx.route(method="GET", url__startswith=COMMITS_URL).mock(
         return_value=httpx.Response(commits_status, json=_load_json("pr_commits.json"))
     )
@@ -196,17 +139,13 @@ def test_get_pr_context_never_fetches_head_text_of_a_deleted_file() -> None:
     """A deleted file has no head text: fetching it is a guaranteed 404, one per
     file — 300 wasted GETs on a PR that deletes a directory. It is still a
     changed file."""
-    _base_routes()
-    respx.route(method="GET", url__startswith=FILES_URL).mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {"filename": "src/gone.py", "status": "removed"},
-                {"filename": "uv.lock", "status": "removed"},
-                {"filename": "src/app.py", "status": "modified"},
-            ],
-        )
+    _comparison(
+        "diff --git a/src/gone.py b/src/gone.py\ndeleted file mode 100644\n"
+        "diff --git a/uv.lock b/uv.lock\n--- a/uv.lock\n+++ /dev/null\n"
+        "diff --git a/src/app.py b/src/app.py\nnew file mode 100644\n",
+        3,
     )
+    respx.get(COMMITS_URL).respond(json=[])
     gone = _contents_route("src/gone.py").mock(return_value=httpx.Response(404))
     lock = _contents_route("uv.lock").mock(return_value=httpx.Response(404))
     _contents_route("src/app.py").mock(return_value=httpx.Response(200, text="ok"))
@@ -321,15 +260,7 @@ def test_open_thread_count_overlaps_the_file_fetches() -> None:
     assertion below fails on the events, which is the real regression signal."""
     import threading
 
-    respx.route(
-        method="GET", url=PR_URL, headers={"Accept": "application/vnd.github.v3.diff"}
-    ).mock(return_value=httpx.Response(200, content=_load("pr_diff.patch").encode()))
-    respx.route(method="GET", url=PR_URL).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_detail.json"))
-    )
-    respx.route(method="GET", url__startswith=FILES_URL).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_files_page1.json"))
-    )
+    _comparison(_load("pr_diff.patch"), 4)
     respx.route(method="GET", url__startswith=COMMITS_URL).mock(
         return_value=httpx.Response(200, json=_load_json("pr_commits.json"))
     )
@@ -406,14 +337,8 @@ def test_content_fetches_keep_full_concurrency_while_the_count_runs() -> None:
     from lgtmaybe.github.rest_gateway import _CONTENT_FETCH_WORKERS
 
     files = [{"filename": f"src/mod{i}.py", "status": "modified"} for i in range(20)]
-    respx.route(
-        method="GET", url=PR_URL, headers={"Accept": "application/vnd.github.v3.diff"}
-    ).mock(return_value=httpx.Response(200, content=_load("pr_diff.patch").encode()))
-    respx.route(method="GET", url=PR_URL).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_detail.json"))
-    )
-    respx.route(method="GET", url__startswith=FILES_URL).mock(
-        return_value=httpx.Response(200, json=files)
+    _comparison(
+        "".join(f"diff --git a/{f['filename']} b/{f['filename']}\n" for f in files), len(files)
     )
     respx.route(method="GET", url__startswith=COMMITS_URL).mock(
         return_value=httpx.Response(200, json=_load_json("pr_commits.json"))
@@ -500,7 +425,7 @@ def test_diff_refused_by_github_raises_diff_unavailable() -> None:
     reason = "Sorry, the diff exceeded the maximum number of files (300)."
     respx.route(
         method="GET",
-        url=PR_URL,
+        url=COMPARE_URL,
         headers={"Accept": "application/vnd.github.v3.diff"},
     ).mock(
         return_value=httpx.Response(
@@ -532,7 +457,7 @@ def test_diff_refusal_with_unparseable_body_uses_fallback_reason() -> None:
 
     respx.route(
         method="GET",
-        url=PR_URL,
+        url=COMPARE_URL,
         headers={"Accept": "application/vnd.github.v3.diff"},
     ).mock(return_value=httpx.Response(406, text="<html>Not Acceptable</html>"))
     respx.route(method="GET", url=PR_URL).mock(
@@ -550,15 +475,7 @@ def test_diff_refusal_with_unparseable_body_uses_fallback_reason() -> None:
 
 def _mock_context_routes() -> None:
     """Every `get_pr_context` request except the two a test makes wait."""
-    respx.route(
-        method="GET", url=PR_URL, headers={"Accept": "application/vnd.github.v3.diff"}
-    ).mock(return_value=httpx.Response(200, content=_load("pr_diff.patch").encode()))
-    respx.route(method="GET", url=PR_URL).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_detail.json"))
-    )
-    respx.route(method="GET", url__startswith=FILES_URL).mock(
-        return_value=httpx.Response(200, json=_load_json("pr_files_page1.json"))
-    )
+    _comparison(_load("pr_diff.patch"), 4)
     respx.route(method="POST", url="https://api.github.com/graphql").mock(
         return_value=httpx.Response(200, json={"data": {}})
     )

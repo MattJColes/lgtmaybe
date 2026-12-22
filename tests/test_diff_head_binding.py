@@ -1,10 +1,6 @@
 """The diff a forge adapter returns belongs to the head SHA it reports.
 
-The diff and file-list endpoints name only the change, so they serve whatever
-the head is when the request arrives, while the head SHA comes from the change's
-metadata. That SHA is what a review is later recorded against (check run or
-commit status, watermark), so a push between the requests must not pair one
-commit's SHA with another commit's content while the head stays moved.
+A push between requests can be undone before the final metadata read.
 """
 
 from __future__ import annotations
@@ -49,6 +45,9 @@ class _Forge:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         wants_diff = "diff" in request.headers.get("Accept", "")
+        if "/compare/base..." in path and wants_diff:
+            self.diff_reads += 1
+            return httpx.Response(200, text=_diff(path.split("...")[-1]))
         if path.endswith((".diff", "/raw_diffs")) or (path.endswith("/pulls/7") and wants_diff):
             self.diff_reads += 1
             return httpx.Response(200, text=_diff(self.head))
@@ -72,6 +71,7 @@ class _Forge:
         response = httpx.Response(
             200,
             json={
+                "changed_files": len(FILES.get(self.head, FILES[PUSHED])),
                 "base": {"sha": "base", "ref": "main"},
                 "head": {"sha": self.head, "ref": "feature"},
                 "diff_refs": {"base_sha": "base", "head_sha": self.head},
@@ -121,3 +121,51 @@ def test_a_still_head_costs_one_extra_metadata_read(name: str) -> None:
     assert ctx.head_sha == FIRST
     assert ctx.diff == _diff(FIRST)
     assert (forge.metadata_reads, forge.diff_reads) == (2, 1)
+
+
+class _Restored(_Forge):
+    """Both metadata reads see FIRST, but live listings serve PUSHED."""
+
+    def _metadata(self) -> httpx.Response:
+        self.head = FIRST
+        self.pushes = [PUSHED]
+        return super()._metadata()
+
+
+def test_github_binds_the_listing_even_when_the_head_is_restored() -> None:
+    ctx = _gateway("github", _Restored([])).get_pr_context()
+
+    assert ctx.head_sha == FIRST
+    assert ctx.diff == _diff(FIRST)
+    assert ctx.changed_files == FILES[FIRST]
+    assert ctx.file_contents == dict.fromkeys(FILES[FIRST], FIRST)
+
+
+def test_github_retries_a_base_change_even_if_the_head_is_unchanged() -> None:
+    class Retarget(_Forge):
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            if "/compare/other..." in request.url.path:
+                return httpx.Response(200, text=_diff(FIRST).replace("+a", "+retarget"))
+            return super().__call__(request)
+
+        def _metadata(self) -> httpx.Response:
+            data = super()._metadata().json()
+            if self.metadata_reads > 1:
+                data["base"]["sha"] = "other"
+            return httpx.Response(200, json=data)
+
+    ctx = _gateway("github", Retarget([])).get_pr_context()
+
+    assert ctx.base_sha == "other"
+    assert "+retarget" in ctx.diff
+
+
+def test_github_rejects_a_partial_comparison() -> None:
+    class Partial(_Forge):
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            if "/compare/" in request.url.path:
+                return httpx.Response(200, text=_diff(PUSHED))
+            return super().__call__(request)
+
+    with pytest.raises(RuntimeError, match="incomplete"):
+        _gateway("github", Partial([])).get_pr_context()

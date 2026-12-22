@@ -415,3 +415,13 @@ class TestGitQuotedPaths:
         diff = "diff --git one two\n@@ -1,2 +0,0 @@\n--- a/forged.py\n-x = 1\n@@ -9 +7 @@\n-y = 2\n"
 
         assert list(walk_diff(diff)) == []
+
+
+def test_comparison_accepts_an_empty_diff() -> None:
+    assert split_by_file("", None) == []
+
+
+@pytest.mark.parametrize("diff", ["no comparison", "diff --git malformed\n"])
+def test_comparison_requires_readable_paths(diff: str) -> None:
+    with pytest.raises(ValueError, match="file header"):
+        split_by_file(diff, None)

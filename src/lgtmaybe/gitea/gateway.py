@@ -154,7 +154,7 @@ class GiteaGateway:
         meta, listing = fetch_at_stable_head(
             lambda: self._get_json(self._pr_api),
             lambda m: shas(m)[1],
-            lambda: (self._fetch_pr_diff(), self._paginate(f"{self._pr_api}/files")),
+            lambda _: (self._fetch_pr_diff(), self._paginate(f"{self._pr_api}/files")),
             change=f"{self._repo}#{self._pr_number}",
         )
         diff, files = listing

@@ -273,7 +273,7 @@ def hunk_for_line(diff: str, path: str, line: int, side: str = "RIGHT") -> str |
     return None
 
 
-def split_by_file(diff: str, changed_files: list[str]) -> list[tuple[str, str]]:
+def split_by_file(diff: str, changed_files: list[str] | None) -> list[tuple[str, str]]:
     """Split a unified diff into per-file ``(path, patch)`` pairs.
 
     Each patch runs from its ``diff --git`` header to the next one. When there
@@ -281,18 +281,26 @@ def split_by_file(diff: str, changed_files: list[str]) -> list[tuple[str, str]]:
     first changed file (or ``"unknown"`` when none is given).
 
     A patch's path comes from its header lines alone. When they name none, the
-    changed file at the same position stands in.
+    changed file at the same position stands in. Pass None when this diff
+    is itself the authoritative file list: missing headers then fail loudly.
     """
     matches = list(FILE_HEADER_RE.finditer(diff))
-    if not matches:
-        path = changed_files[0] if changed_files else "unknown"
-        return [(path, diff)]
+    if changed_files is None and not diff:
+        return []
+    if changed_files is None and not diff.startswith("diff --git "):
+        raise ValueError("Missing file header in comparison diff")
+    if not matches and changed_files is not None:
+        return [(changed_files[0] if changed_files else "unknown", diff)]
 
     result: list[tuple[str, str]] = []
     for i, match in enumerate(matches):
         start = match.start()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(diff)
         patch = diff[start:end]
-        stand_in = changed_files[i] if i < len(changed_files) else "unknown"
-        result.append((_header_path(patch_header(patch)) or stand_in, patch))
+        path = _header_path(patch_header(patch))
+        if not path:
+            if changed_files is None:
+                raise ValueError("Unreadable file header in comparison diff")
+            path = changed_files[i] if i < len(changed_files) else "unknown"
+        result.append((path, patch))
     return result

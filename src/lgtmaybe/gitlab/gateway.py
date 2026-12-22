@@ -176,7 +176,7 @@ class GitLabGateway:
         meta, listing = fetch_at_stable_head(
             lambda: self._get_json(self._mr_api),
             lambda m: shas(m)[1],
-            lambda: (self._fetch_mr_diff(), self._paginate(f"{self._mr_api}/diffs")),
+            lambda _: (self._fetch_mr_diff(), self._paginate(f"{self._mr_api}/diffs")),
             change=f"{self._repo}!{self._pr_number}",
         )
         diff, diff_items = listing

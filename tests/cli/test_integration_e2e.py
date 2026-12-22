@@ -32,7 +32,7 @@ TOKEN = "ghp_test"
 
 BASE_URL = "https://api.github.com"
 PR_URL = f"{BASE_URL}/repos/{REPO}/pulls/{PR_NUMBER}"
-FILES_URL = f"{BASE_URL}/repos/{REPO}/pulls/{PR_NUMBER}/files"
+COMPARE_URL = f"{BASE_URL}/repos/{REPO}/compare/abc...def"
 REVIEWS_URL = f"{PR_URL}/reviews"
 
 # src/app.py new-file line 2 ("+import sys") is an added line (RIGHT side).
@@ -87,15 +87,12 @@ class _ReviewThenReflectProvider(FakeProvider):
 
 def _mock_github(captured: list[dict[object, object]]) -> None:
     pr_detail = {"number": PR_NUMBER, "base": {"sha": "abc"}, "head": {"sha": "def"}}
-    files = [{"filename": "src/app.py"}]
+    pr_detail["changed_files"] = 1
 
     respx.route(
-        method="GET", url=PR_URL, headers={"Accept": "application/vnd.github.v3.diff"}
+        method="GET", url=COMPARE_URL, headers={"Accept": "application/vnd.github.v3.diff"}
     ).mock(return_value=httpx.Response(200, content=SAMPLE_DIFF.encode()))
     respx.route(method="GET", url=PR_URL).mock(return_value=httpx.Response(200, json=pr_detail))
-    respx.route(method="GET", url__startswith=FILES_URL).mock(
-        return_value=httpx.Response(200, json=files)
-    )
     respx.route(method="GET", url__startswith=f"{PR_URL}/commits").mock(
         return_value=httpx.Response(200, json=[])
     )
