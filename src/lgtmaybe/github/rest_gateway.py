@@ -48,9 +48,11 @@ from lgtmaybe.core.comment import (
 from lgtmaybe.core.diff import (
     CommentableLines,
     build_commentable_lines,
+    is_deleted_patch,
     is_reviewable,
     is_scannable_manifest,
 )
+from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -278,7 +280,7 @@ class RestGitHubGateway:
     # ------------------------------------------------------------------
 
     def get_pr_context(self) -> PRContext:
-        """Fetch PR metadata, unified diff, and the full paginated files list."""
+        """Fetch PR metadata and the unified diff between the captured commits."""
 
         def read_meta() -> Any:
             # Bypasses `_pr_meta`'s cache, which would hide a push, and refreshes it.
@@ -294,29 +296,22 @@ class RestGitHubGateway:
                     f"base/head SHA, an unexpected GitHub API response ({exc})."
                 ) from exc
 
-        def fetch_listing() -> tuple[str, list[dict[str, Any]]]:
-            diff = self._fetch_pr_diff()
-            files = [
-                item
-                for resp in self._paginate(f"{self._pr_api}/files?per_page=100")
-                for item in resp.json()
-            ]
-            return diff, files
+        def fetch_listing(meta: Any) -> str:
+            base, head = shas(meta)
+            return self._fetch_pr_diff(f"{self._api}/compare/{base}...{head}")
 
-        meta, listing = fetch_at_stable_head(
-            read_meta,
-            lambda m: shas(m)[1],
-            fetch_listing,
-            change=f"{self._repo}#{self._pr_number}",
+        meta, diff = fetch_at_stable_head(
+            read_meta, shas, fetch_listing, change=f"{self._repo}#{self._pr_number}"
         )
-        diff, files = listing
         base_sha, head_sha = shas(meta)
-        self._head_sha = head_sha  # cache for on-demand get_file_contents fetches
-
-        # A deleted file stays a changed file but has no head text, so it never
-        # joins a content fetch (a guaranteed 404 each).
-        changed_files = [item["filename"] for item in files]
-        present = [item["filename"] for item in files if item.get("status") != "removed"]
+        # The JSON compare listing stops at 300 files. Read paths and deletions
+        # from the same raw comparison instead, checking against the PR total.
+        patches = split_by_file(diff, None)
+        if len(patches) != meta.get("changed_files"):
+            raise RuntimeError("GitHub comparison is incomplete: changed file count mismatch")
+        self._head_sha = head_sha
+        changed_files = [path for path, _ in patches]
+        present = [path for path, patch in patches if not is_deleted_patch(patch)]
 
         # Fetch head-revision text of reviewable files so the engine can pad hunks
         # with surrounding context. Read-only API fetch — never a checkout — and
@@ -523,7 +518,7 @@ class RestGitHubGateway:
         findings, summary, diff = submission.findings, submission.summary, submission.diff
         reviewed_sha = submission.completed_sha
         if diff is None and findings:
-            diff = self._fetch_pr_diff()
+            diff = self._fetch_pr_diff(self._pr_api)
 
         commentable: CommentableLines = build_commentable_lines(diff or "")
         inline, demoted, broad = self._partition_findings(findings, commentable)
@@ -1164,7 +1159,7 @@ class RestGitHubGateway:
         resp.raise_for_status()
         return resp.json()
 
-    def _fetch_pr_diff(self) -> str:
+    def _fetch_pr_diff(self, url: str) -> str:
         """The PR's unified diff — a single GET with the ``.diff`` Accept header.
 
         Raises :class:`DiffUnavailable` on GitHub's 406: the PR is over the 300
@@ -1174,7 +1169,7 @@ class RestGitHubGateway:
         the host rather than guess.
         """
         resp = self._client.get(
-            self._pr_api,
+            url,
             headers={**self._headers, "Accept": "application/vnd.github.v3.diff"},
             timeout=_TIMEOUT,
         )

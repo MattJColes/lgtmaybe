@@ -38,6 +38,7 @@ _FILES = {41: ["src/models.py"], 43: ["src/api_routes.py"], 44: ["web/app.ts"]}
 def _meta(**overrides: object) -> dict[str, object]:
     meta: dict[str, object] = {
         "title": "Add the service layer",
+        "changed_files": 1,
         "body": "",
         "base": {"sha": "b" * 40, "ref": "main", "repo": {"default_branch": "main"}},
         "head": {"sha": "h" * 40, "ref": "feature-b", "repo": {"full_name": REPO}},
@@ -77,12 +78,10 @@ class _GitHub:
         self.paths.append(f"{path}?{request.url.query.decode()}")
         if request.method == "POST":  # the open-thread count: best-effort
             return httpx.Response(500)
+        if "/compare/" in path:
+            return httpx.Response(200, text=_DIFF)
         if path == PR_PATH:
-            if "diff" in request.headers.get("Accept", ""):
-                return httpx.Response(200, text=_DIFF)
             return httpx.Response(200, json=self.meta)
-        if path == f"{PR_PATH}/files":
-            return httpx.Response(200, json=[{"filename": "src/api.py", "status": "modified"}])
         if path == f"{PR_PATH}/commits":
             return httpx.Response(200, json=[])
         if path.startswith(f"/repos/{REPO}/contents/"):

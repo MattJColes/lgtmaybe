@@ -8,22 +8,18 @@ import respx
 from lgtmaybe.github import RestGitHubGateway
 from tests.github.test_rest_gateway import (
     BASE_URL,
-    FILES_URL,
+    COMMITS_URL,
     PR_NUMBER,
     REPO,
     TOKEN,
-    _base_routes,
+    _comparison,
 )
 
 
 @respx.mock
 def test_manifest_is_read_once() -> None:
-    _base_routes()
-    respx.route(method="GET", url__startswith=FILES_URL).mock(
-        return_value=httpx.Response(
-            200, json=[{"filename": "package.json"}, {"filename": "uv.lock"}]
-        )
-    )
+    _comparison("diff --git a/package.json b/package.json\ndiff --git a/uv.lock b/uv.lock\n", 2)
+    respx.get(COMMITS_URL).respond(json=[])
     reads = respx.route(method="GET", url__startswith=f"{BASE_URL}/repos/{REPO}/contents/").mock(
         return_value=httpx.Response(200, text="{}")
     )

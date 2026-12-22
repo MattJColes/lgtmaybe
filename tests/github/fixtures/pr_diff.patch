@@ -19,3 +19,9 @@ index 0000003..0000004 100644
      y = 2
      return x + y
 +    # comment added
+diff --git a/package-lock.json b/package-lock.json
+@@ -1 +1 @@
+-old
++new
+diff --git a/app.min.js b/app.min.js
+new file mode 100644

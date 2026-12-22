@@ -1,11 +1,7 @@
-"""Tie a change's diff and file list to the head SHA a forge adapter reports.
+"""Fetch a listing for a particular revision and retry if the change moved.
 
-Those listings name only the change, so they serve whatever the head is when the
-request arrives, while the head SHA comes from the change's metadata. A review
-is recorded against that SHA (check run or commit status, watermark), so the
-metadata is read again after the listings and a head that moved is fetched again.
-A push that is undone before that second read goes unseen: ruling it out would
-need listings requested by commit SHA.
+The listing must use the supplied metadata to select immutable inputs. Matching
+metadata reads alone cannot detect a push undone between the two reads.
 """
 
 from __future__ import annotations
@@ -20,17 +16,18 @@ _log = get_logger(__name__)
 _ATTEMPTS = 3
 
 Meta = TypeVar("Meta")
+Revision = TypeVar("Revision")
 Listing = TypeVar("Listing")
 
 
 def fetch_at_stable_head(
     read_meta: Callable[[], Meta],
-    head_of: Callable[[Meta], str],
-    fetch: Callable[[], Listing],
+    head_of: Callable[[Meta], Revision],
+    fetch: Callable[[Meta], Listing],
     *,
     change: str,
 ) -> tuple[Meta, Listing]:
-    """Run `fetch` between two metadata reads that name the same head.
+    """Run `fetch` between two metadata reads that name the same revision.
 
     `read_meta` must ask the forge every time: a cached answer would always
     match. A head that moved is fetched again, up to a small bound, and then
@@ -40,7 +37,7 @@ def fetch_at_stable_head(
     meta = read_meta()
     head = head_of(meta)
     for _ in range(_ATTEMPTS):
-        listing = fetch()
+        listing = fetch(meta)
         latest = read_meta()
         latest_head = head_of(latest)
         if latest_head == head:

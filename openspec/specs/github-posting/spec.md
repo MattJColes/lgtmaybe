@@ -29,10 +29,13 @@ is what makes `pull_request_target` (secrets available) safe on fork PRs.
 - **AND** a slash command that needs the diff (`/review`, `/improve`, …)
   takes the same path: the same notice, the same zero exit
 
-#### Scenario: the head moves while the diff is fetched
-- **WHEN** a push lands between the metadata read and the diff or file list
-- **THEN** the adapter fetches them again, raising after three attempts. A push
-  undone before the second metadata read is not detected
+#### Scenario: the revision moves while the diff is fetched
+- **WHEN** the adapter reads the base and head commit IDs
+- **THEN** it requests their three-dot comparison and derives paths and deletions
+  from that same diff, even if an intervening push is undone
+- **AND** it retries if either ID changes, raising after three attempts
+- **AND** an unreadable comparison or a file count that disagrees with the
+  captured PR stops the review before posting a check or recording completion
 
 ### Requirement: Posting is idempotent via a hidden marker
 
