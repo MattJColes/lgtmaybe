@@ -61,14 +61,14 @@ _SIMPLE_PATTERNS: list[re.Pattern[str]] = [
 # end of text from every unterminated header. Base64 only carries `=` at its end
 # (padding) or its start (a split pad, an armour checksum), so `DEBUG=True` is
 # not a key line. A bare word alone on a line still counts, because the last
-# line of a real key can be that short. Lines may be split by real newlines,
-# JSON/YAML-escaped `\n`, or (one-line keys in env files) a space between long
+# line of a real key can be that short. Lines may be split by line ends (a lone
+# `\r` included), JSON/YAML-escaped `\n`, or (one-line keys in env files) a space between long
 # base64 runs, or between the BEGIN marker and one: a space after a short word
 # separates a command from its argument. Atomic groups keep every step linear on
 # attacker input.
 _PEM_KIND = r"(?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?"
 _PEM_SEP = (
-    r"(?:(?>[ \t]*)(?:\r?\n|(?:\\r)?\\n)"
+    r"(?:(?>[ \t]*)(?:\r\n|\r(?!\n)|\n|(?:\\r)?\\n)"
     r"|(?:(?<=[A-Za-z0-9+/=]{16})|(?<=-----))(?>[ \t]+)(?=[A-Za-z0-9+/=]{16}))"
 )
 _PEM_INDENT = r"(?>[ \t]*)(?:[+-](?>[ \t]*))?"
@@ -78,7 +78,8 @@ _PEM_HEADER = (
     r"|DEK-Info:[ \t]*[A-Za-z0-9-]+(?:[ \t]*,[ \t]*[0-9A-Fa-f]+)?"
 )
 _PEM_BASE64 = r"(?>=?[A-Za-z0-9+/]*={0,2})"  # may be empty: blank lines are allowed
-_PEM_LINE = _PEM_INDENT + rf"(?:{_PEM_HEADER}|{_PEM_BASE64})"
+# Atomic: a `+` reads as a diff marker or as base64, and both end in the same place.
+_PEM_LINE = rf"(?>{_PEM_INDENT}(?:{_PEM_HEADER}|{_PEM_BASE64}))"
 _PEM_PATTERN = re.compile(
     rf"-----BEGIN {_PEM_KIND}PRIVATE KEY-----"
     rf"(?:{_PEM_SEP}{_PEM_LINE})*?(?:{_PEM_SEP})?{_PEM_INDENT}"
@@ -138,7 +139,7 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
         r"(?i)(?:password|passwd|passphrase|pwd)"
         + _KEY_TAIL
-        + r"(?P<q>[\"'])(?P<secret>(?:[^\"'\n\\]|\\.){4,})(?P=q)"
+        + r"(?P<q>[\"'])(?P<secret>(?:[^\"'\r\n\\]|\\[^\r\n]){4,})(?P=q)"
     ),
     # Unquoted connection-string passwords: Server=db;Password=hunter2;User ID=sa
     # (ADO.NET / JDBC). The value is bare and ends at `;`, a quote, whitespace or
