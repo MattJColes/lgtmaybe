@@ -1,5 +1,52 @@
 # Changelog
 
+## [4.10.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.3...lgtmaybe-v4.10.0) (2026-12-22)
+
+
+### Features
+
+* **evals:** list correctness findings the broad filter removed ([#1102](https://github.com/MattJColes/lgtmaybe/issues/1102)) ([5f17e5b](https://github.com/MattJColes/lgtmaybe/commit/5f17e5bd9f7cf1314d9057fb87d70e93e5046603))
+
+
+### Bug Fixes
+
+* **cli:** strip control characters from terminal output ([#1075](https://github.com/MattJColes/lgtmaybe/issues/1075)) ([6370c4d](https://github.com/MattJColes/lgtmaybe/commit/6370c4d71389f8ef217012f2f790220c7cfd2415))
+* **comment:** keep hidden markers out of quoted file names ([#1059](https://github.com/MattJColes/lgtmaybe/issues/1059)) ([0493de2](https://github.com/MattJColes/lgtmaybe/commit/0493de2b9d1b5e0db5be1a11c0327c5d6c44695b))
+* **comment:** read watermarks stamped with a SHA-256 commit ID ([#1095](https://github.com/MattJColes/lgtmaybe/issues/1095)) ([5949785](https://github.com/MattJColes/lgtmaybe/commit/59497854706ce055cf855afabedbf0009f662309))
+* **compress:** count tokens in bounded pieces ([#1077](https://github.com/MattJColes/lgtmaybe/issues/1077)) ([7337e3e](https://github.com/MattJColes/lgtmaybe/commit/7337e3e7e0e2efdf0bffc09694932b941acd5356))
+* **config:** do not send local API keys to a repository api_base ([#1063](https://github.com/MattJColes/lgtmaybe/issues/1063)) ([3150a9d](https://github.com/MattJColes/lgtmaybe/commit/3150a9db007be5199fba32b35e36b584ab3a75e6))
+* **diff:** read git-quoted file names from the patch header only ([#1083](https://github.com/MattJColes/lgtmaybe/issues/1083)) ([961b55e](https://github.com/MattJColes/lgtmaybe/commit/961b55e401122a29ad2e0141827067b801a96964))
+* **docker:** seed a real OSV database and report failed scans ([#1093](https://github.com/MattJColes/lgtmaybe/issues/1093)) ([43e15ea](https://github.com/MattJColes/lgtmaybe/commit/43e15ea496c589db6a74b34c36d6ea99aaf0070b))
+* **engine:** name source files the diff shows only as binary ([#1069](https://github.com/MattJColes/lgtmaybe/issues/1069)) ([c69816a](https://github.com/MattJColes/lgtmaybe/commit/c69816adc67f345a362d79339a364efbfad7523d))
+* **engine:** pad each request when the whole pull request has no room ([#1104](https://github.com/MattJColes/lgtmaybe/issues/1104)) ([77ac0f8](https://github.com/MattJColes/lgtmaybe/commit/77ac0f8ae83523cb9d9fdbf3a107648ba3c45301))
+* **engine:** send a requested definition the hunks leave out ([#1100](https://github.com/MattJColes/lgtmaybe/issues/1100)) ([8d8d85a](https://github.com/MattJColes/lgtmaybe/commit/8d8d85a0299b6e4489d3cd1a59c7550466392b24))
+* **forge:** bind the reviewed diff to the head it stamps ([#1071](https://github.com/MattJColes/lgtmaybe/issues/1071)) ([568ca66](https://github.com/MattJColes/lgtmaybe/commit/568ca66e761ac5c61b750aee4ed5b9ea828116d0))
+* **forge:** refuse dot segments in fetched file paths ([#1085](https://github.com/MattJColes/lgtmaybe/issues/1085)) ([646e130](https://github.com/MattJColes/lgtmaybe/commit/646e130ecb66843f8606076d4a41cd07d6062899))
+* **gitea:** pin review diffs to the captured commits ([#1108](https://github.com/MattJColes/lgtmaybe/issues/1108)) ([10cffee](https://github.com/MattJColes/lgtmaybe/commit/10cffee5570fc99da7bf20f16660f565b45d91bb))
+* **github:** bind review diffs to the captured base and head ([#1106](https://github.com/MattJColes/lgtmaybe/issues/1106)) ([9ee51c0](https://github.com/MattJColes/lgtmaybe/commit/9ee51c0d542fd898a15a4382bd072b20d5604a62))
+* **gitlab:** review a verified merge request diff version ([#1107](https://github.com/MattJColes/lgtmaybe/issues/1107)) ([213893d](https://github.com/MattJColes/lgtmaybe/commit/213893d4ba933f43e3cd0b8889ff6b4c9d7b8b40))
+* **local:** keep a lone carriage return out of the diff structure ([#1087](https://github.com/MattJColes/lgtmaybe/issues/1087)) ([aaa411b](https://github.com/MattJColes/lgtmaybe/commit/aaa411b9a6aa82cd45e51f0ec512b0e4c8330736))
+* **local:** keep ignored files out of review prompts ([#1089](https://github.com/MattJColes/lgtmaybe/issues/1089)) ([27ae3ed](https://github.com/MattJColes/lgtmaybe/commit/27ae3ed3eb40d8d715a73dcab17bca67b5a7ad81))
+* **redact:** match only real PEM header values ([#1065](https://github.com/MattJColes/lgtmaybe/issues/1065)) ([cd6010c](https://github.com/MattJColes/lgtmaybe/commit/cd6010cdf4a86227cdaa71c56232045097bd0933))
+* **redact:** match unquoted passwords in linear time ([#1067](https://github.com/MattJColes/lgtmaybe/issues/1067)) ([7254d38](https://github.com/MattJColes/lgtmaybe/commit/7254d3802607a6f542226c30e646bace7684bdf0))
+* **redact:** never redact the next file header ([#1091](https://github.com/MattJColes/lgtmaybe/issues/1091)) ([c347251](https://github.com/MattJColes/lgtmaybe/commit/c34725179d701ea95d49b82ccee3be25bfa20b3b))
+* **reflect:** find a function the pull request adds in a sibling module ([#1098](https://github.com/MattJColes/lgtmaybe/issues/1098)) ([c0f64c8](https://github.com/MattJColes/lgtmaybe/commit/c0f64c87c0402b5a63f4156c0b41f365a2afa7e9))
+* **review:** fail the fail_on check when the review is incomplete ([#1073](https://github.com/MattJColes/lgtmaybe/issues/1073)) ([1599800](https://github.com/MattJColes/lgtmaybe/commit/159980063dd1219000010684e76a1dc6d1f12b89))
+* **review:** judge fail_on against the whole pull request ([#1081](https://github.com/MattJColes/lgtmaybe/issues/1081)) ([72c1c7b](https://github.com/MattJColes/lgtmaybe/commit/72c1c7b34110add9ecad3f8f8d5a5e066ecce229))
+* **static-analysis:** run analysers with an empty home directory ([#1061](https://github.com/MattJColes/lgtmaybe/issues/1061)) ([6b17984](https://github.com/MattJColes/lgtmaybe/commit/6b179843c384e070102d6232d60474b4d2f2d042))
+
+
+### Dependencies
+
+* bump cryptography from 48.0.0 to 50.0.0 ([#1053](https://github.com/MattJColes/lgtmaybe/issues/1053)) ([6f213e1](https://github.com/MattJColes/lgtmaybe/commit/6f213e12842b42d1f0a4e4d4a1aa4d16004711a5))
+
+
+### Documentation
+
+* recommend high reasoning effort for local large-diff reviews ([d79a3d1](https://github.com/MattJColes/lgtmaybe/commit/d79a3d1a8bfbac1f1c5d6acb0c7bb3db0fc935b4))
+* recommend high reasoning effort for local large-diff reviews ([d1cb8ef](https://github.com/MattJColes/lgtmaybe/commit/d1cb8ef85e1c3f00e74fb0558428f971ffc771d7))
+* shorten local effort guidance and refresh llms-full ([#1105](https://github.com/MattJColes/lgtmaybe/issues/1105)) ([fb4bdbf](https://github.com/MattJColes/lgtmaybe/commit/fb4bdbf5643da60625f83595376b6c2848f9b97e))
+
 ## [4.9.3](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.2...lgtmaybe-v4.9.3) (2026-12-22)
 
 
