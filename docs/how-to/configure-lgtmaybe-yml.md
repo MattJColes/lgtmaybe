@@ -655,9 +655,11 @@ ten.
 
 **Sandboxing.** The tools run on the already-fetched file texts in a throwaway
 directory. That is never a checkout, and PR code never runs. Each tool runs in a
-subprocess with no network, a scrubbed environment and a hard timeout. lgtmaybe
-treats their output as untrusted: it is redacted and wrapped before it reaches
-the model.
+subprocess with no network, a scrubbed environment and a hard timeout. Its home
+directory is empty, and Python's per-user packages are switched off. So a file
+in the change is never picked up as a user setting or a start-up script.
+lgtmaybe treats the tools' output as untrusted: it is redacted and wrapped
+before it reaches the model.
 
 **Direct findings.** Tools read whole files, but only the diff is under review.
 So lgtmaybe drops a finding on a line the PR didn't change, and counts it in the
@@ -1205,6 +1207,31 @@ are YAML-only: `include_paths`, `exclude_paths`,
 `project`, `spec_paths`, `risk.core_paths` and the `static_analysis` sub-keys.
 The `--static-analysis` and `--risk` flags switch those features on or off and
 keep the rest of their YAML settings.
+
+### api_base in a Local Review
+
+`api_base` decides where your API key is sent. In a local run, `.lgtmaybe.yml`
+comes from whatever branch you have checked out. Someone else may have written
+it. So `review`, `diagram`, `mcp` and the pre-commit hooks stop if that file
+names an endpoint and a credential would go there. The error names the file and
+the endpoint.
+
+The run goes ahead when you named the same endpoint yourself, in one of these
+places:
+
+- the `--api-base` flag;
+- the provider's environment variable, such as `OPENAI_COMPATIBLE_API_BASE`,
+  `AZURE_API_BASE`, `ZAI_API_BASE` or `OPENAI_BASE_URL`;
+- your user config (`lgtmaybe config set api_base <url>`), which then applies to
+  every local review.
+
+You can also trust the whole file with `--config .lgtmaybe.yml`. Only do that on
+a checkout you trust.
+
+Nothing changes when no credential is involved, as with a keyless local server,
+or ollama without `OLLAMA_API_KEY`. The diff still goes to that endpoint, so
+check the file on a branch you do not trust. The GitHub Action and the other CI
+commands read the file as before.
 
 ## Upgrading from 1.14
 

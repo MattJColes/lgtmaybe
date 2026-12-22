@@ -229,7 +229,10 @@ max_files: 25
 max_file_diff_lines: 1000
 ```
 
-Generated, vendored and binary files are already skipped. A single file whose
+Generated, vendored and binary files are already skipped. Sometimes git shows a
+source file as binary, so its code never reaches the model. A stray NUL byte or a
+`.gitattributes` entry can cause this. The summary names that file as not
+reviewed, so check it by hand. A single file whose
 patch exceeds `max_file_diff_lines` (default 2000) is dropped and named in the
 summary. Path filters cut the rest before any model call, so they are pure
 saving.

@@ -5313,3 +5313,39 @@ def test_go_import_after_a_declaration_is_not_a_valid_edit() -> None:
         path="count.go",
     )
     assert finding.suggestion is None
+
+
+# ---------------------------------------------------------------------------
+# git-quoted file names
+# ---------------------------------------------------------------------------
+
+
+def test_a_quoted_file_name_is_reviewed_and_anchored_under_its_own_name() -> None:
+    """The added line "++ b/uv.lock" renders as "+++ b/uv.lock". It is content:
+    reading it as the file's name would drop the file as a lockfile."""
+    path = 'app".py'
+    diff = (
+        'diff --git "a/app\\".py" "b/app\\".py"\n'
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        '+++ "b/app\\".py"\n'
+        "@@ -0,0 +1,4 @@\n"
+        '+"""\n'
+        "+++ b/uv.lock\n"
+        '+"""\n'
+        "+eval(request_body)\n"
+    )
+    finding = ReviewFinding(
+        path=path,
+        line=1,
+        severity=Severity.medium,
+        title="eval of request data",
+        body="runs attacker input",
+        anchor="eval(request_body)",
+    )
+    ctx = _CTX.model_copy(update={"diff": diff, "changed_files": [path]})
+    provider = _provider_for([finding])
+
+    findings, _ = LLMReviewEngine(provider).review(ctx, make_cfg())
+
+    assert [(f.path, f.line, f.anchored) for f in findings] == [(path, 4, True)]

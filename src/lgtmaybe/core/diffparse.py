@@ -16,10 +16,28 @@ from dataclasses import dataclass
 # when a valid path itself contains `` b/``. The following metadata lines carry
 # an unambiguous side prefix and optional tab-delimited timestamp.
 FILE_HEADER_RE = re.compile(r"^diff --git .+$", re.MULTILINE)
-OLD_FILE_HEADER_RE = re.compile(r"^--- a/(.+?)(?:\t.*)?$", re.MULTILINE)
-NEW_FILE_HEADER_RE = re.compile(r"^\+\+\+ b/(.+?)(?:\t.*)?$", re.MULTILINE)
-RENAME_TO_RE = re.compile(r"^rename to (.+)$", re.MULTILINE)
-_FALLBACK_FILE_HEADER_RE = re.compile(r"^diff --git a/.+ b/(.+)$", re.MULTILINE)
+_FIRST_HUNK_RE = re.compile(r"^@@", re.MULTILINE)
+
+# git C-quotes a name it cannot print literally: one holding a double quote, a
+# backslash or a control character, and (unless ``core.quotePath`` is off) one
+# with non-ASCII bytes, written as octal escapes: ``"b/caf\303\251.py"``.
+_QUOTED_RE = re.compile(r'"((?:\\.|[^"\\])*)"')
+_QUOTED_GIT_LINE_RE = re.compile(r' "b/((?:\\.|[^"\\])*)"$')
+# Both sides alike: the only split that reads a name holding `` b/`` correctly.
+_SAME_GIT_LINE_RE = re.compile(r"^diff --git a/(.+) b/\1$")
+_PLAIN_GIT_LINE_RE = re.compile(r'^diff --git (?:a/.+|"a/(?:\\.|[^"\\])*") b/(.+)$')
+_ESCAPE_RE = re.compile(r"\\([0-3][0-7]{2}|.)")
+_ESCAPES = {
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    '"': '"',
+    "\\": "\\",
+}
 
 # "@@ -old_start[,old_len] +new_start[,new_len] @@[ section]"
 HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
@@ -53,6 +71,70 @@ def parse_hunk_header(line: str) -> HunkHeader | None:
     )
 
 
+def _decode_quoted(body: str) -> str:
+    """The name inside git's C-quotes, with its octal bytes read as UTF-8."""
+    raw = bytearray()
+    # Splitting on a one-group pattern alternates literal text and escape bodies.
+    for index, part in enumerate(_ESCAPE_RE.split(body)):
+        if index % 2 == 0:
+            raw += part.encode("utf-8")
+        elif len(part) == 3:
+            raw.append(int(part, 8))
+        else:
+            raw += _ESCAPES.get(part, "\\" + part).encode("utf-8")
+    return raw.decode("utf-8", errors="replace")
+
+
+def _side_path(value: str, prefix: str) -> str | None:
+    """The path on a ``---``/``+++`` line, or None (``/dev/null``, another prefix)."""
+    quoted = _QUOTED_RE.match(value)
+    # git ends a name that holds a space with a tab, outside any quotes.
+    name = _decode_quoted(quoted.group(1)) if quoted else value.split("\t", 1)[0]
+    return (name.removeprefix(prefix) or None) if name.startswith(prefix) else None
+
+
+def patch_header(patch: str) -> str:
+    """The lines of one file's *patch* before its first hunk.
+
+    Only these describe the file. Every later line carries content written by
+    the change's author, which can be made to look like any header line: an
+    added line ``++ b/x`` renders as ``+++ b/x``.
+    """
+    hunk = _FIRST_HUNK_RE.search(patch)
+    return patch if hunk is None else patch[: hunk.start()]
+
+
+def _header_path(header: str) -> str | None:
+    """The path one file's header lines name, or None when they name none.
+
+    *header* must hold no hunk content (see :func:`patch_header`). The new side
+    wins, then a rename's target, then the old side (a deletion). A patch with
+    none of those lines (binary, mode-only) is named by its ``diff --git`` line.
+    """
+    new = renamed = old = git_line = None
+    git_quoted = False
+    for raw_line in header.split("\n"):
+        line = raw_line.removesuffix("\r")
+        if line.startswith("+++ "):
+            new = new or _side_path(line.removeprefix("+++ "), "b/")
+        elif line.startswith("--- "):
+            old = old or _side_path(line.removeprefix("--- "), "a/")
+        elif line.startswith("rename to "):
+            value = line.removeprefix("rename to ")
+            # Only git quotes a name, and then on its ``diff --git`` line as well.
+            quoted = _QUOTED_RE.fullmatch(value) if git_quoted else None
+            renamed = _decode_quoted(quoted.group(1)) if quoted else value
+        elif line.startswith("diff --git "):
+            if same := _SAME_GIT_LINE_RE.match(line):
+                git_line = same.group(1)
+            elif c_quoted := _QUOTED_GIT_LINE_RE.search(line):
+                git_line = _decode_quoted(c_quoted.group(1))
+                git_quoted = True
+            elif plain := _PLAIN_GIT_LINE_RE.match(line):
+                git_line = plain.group(1)
+    return new or renamed or old or git_line
+
+
 def walk_diff(diff: str) -> Iterator[tuple[str, str, int, int, str]]:
     """Yield ``(path, kind, old_line, new_line, text)`` per in-hunk line.
 
@@ -68,30 +150,21 @@ def walk_diff(diff: str) -> Iterator[tuple[str, str, int, int, str]]:
     ``\\ No newline at end of file`` marker are not diff content and are skipped.
     """
     current_file: str | None = None
+    header: list[str] = []
     new_line = 0
     old_line = 0
     in_hunk = False
 
     for raw_line in diff.removesuffix("\n").split("\n"):
-        file_match = FILE_HEADER_RE.match(raw_line)
-        if file_match:
-            fallback = _FALLBACK_FILE_HEADER_RE.match(raw_line)
-            current_file = fallback.group(1) if fallback is not None else None
+        if FILE_HEADER_RE.match(raw_line):
+            header = [raw_line]
             in_hunk = False
-            continue
-        if not in_hunk:
-            old_file_match = OLD_FILE_HEADER_RE.match(raw_line)
-            if old_file_match:
-                current_file = old_file_match.group(1)
-                continue
-            new_file_match = NEW_FILE_HEADER_RE.match(raw_line)
-            if new_file_match:
-                current_file = new_file_match.group(1)
-                continue
-        if current_file is None:
             continue
         hunk = parse_hunk_header(raw_line)
         if hunk is not None:
+            # The path is settled once, from the lines above the first hunk.
+            if not in_hunk:
+                current_file = _header_path("\n".join(header))
             # Hunk header resets both counters to the hunk's starts. No position
             # arithmetic — line/side bind directly to file lines.
             new_line = hunk.new_start
@@ -99,6 +172,9 @@ def walk_diff(diff: str) -> Iterator[tuple[str, str, int, int, str]]:
             in_hunk = True
             continue
         if not in_hunk:
+            header.append(raw_line)
+            continue
+        if current_file is None:
             continue
         if raw_line.startswith("\\"):
             # "\ No newline at end of file" — a diff marker, not a real line. It
@@ -203,6 +279,9 @@ def split_by_file(diff: str, changed_files: list[str]) -> list[tuple[str, str]]:
     Each patch runs from its ``diff --git`` header to the next one. When there
     are no headers the whole diff is treated as one patch, associated with the
     first changed file (or ``"unknown"`` when none is given).
+
+    A patch's path comes from its header lines alone. When they name none, the
+    changed file at the same position stands in.
     """
     matches = list(FILE_HEADER_RE.finditer(diff))
     if not matches:
@@ -214,17 +293,6 @@ def split_by_file(diff: str, changed_files: list[str]) -> list[tuple[str, str]]:
         start = match.start()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(diff)
         patch = diff[start:end]
-        path_match = (
-            NEW_FILE_HEADER_RE.search(patch)
-            or RENAME_TO_RE.search(patch)
-            or OLD_FILE_HEADER_RE.search(patch)
-            or _FALLBACK_FILE_HEADER_RE.search(patch)
-        )
-        if path_match is not None:
-            path = path_match.group(1)
-        elif i < len(changed_files):
-            path = changed_files[i]
-        else:
-            path = "unknown"
-        result.append((path, patch))
+        stand_in = changed_files[i] if i < len(changed_files) else "unknown"
+        result.append((_header_path(patch_header(patch)) or stand_in, patch))
     return result

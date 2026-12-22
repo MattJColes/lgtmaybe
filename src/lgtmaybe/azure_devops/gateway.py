@@ -57,6 +57,7 @@ from lgtmaybe.core.comment import (
     render_demoted,
     render_inline_body,
     render_unread_files,
+    stamped_ids,
     unposted,
 )
 from lgtmaybe.core.diff import (
@@ -753,6 +754,9 @@ class AzureDevOpsGateway:
     def _upsert(self, body: str, family: str, threads: list[dict[str, Any]] | None = None) -> None:
         """Edit our earlier comment in this marker family, or open a new thread.
 
+        A finding comment is never a candidate: its suggestion is posted as the
+        model wrote it, so it can carry a marker it was steered into writing.
+
         Only threads the token's own identity opened are candidates, so a
         marker someone else planted is never an edit target. When the identity
         is unknown every marked thread is a candidate: Azure DevOps lets only a
@@ -764,7 +768,13 @@ class AzureDevOpsGateway:
         deliberate, so a token that has lost its rights (401) or a host fault
         surfaces as a failed review instead of a quietly duplicated summary.
         """
-        candidates = _find_root_comments(self._threads() if threads is None else threads, family)
+        candidates = [
+            (tid, root)
+            for tid, root in _find_root_comments(
+                self._threads() if threads is None else threads, family
+            )
+            if not any(stamped_ids(root.get("content")))
+        ]
         identity = self._own_identity()
         if identity is not None:
             candidates = [(tid, root) for tid, root in candidates if _author_id(root) == identity]
