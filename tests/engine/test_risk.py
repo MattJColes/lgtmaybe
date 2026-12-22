@@ -240,6 +240,7 @@ def test_the_default_scanner_runs_sandboxed_and_reports_failure_as_none(
     assert isinstance(env, dict) and "OPENAI_API_KEY" not in env
     assert seen["timeout"] == risk_module.SCAN_TIMEOUT_SECONDS
     assert seen["cwd"] == tmp_path
+    assert env["HOME"] != str(tmp_path)  # the scanned tree is never the tool's home
 
     def timeout_run(argv, **kwargs):  # type: ignore[no-untyped-def]
         raise subprocess.TimeoutExpired(argv, 1)

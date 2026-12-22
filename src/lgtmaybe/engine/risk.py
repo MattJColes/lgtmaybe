@@ -29,6 +29,7 @@ from __future__ import annotations
 import posixpath
 import re
 import subprocess
+import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
@@ -172,17 +173,20 @@ def default_scanner(binary: str, rules: str, root: Path) -> str | None:
     half-counted blast radius would look precise without being so.
     """
     try:
-        proc = subprocess.run(
-            [binary, "scan", "--inline-rules", rules, "--json=compact", "."],
-            cwd=root,
-            env=scrubbed_env(root),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=SCAN_TIMEOUT_SECONDS,
-            check=False,
-        )
+        with tempfile.TemporaryDirectory(
+            prefix="lgtmaybe-home-", ignore_cleanup_errors=True
+        ) as home:
+            proc = subprocess.run(
+                [binary, "scan", "--inline-rules", rules, "--json=compact", "."],
+                cwd=root,
+                env=scrubbed_env(Path(home)),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=SCAN_TIMEOUT_SECONDS,
+                check=False,
+            )
     except (OSError, subprocess.SubprocessError):
         _log.warning("risk import scan did not complete", exc_info=True)
         return None
