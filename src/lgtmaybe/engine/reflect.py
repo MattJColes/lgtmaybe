@@ -1037,29 +1037,61 @@ def _grounding_block(
     # Most-flagged first; stable on ties by first appearance order of the path.
     order = [p for p, _ in Counter(f.path for f in findings).most_common()]
 
-    remaining = budget_tokens
+    head = {path: redact(raw) for path in order if (raw := ctx.file_contents.get(path))}
+    # A deferral that asked for a flagged file got its head text back: it wants
+    # the whole file, and the fetched copy would only repeat it.
+    shown_fetch = {
+        path
+        for path, redacted in head.items()
+        if path in fetched and redact(fetched[path]) == redacted
+    }
+    # On a recheck, hold back room for the code the deferral asked for (up to
+    # half the budget), or a flagged file that fills the budget crowds it out
+    # and the recheck repeats the first prompt (#1042). A flagged file the
+    # deferral asked for is requested code too, so the reserve gives way to it.
+    # None is held when a flagged line cannot be trusted: with nothing to centre
+    # an excerpt on, a squeezed file is cut in the middle and can lose the
+    # flagged code. The first pass fetched nothing, so it reserves nothing.
+    pending = sum(
+        count_tokens(neutralise(redact(text)))
+        for path, text in fetched.items()
+        if text and path not in shown_fetch
+    )
+    sizes = {path: count_tokens(neutralise(redacted)) for path, redacted in head.items()}
+    asked = head.keys() & (shown_fetch | requested.keys())
+    room = max(0, budget_tokens - sum(sizes[path] for path in asked))
+    sliceable = all(
+        _slice_lines(by_path[path], len(file_lines(redacted))) is not None
+        for path, redacted in head.items()
+    )
+    # A requested head can be the only fetch. Give it priority even when
+    # pending is zero, preserving the original order within each group.
+    paths = list(head)
+    prioritize = sliceable and bool(asked)
+    if prioritize:
+        paths.sort(key=lambda path: path not in asked)
+    reserve = min(pending, room // 2) if sliceable else 0
+
+    remaining = budget_tokens - reserve
     blocks: list[str] = []
     whole: set[str] = set()
-    shown_fetch: set[str] = set()
     excerpted = False
-    for path in order:
-        raw = ctx.file_contents.get(path)
-        if not raw:
-            continue
-        redacted = redact(raw)
-        # A deferral that asked for this very file got its head text back: it
-        # wants the whole file, and the fetched copy would only repeat it.
-        asked_whole = path in fetched and redact(fetched[path]) == redacted
-        if asked_whole:
-            shown_fetch.add(path)
+    for i, path in enumerate(paths, start=1):
+        # With room held back, each flagged file leaves the later ones what they
+        # need, up to an even share, so the squeeze never lands on the last one.
+        # One the deferral asked for takes what it needs first.
+        hold = 0
+        if (reserve or prioritize) and path not in asked:
+            later = paths[i:]
+            hold = min(sum(sizes[p] for p in later), remaining * len(later) // (len(later) + 1))
         rendered = _file_block(
             path,
-            redacted,
+            head[path],
             by_path[path],
-            remaining,
+            remaining - hold,
             window=window,
             find_definitions=find_definitions,
-            prefer_whole=asked_whole or path in requested,
+            prefer_whole=path in asked,
             names=requested.get(path, ()),
         )
         if rendered is None:
@@ -1070,20 +1102,23 @@ def _grounding_block(
         if kind == "whole":
             whole.add(path)
         excerpted = excerpted or kind == "excerpt"
-        if remaining < _MIN_GROUNDING_TOKENS:
+        if remaining <= 0 or (not prioritize and remaining + reserve < _MIN_GROUNDING_TOKENS):
             break
 
     # Deferral-fetched text, verbatim: it may already be a slice of a file (a
     # symbol request), so it is never re-sliced, and its own redaction is
-    # repeated here so this stays the one place grounding text leaves.
+    # repeated here so this stays the one place grounding text leaves. A body
+    # that fits is always shown. Allow a cut into a dedicated share below
+    # the floor, but never into scraps left over from a previous fetch.
+    remaining += reserve
     for path, text in fetched.items():
-        if remaining < _MIN_GROUNDING_TOKENS:
-            break
         if path in shown_fetch or not text:
             continue
         body = neutralise(redact(text))
         cost = count_tokens(body)
         if cost > remaining:
+            if remaining < _MIN_GROUNDING_TOKENS and not (0 < reserve <= remaining):
+                continue
             body, cost = _head_tail(body, remaining)
         if cost <= 0:
             continue

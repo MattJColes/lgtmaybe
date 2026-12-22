@@ -18,8 +18,9 @@ from lgtmaybe.core.models import (
     Severity,
 )
 from lgtmaybe.engine.audit import capture
+from lgtmaybe.engine.boundaries import named_definitions
 from lgtmaybe.engine.compress import count_tokens
-from lgtmaybe.engine.reflect import _head_tail, reflect_findings
+from lgtmaybe.engine.reflect import _grounding_block, _head_tail, reflect_findings
 from tests.fakes import FakeProvider
 
 # ---------------------------------------------------------------------------
@@ -2748,3 +2749,160 @@ def test_ambiguous_module_request_stays_unresolved() -> None:
     assert not reflect_findings(findings, ctx, _CFG, provider, fetch_file=fetcher)
     assert all(call == "stores/cart" for call in fetcher.calls)
     assert len(provider.calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# Issue #1042: a recheck must show the code the deferral fetched, even when the
+# flagged file alone would fill the (fast-preset) grounding budget.
+# ---------------------------------------------------------------------------
+
+
+def _crowded_recheck(
+    budget: int, flagged_lines: int, fetched_lines: int
+) -> tuple[_RecordingFetcher, _ScriptedProvider]:
+    lines = ["total = tax\n"] * flagged_lines
+    lines[149] = "fee = quote\n"
+    diff = (
+        "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -147,7 +147,7 @@\n"
+        + " total = tax\n" * 3
+        + "-fee = 0\n+fee = quote\n"
+        + " total = tax\n" * 3
+    )
+    ctx = _CTX.model_copy(update={"diff": diff, "file_contents": {"a.py": "".join(lines)}})
+    cfg = _CFG.model_copy(
+        update={"batching": _CFG.batching.model_copy(update={"max_input_tokens": budget})}
+    )
+    finding = _HIGH.model_copy(update={"line": 150, "anchored": True, "anchor": "fee = quote"})
+    other = "".join(f"x{i} = {i}\n" for i in range(fetched_lines - 1)) + "quote = None\n"
+    fetcher = _RecordingFetcher({"other.py": other})
+    provider = _ScriptedProvider([_needs_envelope(0, ["other.py"]), '{"0":true}'])
+    reflect_findings([finding], ctx, cfg, provider, fetch_file=fetcher)
+    return fetcher, provider
+
+
+@pytest.mark.parametrize("budget", [5_000, 6_000])
+@pytest.mark.parametrize("flagged_lines", range(200, 376, 25))
+@pytest.mark.parametrize("fetched_lines", [1, 30, 80])
+def test_a_recheck_shows_the_fetched_definition_beside_the_flagged_line(
+    budget: int, flagged_lines: int, fetched_lines: int
+) -> None:
+    """A flagged file that fills the grounding budget must not crowd out the
+    code the deferral asked for: the recheck would repeat the first prompt."""
+    fetcher, provider = _crowded_recheck(budget, flagged_lines, fetched_lines)
+    assert fetcher.calls == ["other.py"]
+    first, second = (_user_text(call) for call in provider.calls)
+    assert second != first
+    assert "quote = None" in second
+    assert "fee = quote" in second
+
+
+def test_a_small_fetched_file_is_shown_even_below_the_grounding_floor() -> None:
+    """A fetched body that fits is shown however little room is left: the
+    floor guards against useless scraps of a cut, not against a whole file."""
+    fetcher, provider = _crowded_recheck(6_000, 375, 1)
+    second = _user_text(provider.calls[1])
+    assert "--- other.py (fetched) ---\nquote = None" in second
+
+
+def _recheck_grounding(
+    sizes: list[int],
+    fetched: dict[str, str],
+    *,
+    requested: dict[str, tuple[str, ...]] | None = None,
+    first: dict[str, object] | None = None,
+) -> tuple[str, set[str]]:
+    """The grounding block for one mid-file finding in each of ``f0.py``, ``f1.py``…"""
+    files: dict[str, str] = {}
+    findings = []
+    for i, size in enumerate(sizes):
+        lines = ["total = tax\n"] * size
+        lines[size // 2] = f"fee_{i} = quote\n"
+        files[f"f{i}.py"] = "".join(lines)
+        findings.append(
+            _HIGH.model_copy(update={"path": f"f{i}.py", "line": size // 2 + 1, "anchored": True})
+        )
+    findings[0] = findings[0].model_copy(update=first or {})
+    return _grounding_block(
+        findings,
+        _CTX.model_copy(update={"file_contents": files}),
+        1_500,
+        fetched={path: text.replace("<f0>", files["f0.py"]) for path, text in fetched.items()},
+        window=20,
+        find_definitions=named_definitions,
+        requested=requested,
+    )
+
+
+_OTHER = "".join(f"x{i} = {i}\n" for i in range(119)) + "quote = None\n"
+
+
+@pytest.mark.parametrize("sizes", [[150, 12], [170, 170], [120] * 3, [350, 350], [60] * 5])
+@pytest.mark.parametrize("fetched_lines", [1, 120, 400])
+def test_the_fetched_code_does_not_crowd_out_a_second_flagged_file(
+    sizes: list[int], fetched_lines: int
+) -> None:
+    """Room held for fetched code comes off every flagged file, never all off
+    the last one: each keeps its finding line."""
+    other = "".join(f"x{i} = {i}\n" for i in range(fetched_lines - 1)) + "quote = None\n"
+    block, _ = _recheck_grounding(sizes, {"other.py": other})
+    assert "quote = None" in block
+    assert [i for i in range(len(sizes)) if f"fee_{i} = quote" not in block] == []
+
+
+def test_a_recheck_where_everything_fits_keeps_every_flagged_file_whole() -> None:
+    block, whole = _recheck_grounding([150, 12], {"other.py": _OTHER})
+    assert whole == {"f0.py", "f1.py"}
+    assert "quote = None" in block
+
+
+@pytest.mark.parametrize("how", ["fetched", "requested"])
+def test_the_fetch_reserve_never_squeezes_a_flagged_file_the_deferral_asked_for(how: str) -> None:
+    """Asked for both files, the auditor still gets the flagged one whole."""
+    fetched = {"other.py": _OTHER * 2}
+    if how == "fetched":
+        fetched = {"f0.py": "<f0>", **fetched}
+    requested = {"f0.py": ()} if how == "requested" else None
+    _, whole = _recheck_grounding([300], fetched, requested=requested)
+    assert whole == {"f0.py"}
+
+
+@pytest.mark.parametrize(
+    "untrusted", [{"anchored": False}, {"side": "LEFT"}, {"line": 9_999}], ids=str
+)
+@pytest.mark.parametrize("sizes", [[350], [230, 100]])
+def test_no_room_is_held_when_a_flagged_line_cannot_be_trusted(
+    sizes: list[int], untrusted: dict[str, object]
+) -> None:
+    """With no line to centre an excerpt on, a squeezed file is cut in the
+    middle and can lose the flagged code, so the file stays whole."""
+    block, whole = _recheck_grounding(sizes, {"other.py": _OTHER}, first=untrusted)
+    assert "f0.py" in whole
+    assert [i for i in range(len(sizes)) if f"fee_{i} = quote" not in block] == []
+
+
+def test_a_small_fetch_is_still_shown_when_a_flagged_line_cannot_be_trusted() -> None:
+    block, whole = _recheck_grounding(
+        [350], {"other.py": "quote = None\n"}, first={"anchored": False}
+    )
+    assert whole == {"f0.py"}
+    assert "quote = None" in block
+
+
+def test_a_flagged_file_the_deferral_asked_for_does_not_hold_room_for_later_ones() -> None:
+    _, whole = _recheck_grounding([200, 200], {"other.py": _OTHER}, requested={"f0.py": ()})
+    assert "f0.py" in whole
+
+
+@pytest.mark.parametrize("requested_index", [0, 1])
+@pytest.mark.parametrize("external", [False, True])
+def test_requested_flagged_file_fits_in_either_order(requested_index: int, external: bool) -> None:
+    sizes = [150, 150]
+    sizes[requested_index] = 300
+    requested = f"f{requested_index}.py"
+    fetched = {"other.py": _OTHER} if external else {}
+    block, whole = _recheck_grounding(sizes, fetched, requested={requested: ()})
+
+    assert requested in whole
+    assert "fee_0 = quote" in block and "fee_1 = quote" in block
+    if external:
+        assert "quote = None" in block

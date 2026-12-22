@@ -111,7 +111,7 @@ def excerpt_ranges(
     prologue_end = PROLOGUE_LINES if first is None else min(PROLOGUE_LINES, first - 1)
     ranges: list[tuple[int, int]] = []
     if prologue_end >= 1:
-        ranges.append((1, prologue_end))
+        ranges.append((1, min(total, prologue_end)))
     for line in lines_of_interest:
         span = enclosing_definition(definitions, line)
         if span is None:

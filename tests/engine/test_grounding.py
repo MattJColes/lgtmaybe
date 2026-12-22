@@ -45,6 +45,13 @@ def test_excerpt_ranges_take_the_prologue_and_each_enclosing_span() -> None:
     assert ranges == [(1, 9), (12, 20), (40, 45)]
 
 
+def test_excerpt_ranges_clamp_the_prologue_to_a_short_file() -> None:
+    """A file shorter than the prologue with no definitions must not be read
+    past its end: the audit would fail and keep every finding unchecked."""
+    assert excerpt_ranges([3], [], total=5, window=20) == [(1, 5)]
+    assert excerpt("a\nb\nc\n", [2], [], window=20).body.splitlines()[-1].endswith("c")
+
+
 def test_excerpt_ranges_use_a_window_for_a_module_level_line() -> None:
     ranges = excerpt_ranges([35], _DEFS, total=100, window=3)
     assert (32, 38) in ranges
