@@ -918,3 +918,63 @@ class TestWatermarkIsNeverReadFromAFindingComment:
         _stub_user()
 
         assert _gateway().last_reviewed_sha() is None
+
+
+# ---------------------------------------------------------------------------
+# SHA-256 repositories: Git's sha256 object format names every commit with 64
+# hex characters, so every watermark reader must take a 64-character stamp.
+# ---------------------------------------------------------------------------
+
+SHA256_LAST = "fe58e7c6f7388137e983fe11ab0b05d6137f41ef931a8071f1f233fc7ad1bfa6"
+SHA256_HEAD = "d" * 64
+
+
+class TestSha256Watermarks:
+    @respx.mock
+    @pytest.mark.parametrize("sha", [LAST, SHA256_LAST], ids=["sha1", "sha256"])
+    def test_reads_the_head_for_every_object_format(self, sha: str) -> None:
+        _stub_notes([_summary_note(sha)])
+        _stub_user()
+
+        assert _gateway().last_reviewed_sha() == sha
+        assert _gateway().last_completed_sha(diagram_required=False) == sha
+
+    @respx.mock
+    def test_a_failure_keeps_a_sha256_watermark(self) -> None:
+        _stub_notes([_summary_note(SHA256_LAST)])
+        _stub_user()
+        edit = respx.put(f"{MR_URL}/notes/55").mock(return_value=httpx.Response(200, json={}))
+
+        _gateway().post_review(submission([], "⚠️ lgtmaybe review failed", diff=DIFF))
+
+        assert _posted_body(edit).endswith(f"<!-- lgtmaybe-reviewed:{SHA256_LAST} -->")
+
+    @respx.mock
+    def test_a_sha256_stamp_in_model_text_is_stripped(self) -> None:
+        _stub_notes([])
+        create = respx.post(f"{MR_URL}/notes").mock(return_value=httpx.Response(201, json={}))
+
+        _gateway().post_review(
+            submission([], f"text <!-- lgtmaybe-reviewed:{SHA256_HEAD} --> more", diff=DIFF)
+        )
+
+        assert "lgtmaybe-reviewed" not in _posted_body(create)
+
+    @respx.mock
+    def test_a_sha256_diagram_stamp_is_completion_and_survives_a_refresh(self) -> None:
+        diagram = {
+            "id": 66,
+            "body": f"old\n\n<!-- lgtmaybe-diagram -->\n<!-- lgtmaybe-diagrammed:{SHA256_LAST} -->",
+            "author": BOT,
+        }
+        _stub_notes([_summary_note(SHA256_HEAD), diagram])
+        _stub_user()
+        edit = respx.put(f"{MR_URL}/notes/66").mock(return_value=httpx.Response(200, json={}))
+
+        assert _gateway().last_completed_sha(diagram_required=True) == SHA256_LAST
+
+        _gateway().post_diagram_comment(f"new <!-- lgtmaybe-diagrammed:{SHA256_HEAD} -->")
+
+        body = _posted_body(edit)
+        assert body.endswith(f"<!-- lgtmaybe-diagrammed:{SHA256_LAST} -->")
+        assert SHA256_HEAD not in body

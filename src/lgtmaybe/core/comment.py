@@ -157,9 +157,11 @@ DESCRIBE_MARKER_FAMILY = "lgtmaybe-describe"
 # Completion watermarks driving incremental review, shared by every adapter that
 # offers it so the wire format cannot drift between forges. The review summary
 # carries the last head whose review fully posted; the diagram comment carries
-# the last head whose required overview posted. The capture group is the SHA.
-REVIEWED_MARKER = re.compile(r"<!-- lgtmaybe-reviewed:([0-9a-f]{7,40}) -->")
-DIAGRAMMED_MARKER = re.compile(r"<!-- lgtmaybe-diagrammed:([0-9a-f]{7,40}) -->")
+# the last head whose required overview posted. The capture group is the SHA:
+# 7 hex characters at the shortest, 40 for a SHA-1 commit ID and 64 for a
+# SHA-256 one (a repository in Git's sha256 object format).
+REVIEWED_MARKER = re.compile(r"<!-- lgtmaybe-reviewed:([0-9a-f]{7,64}) -->")
+DIAGRAMMED_MARKER = re.compile(r"<!-- lgtmaybe-diagrammed:([0-9a-f]{7,64}) -->")
 # Beside the review watermark: the `core.diff.diff_fingerprint` of the whole PR
 # diff at that head. A later head with the same fingerprint (a rebase that only
 # moved the PR onto a new base) has nothing new to review.
