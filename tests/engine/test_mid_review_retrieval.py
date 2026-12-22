@@ -32,6 +32,7 @@ from lgtmaybe.core.models import (
 )
 from lgtmaybe.core.ports import Message
 from lgtmaybe.engine import LLMReviewEngine
+from lgtmaybe.engine.compress import count_tokens
 from lgtmaybe.engine.injection import _markers
 from tests.fakes import FakeProvider
 
@@ -777,3 +778,115 @@ class TestOversizedFiles:
         block = str(provider.calls[1]["messages"][-1]["content"])
         assert "[Outline of pkg/service.py" in block
         assert "    value_5 = request.get('field_5', 5) * 3" in block
+
+
+class TestDefinitionsOutsideTheHunk:
+    path = "pkg/backfill.py"
+    ctx = _CTX.model_copy(
+        update={
+            "diff": (
+                "diff --git a/pkg/backfill.py b/pkg/backfill.py\n"
+                "--- a/pkg/backfill.py\n+++ b/pkg/backfill.py\n"
+                "@@ -1,2 +1,2 @@\n def run(run_id):\n-    return False\n"
+                "+    return already_applied(run_id)\n"
+            ),
+        }
+    )
+    head = (
+        "def run(run_id):\n    return already_applied(run_id)\n"
+        "def unrelated():\n    return 'do not repeat'\n" + "\n" * 25 + _LEDGER
+    )
+
+    @pytest.mark.parametrize("need", ["pkg/backfill.py::already_applied", "already_applied"])
+    def test_a_changed_path_can_still_hide_a_definition(self, need: str) -> None:
+        provider = _ScriptedProvider(_needs_json(need), _delta_json(_finding()))
+        # A branch review may have a dirty working tree. Use the reviewed head.
+        fetch = _reader({self.path: self.head.replace("_applied", "_dirty")})
+        engine = LLMReviewEngine(provider, fetch_file=fetch, resolve_symbol=lambda _: [self.path])
+        ctx = self.ctx.model_copy(update={"file_contents": {self.path: self.head}})
+        findings, _ = engine.review(ctx, _correctness_cfg())
+        assert self.path not in fetch.seen
+        assert len(provider.calls) == 2
+        assert len(findings) == 1
+        assert "return run_id in _applied" not in _text(provider.calls[0])
+        assert "return run_id in _applied" in _rerun_block(provider)
+        assert "do not repeat" not in _rerun_block(provider)
+        assert provider.calls[0]["messages"][:2] == provider.calls[1]["messages"][:2]
+
+    @pytest.mark.parametrize(
+        ("suffix", "extra"),
+        [("", ""), ("::run", ""), ("::missing", ""), ("::already_applied", _LEDGER)],
+    )
+    def test_no_repeat_or_whole_file_fallback(self, suffix: str, extra: str) -> None:
+        provider = _ScriptedProvider(_needs_json(self.path + suffix))
+        ctx = self.ctx.model_copy(update={"file_contents": {self.path: self.head + extra}})
+        LLMReviewEngine(provider, fetch_file=_reader({})).review(ctx, _correctness_cfg())
+        assert len(provider.calls) == 1
+
+    def test_external_requests_keep_their_slots(self) -> None:
+        files = {f"ext{i}.py": f"x = {i}\n" for i in range(5)}
+        provider = _ScriptedProvider(
+            _needs_json(self.path + "::already_applied", *files), _delta_json()
+        )
+        fetch = _reader(files)
+        ctx = self.ctx.model_copy(update={"file_contents": {self.path: self.head}})
+        LLMReviewEngine(provider, fetch_file=fetch).review(ctx, _correctness_cfg())
+        assert set(fetch.seen) == set(files)
+        assert "return run_id in _applied" not in _rerun_block(provider)
+
+    def test_a_hidden_definition_is_redacted(self) -> None:
+        secret = "AKIA" + "C" * 16
+        provider = _ScriptedProvider(_needs_json(self.path + "::already_applied"), _delta_json())
+        head = self.head.replace("in _applied", f"in _applied  # {secret}")
+        ctx = self.ctx.model_copy(update={"file_contents": {self.path: head}})
+        LLMReviewEngine(provider, fetch_file=_reader({})).review(ctx, _correctness_cfg())
+        assert "return run_id in _applied" in _rerun_block(provider)
+        assert secret not in _rerun_block(provider)
+
+    def test_a_visible_definition_does_not_use_the_last_slot(self) -> None:
+        other = self.path.replace("backfill", "other")
+        files = {f"ext{i}.py": f"x = {i}\n" for i in range(4)}
+        provider = _ScriptedProvider(
+            _needs_json(*files, other + "::run", self.path + "::already_applied"), _delta_json()
+        )
+        ctx = self.ctx.model_copy(
+            update={
+                "diff": self.ctx.diff.replace("backfill", "other") + self.ctx.diff,
+                "changed_files": [other, self.path],
+                "file_contents": {other: self.head, self.path: self.head},
+            }
+        )
+        LLMReviewEngine(provider, fetch_file=_reader(files)).review(ctx, _correctness_cfg())
+        assert "return run_id in _applied" in _rerun_block(provider)
+
+    def test_hidden_definition_still_has_to_fit(self) -> None:
+        provider = _ScriptedProvider(_needs_json(self.path + "::already_applied"))
+        head = self.head + "    # extra body text\n" * 600 + "    return False\n"
+        ctx = self.ctx.model_copy(update={"file_contents": {self.path: head}})
+        engine = LLMReviewEngine(provider, fetch_file=_reader({}))
+        engine.review(ctx, _correctness_cfg(max_input_tokens=8_000))
+        assert len(provider.calls) == 1
+
+    @pytest.mark.parametrize("external", [(), ("other.py",)])
+    def test_room_for_the_slice_is_not_room_for_the_rerun(self, external: tuple[str, ...]) -> None:
+        # The slice fits the retrieval quarter. Measure the full prompt with
+        # earlier findings so the smaller limit leaves too little for framing.
+        head = self.head.replace("in _applied", "in _applied  #" + " xx" * 700)
+        ctx = self.ctx.model_copy(update={"file_contents": {self.path: head}})
+        local = self.path + "::already_applied"
+
+        def review(needs: tuple[str, ...], limit: int) -> list[list[Message]]:
+            provider = _ScriptedProvider(_needs_json(*needs, findings=[_finding()]), _delta_json())
+            fetch = _reader({"other.py": "status = 'visible'\n"})
+            engine = LLMReviewEngine(provider, fetch_file=fetch)
+            cfg = _correctness_cfg(context_lines=0, max_input_tokens=limit)
+            findings, _ = engine.review(ctx, cfg)
+            assert [f.title for f in findings] == ["re-run corrupts the ledger"]
+            return [c["messages"] for c in provider.calls]
+
+        needs = (local, *external)
+        first, rerun = review(needs, 100_000)
+        assert "return run_id in _applied" in rerun[-1]["content"]
+        limit = sum(count_tokens(m["content"]) for m in rerun) + 100
+        baseline = review(external, limit) if external else [first]
+        assert review(needs, limit) == baseline

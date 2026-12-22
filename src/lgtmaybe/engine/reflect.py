@@ -7,6 +7,7 @@ review calls are, with a lenient parser + keep-all safe default as fallback.
 
 from __future__ import annotations
 
+import ast
 import functools
 import json
 import math
@@ -325,6 +326,7 @@ def reflect_findings(
     resolve_symbol: SymbolResolver | None = None,
     *,
     hop: int = 0,
+    sibling_recheck: bool = False,
     fetched: Mapping[str, str] | None = None,
     scan_hints: Sequence[ToolFinding] = (),
     related_tests: str = "",
@@ -342,7 +344,8 @@ def reflect_findings(
 
     Returns only findings the provider marks as keep=True. If the verdict can't be
     parsed, keeps everything (safe default — better an unfiltered finding than a
-    dropped real one).
+    dropped real one). A newly resolved sibling would otherwise be unresolved,
+    so it needs an explicit verdict even on a later hop.
 
     Bounded retrieval escalation (Track D): when the auditor would drop a finding
     ONLY because it can't see a referenced file, it DEFERS by naming what it needs
@@ -474,6 +477,9 @@ def reflect_findings(
             requested=requested or {},
         )
     except Exception:
+        if sibling_recheck:
+            _log.warning("sibling recheck failed; leaving finding unresolved", exc_info=True)
+            return []
         # If reflection fails (provider error, quota, unparseable output), keep all
         # findings (safe default), each non-broad — never silently drop a real
         # finding, nor tier it as broad. Log the cause: an always-failing reflection
@@ -490,6 +496,9 @@ def reflect_findings(
     requests: dict[int, tuple[str, ...]] = {}
     deferred_needs: list[str] = []
     for i, finding in enumerate(findings):
+        if sibling_recheck and i not in verdicts:
+            _log.warning("sibling recheck returned no verdict; leaving finding unresolved")
+            continue
         verdict = verdicts.get(i, _KEEP_VERDICT)
         if (trace := current_audit.get()) is not None:
             if finding._audit_id is not None and finding.category in _SHADOW_CATEGORIES:
@@ -547,10 +556,19 @@ def reflect_findings(
         newly_fetched: dict[str, str] = {}
         resolved: dict[str, list[str]] = {}
 
+        # A new function cannot be found in the base checkout. Only try a
+        # single unresolved request, so no existing request loses its slot.
+        local: dict[str, str] = {}
+
         def track_symbol(name: str) -> list[str]:
-            assert resolve_symbol is not None
-            resolved[name] = resolve_symbol(name)
-            return resolved[name]
+            paths = resolve_symbol(name) if resolve_symbol is not None else []
+            if not paths and cfg.symbol_resolution and len(deferred_needs) == 1:
+                sibling = _python_sibling(name, deferred[0].path, ctx)
+                if sibling:
+                    local[sibling] = ctx.file_contents[sibling]
+                    paths = [sibling]
+            resolved[name] = paths
+            return paths
 
         modules: dict[str, str] = {}
 
@@ -568,6 +586,10 @@ def reflect_findings(
         in_view = _requested_in_view(deferred, deferred_needs, ctx, grounded_paths, find)
         outlined_before = _outlined(sliced)
         if fetch_file is not None:
+
+            def read(path: str) -> str | None:
+                return local[path] if path in local else fetch_file(path)
+
             sliced = {} if sliced is None else sliced
             # Only the files RENDERED WHOLE into this pass's grounding block count
             # as already seen: ``ctx.file_contents`` lists every reviewable changed
@@ -582,11 +604,11 @@ def reflect_findings(
             newly_fetched = dict(
                 resolve_needs(
                     deferred_needs,
-                    fetch_file,
+                    read,
                     already=grounded_paths | {path for path, names in in_view.items() if names},
                     budget_tokens=budget,
                     max_files=MAX_FETCH_FILES,
-                    resolve_symbol=track_symbol if resolve_symbol is not None else None,
+                    resolve_symbol=track_symbol,
                     resolve_module=track_module,
                     sliced=sliced,
                     outliner=_outliner(own) if hop + 1 < MAX_HOPS else None,
@@ -646,6 +668,7 @@ def reflect_findings(
                     fetch_file,
                     resolve_symbol,
                     hop=hop + 1,
+                    sibling_recheck=sibling_recheck or bool(local.keys() & fresh_paths),
                     fetched=newly_fetched,
                     evidence=owners,
                     scan_hints=scan_hints,
@@ -1289,6 +1312,64 @@ def _outliner(own: set[str]) -> Outliner:
 def _outlined(sliced: Mapping[str, Sequence[str]] | None) -> set[str]:
     """The paths the coverage map records as shown in outline."""
     return {path for path, names in (sliced or {}).items() if OUTLINED in names}
+
+
+def _only_binding(text: str, name: str) -> ast.AST | None:
+    """A single top-level binding, rejecting even possible shadowing in nested scopes."""
+    if not text or len(text) > 100_000:
+        return None
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    found: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.alias):
+            if node.name == "*":
+                return None
+            if (node.asname or node.name.split(".")[0]) == name:
+                found.append(node)
+        elif isinstance(node, ast.arg) and node.arg == name:
+            return None
+        elif isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+            return None
+        elif getattr(node, "name", None) == name or getattr(node, "rest", None) == name:
+            found.append(node)
+    if len(found) == 1:
+        for stmt in tree.body:
+            if stmt is found[0] or isinstance(stmt, ast.ImportFrom) and found[0] in stmt.names:
+                return stmt
+    return None
+
+
+def _python_sibling(name: str, source: str, ctx: PRContext) -> str | None:
+    """Resolve only 'from .module import name' between changed Python heads."""
+    if (
+        not source.endswith(".py")
+        or source not in ctx.changed_files
+        or not name.isidentifier()
+        or name in ctx.file_contents
+    ):
+        return None
+    stmt = _only_binding(ctx.file_contents.get(source, ""), name)
+    if (
+        not isinstance(stmt, ast.ImportFrom)
+        or stmt.level != 1
+        or not stmt.module
+        or "." in stmt.module
+        or not any(a.name == name and not a.asname for a in stmt.names)
+    ):
+        return None
+    module = PurePosixPath(source).with_name(stmt.module)
+    path = str(module.with_suffix(".py"))
+    if (
+        path == source
+        or path not in ctx.changed_files
+        or str(module / "__init__.py") in ctx.changed_files
+    ):
+        return None
+    definition = _only_binding(ctx.file_contents.get(path, ""), name)
+    return path if isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
 
 
 def _import_path(need: str, sources: set[str], ctx: PRContext) -> str | None:
