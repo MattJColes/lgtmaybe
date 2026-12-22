@@ -107,6 +107,8 @@ def file_patch(
     new_path: str | None,
     old_text: str,
     new_text: str,
+    old_mode: str | None = None,
+    new_mode: str | None = None,
 ) -> str:
     """One file's ``git diff`` patch, from its text before and after the change.
 
@@ -117,7 +119,7 @@ def file_patch(
     """
     if old_path is None and new_path is None:
         raise ValueError("a file patch needs at least one path")
-    header = _header(old_path, new_path)
+    header = _header(old_path, new_path, old_mode=old_mode, new_mode=new_mode)
     hunks = list(difflib.unified_diff(_lines(old_text), _lines(new_text), n=_CONTEXT, lineterm=""))[
         2:
     ]  # difflib's own ---/+++ lines; ours carry the a/ b/ prefixes git uses

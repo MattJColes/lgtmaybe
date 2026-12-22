@@ -25,6 +25,7 @@ PR_NUMBER = 7
 TOKEN = "gitea_test_token"
 
 API = f"https://{HOST}/api/v1/repos/{REPO}"
+COMPARE = f"{API}/compare/base123...head456"
 PR_URL = f"{API}/pulls/{PR_NUMBER}"
 # The login conftest's identity fixture answers for `GET /api/v1/user`.
 BOT = "lgtmaybe-bot"
@@ -56,9 +57,7 @@ def _stub_context_routes() -> None:
     """The read routes get_pr_context needs, in first-match order."""
     respx.get(f"{PR_URL}.diff").mock(return_value=httpx.Response(200, text=DIFF))
     respx.get(PR_URL).mock(return_value=httpx.Response(200, json=PR_DETAIL))
-    respx.route(method="GET", url__startswith=f"{PR_URL}/files").mock(
-        return_value=httpx.Response(200, json=[{"filename": "app.py"}])
-    )
+    respx.get(COMPARE).mock(return_value=httpx.Response(200, text=DIFF))
     respx.route(method="GET", url__startswith=f"{PR_URL}/commits").mock(
         return_value=httpx.Response(200, json=[{"commit": {"message": "add a thing\n\nbody"}}])
     )
@@ -79,17 +78,11 @@ class TestGetPRContext:
         assert ctx.changed_files == ["app.py"]
 
     @respx.mock
-    def test_lists_every_file_when_the_server_caps_pages_below_the_limit(self) -> None:
-        # MAX_RESPONSE_ITEMS = 30: every page is shorter than the limit=50 asked.
+    def test_lists_every_file_in_the_raw_comparison(self) -> None:
         _stub_context_routes()
         names = [f"f{i}.py" for i in range(80)]
-
-        def files_page(request: httpx.Request) -> httpx.Response:
-            start = (int(request.url.params["page"]) - 1) * 30
-            rows = [{"filename": n} for n in names[start : start + 30]]
-            return httpx.Response(200, json=rows, headers={"X-Total-Count": "80"})
-
-        respx.route(method="GET", url__startswith=f"{PR_URL}/files").mock(side_effect=files_page)
+        diff = "".join(DIFF.replace("app.py", name) for name in names)
+        respx.get(COMPARE).mock(return_value=httpx.Response(200, text=diff))
 
         ctx = _gateway(httpx.Client()).get_pr_context()
 
@@ -1147,3 +1140,123 @@ class TestResolveOnFix:
         gateway.post_review(submission([], "👍 LGTM!", diff=DIFF, completed_sha=ctx.head_sha))
 
         assert not resolve.called
+
+
+@respx.mock
+def test_restored_head_reads_the_captured_comparison() -> None:
+    _stub_context_routes()
+    respx.get(COMPARE, params={"output": "diff"}).mock(return_value=httpx.Response(200, text=DIFF))
+    respx.get(f"{PR_URL}.diff").mock(return_value=httpx.Response(200, text="intervening"))
+    assert _gateway(httpx.Client()).get_pr_context().diff == DIFF
+
+
+@respx.mock
+def test_partial_comparison_fails_before_review() -> None:
+    _stub_context_routes()
+    respx.get(PR_URL).mock(return_value=httpx.Response(200, json={**PR_DETAIL, "changed_files": 2}))
+    respx.get(COMPARE).mock(return_value=httpx.Response(200, text=DIFF))
+    with pytest.raises(RuntimeError, match="incomplete"):
+        _gateway(httpx.Client()).get_pr_context()
+
+
+def _legacy_comparison():
+    _stub_context_routes()
+    respx.get(PR_URL).mock(
+        return_value=httpx.Response(200, json={**PR_DETAIL, "merge_base": "ancestor"})
+    )
+    respx.get(COMPARE).mock(return_value=httpx.Response(200, json={"commits": []}))
+
+    def entry(path, sha):
+        return {"path": path, "sha": sha, "type": "blob", "mode": "100644"}
+
+    respx.get(f"{API}/git/trees/ancestor").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "tree": [entry("app.py", "old"), entry("gone.py", "old")],
+                "total_count": 2,
+                "truncated": False,
+            },
+        )
+    )
+    respx.get(f"{API}/git/trees/head456").mock(
+        side_effect=[
+            httpx.Response(
+                200, json={"tree": [entry("app.py", "new")], "total_count": 2, "truncated": True}
+            ),
+            httpx.Response(
+                200, json={"tree": [entry("extra.py", "new")], "total_count": 2, "truncated": False}
+            ),
+        ]
+    )
+    respx.get(f"{API}/git/blobs/old").mock(
+        return_value=httpx.Response(200, json={"content": "b2xkCg==", "size": 4, "sha": "old"})
+    )
+    respx.get(f"{API}/git/blobs/new").mock(
+        return_value=httpx.Response(200, json={"content": "bmV3Cg==", "size": 4, "sha": "new"})
+    )
+
+
+@respx.mock
+def test_legacy_comparison_uses_paginated_merge_base_and_head_trees() -> None:
+    _legacy_comparison()
+    ctx = _gateway(httpx.Client()).get_pr_context()
+    assert ctx.changed_files == ["app.py", "extra.py", "gone.py"]
+    assert "-old\n+new" in ctx.diff
+    assert "+++ /dev/null" in ctx.diff
+    assert "new file mode" in ctx.diff
+
+
+@respx.mock
+def test_legacy_comparison_rejects_an_incomplete_tree() -> None:
+    _legacy_comparison()
+    respx.get(f"{API}/git/trees/head456").mock(
+        return_value=httpx.Response(200, json={"tree": [], "total_count": 2, "truncated": False})
+    )
+    with pytest.raises(RuntimeError, match="incomplete"):
+        _gateway(httpx.Client()).get_pr_context()
+
+
+@respx.mock
+def test_legacy_comparison_fails_on_short_blob() -> None:
+    _legacy_comparison()
+    respx.get(f"{API}/git/blobs/new").mock(
+        return_value=httpx.Response(200, json={"content": "", "size": 4, "sha": "new"})
+    )
+    with pytest.raises(RuntimeError, match="incomplete"):
+        _gateway(httpx.Client()).get_pr_context()
+
+
+@respx.mock
+def test_legacy_comparison_preserves_executable_mode_and_binary_changes() -> None:
+    _legacy_comparison()
+    respx.get(f"{API}/git/trees/head456").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "tree": [
+                    {"path": "app.py", "sha": "old", "mode": "100755"},
+                    {"path": "extra.bin", "sha": "binary", "mode": "100644"},
+                ],
+                "total_count": 2,
+                "truncated": False,
+            },
+        )
+    )
+    respx.get(f"{API}/git/blobs/binary").mock(
+        return_value=httpx.Response(200, json={"content": "AA==", "size": 1, "sha": "binary"})
+    )
+    ctx = _gateway(httpx.Client()).get_pr_context()
+    assert "old mode 100644\nnew mode 100755" in ctx.diff
+    assert "Binary files /dev/null and b/extra.bin differ" in ctx.diff
+
+
+@respx.mock
+def test_legacy_comparison_reads_shared_blobs_once() -> None:
+    _legacy_comparison()
+    reads = respx.get(f"{API}/git/blobs/new").mock(
+        return_value=httpx.Response(200, json={"content": "bmV3Cg==", "size": 4, "sha": "new"})
+    )
+    ctx = _gateway(httpx.Client()).get_pr_context()
+    assert ctx.diff.count("+new\n") == 2
+    assert reads.call_count == 1

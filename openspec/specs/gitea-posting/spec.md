@@ -24,8 +24,10 @@ scheme, host and port from the pull request URL.
 
 #### Scenario: the head moves while the diff is fetched
 - **WHEN** a push lands between the metadata read and the diff or file list
-- **THEN** the adapter fetches them again, raising after three attempts. A push
-  undone before the second metadata read is not detected
+- **THEN** the adapter fetches them again, raising after three attempts. The comparison
+  SHALL use captured commits even if a push is undone before the next read.
+  On servers returning only comparison metadata the adapter SHALL compare
+  the complete merge-base and head trees and read changed blobs by ID.
 
 ### Requirement: The summary lives in an editable comment
 
@@ -79,8 +81,8 @@ rather than posted on a line the reviewer cannot stand behind.
 
 The adapter SHALL declare only the optional capability protocols Gitea can
 actually serve. Incremental review and validated thread resolution SHALL NOT be
-claimed — Gitea's compare endpoint returns commit metadata rather than a unified
-diff, and it cannot reply in a review thread — so a caller degrades to a full
+claimed — older Gitea servers return only comparison metadata, and Gitea
+cannot reply in a review thread — so a caller degrades to a full
 review instead of calling a method that cannot work.
 <!-- anchor: gitea.capabilities -->
 
