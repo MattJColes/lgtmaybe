@@ -268,6 +268,11 @@ lockfile joins the lockfile set rather than the generated-path patterns.
 - **WHEN** the PR changes `uv.lock`
 - **THEN** it is skipped and never counts against `max_files`
 
+#### Scenario: a source file is shown only as binary
+- **WHEN** a reviewable file's patch holds a binary marker instead of hunks, and
+  its extension is not an expected binary format
+- **THEN** the summary names it as not reviewed; the run stays complete
+
 ### Requirement: Labels touch only our own families
 
 Labels SHALL derive from data the review already computed — with `pr_labels`

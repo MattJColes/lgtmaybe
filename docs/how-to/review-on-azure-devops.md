@@ -185,6 +185,7 @@ Its limits and failure handling:
 
 - Lockfiles, vendored and binary files are listed as changed but never fetched.
 - A file side over 1 MB is treated like a binary.
+- The summary names a changed source file shown as binary as not reviewed.
 - A pull request changing more than 300 files is not reviewed. lgtmaybe says so
   instead of reviewing part of it.
 - When Azure DevOps reports no merge base for the pull request, the same

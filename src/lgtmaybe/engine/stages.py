@@ -34,7 +34,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import NamedTuple
 
-from lgtmaybe.core.diff import is_reviewable
+from lgtmaybe.core.diff import hides_content, is_reviewable
 from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -462,6 +462,9 @@ class FilteredFiles(NamedTuple):
     patches: list[_Patch]
     #: Paths over ``max_file_diff_lines``, named in the summary.
     oversized: list[str]
+    #: Paths kept in ``patches`` whose content the diff does not show, named in
+    #: the summary.
+    binary_only: list[str]
 
 
 def filter_files(diff: str, ctx: PRContext, cfg: ReviewConfig) -> FilteredFiles:
@@ -493,7 +496,10 @@ def filter_files(diff: str, ctx: PRContext, cfg: ReviewConfig) -> FilteredFiles:
                 kept.append((path, patch))
             else:
                 oversized.append(path)
-    return FilteredFiles(kept, oversized)
+        # Kept in the review, so scanner hints on the file's head text still
+        # reach a lens, but no lens sees its code.
+        binary_only = [path for path, patch in kept if hides_content(path, patch)]
+    return FilteredFiles(kept, oversized, binary_only)
 
 
 class ScanOutcome(NamedTuple):
