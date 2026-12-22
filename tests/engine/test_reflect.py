@@ -2809,6 +2809,7 @@ def _recheck_grounding(
     fetched: dict[str, str],
     *,
     requested: dict[str, tuple[str, ...]] | None = None,
+    first: dict[str, object] | None = None,
 ) -> tuple[str, set[str]]:
     """The grounding block for one mid-file finding in each of ``f0.py``, ``f1.py``…"""
     files: dict[str, str] = {}
@@ -2820,6 +2821,7 @@ def _recheck_grounding(
         findings.append(
             _HIGH.model_copy(update={"path": f"f{i}.py", "line": size // 2 + 1, "anchored": True})
         )
+    findings[0] = findings[0].model_copy(update=first or {})
     return _grounding_block(
         findings,
         _CTX.model_copy(update={"file_contents": files}),
@@ -2862,3 +2864,30 @@ def test_the_fetch_reserve_never_squeezes_a_flagged_file_the_deferral_asked_for(
     requested = {"f0.py": ()} if how == "requested" else None
     _, whole = _recheck_grounding([300], fetched, requested=requested)
     assert whole == {"f0.py"}
+
+
+@pytest.mark.parametrize(
+    "untrusted", [{"anchored": False}, {"side": "LEFT"}, {"line": 9_999}], ids=str
+)
+@pytest.mark.parametrize("sizes", [[350], [230, 100]])
+def test_no_room_is_held_when_a_flagged_line_cannot_be_trusted(
+    sizes: list[int], untrusted: dict[str, object]
+) -> None:
+    """With no line to centre an excerpt on, a squeezed file is cut in the
+    middle and can lose the flagged code, so the file stays whole."""
+    block, whole = _recheck_grounding(sizes, {"other.py": _OTHER}, first=untrusted)
+    assert "f0.py" in whole
+    assert [i for i in range(len(sizes)) if f"fee_{i} = quote" not in block] == []
+
+
+def test_a_small_fetch_is_still_shown_when_a_flagged_line_cannot_be_trusted() -> None:
+    block, whole = _recheck_grounding(
+        [350], {"other.py": "quote = None\n"}, first={"anchored": False}
+    )
+    assert whole == {"f0.py"}
+    assert "quote = None" in block
+
+
+def test_a_flagged_file_the_deferral_asked_for_does_not_hold_room_for_later_ones() -> None:
+    _, whole = _recheck_grounding([200, 200], {"other.py": _OTHER}, requested={"f0.py": ()})
+    assert "f0.py" in whole

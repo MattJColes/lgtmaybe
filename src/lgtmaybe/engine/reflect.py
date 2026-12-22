@@ -1048,27 +1048,36 @@ def _grounding_block(
     # On a recheck, hold back room for the code the deferral asked for (up to
     # half the budget), or a flagged file that fills the budget crowds it out
     # and the recheck repeats the first prompt (#1042). A flagged file the
-    # deferral asked for is requested code too, so the reserve never squeezes
-    # it. The first pass fetched nothing, so it reserves nothing.
+    # deferral asked for is requested code too, so the reserve gives way to it.
+    # None is held when a flagged line cannot be trusted: with nothing to centre
+    # an excerpt on, a squeezed file is cut in the middle and can lose the
+    # flagged code. The first pass fetched nothing, so it reserves nothing.
     pending = sum(
         count_tokens(neutralise(redact(text)))
         for path, text in fetched.items()
         if text and path not in shown_fetch
     )
     sizes = {path: count_tokens(neutralise(redacted)) for path, redacted in head.items()}
-    asked = sum(size for path, size in sizes.items() if path in shown_fetch or path in requested)
-    reserve = min(pending, budget_tokens // 2, max(0, budget_tokens - asked))
+    asked = head.keys() & (shown_fetch | requested.keys())
+    room = max(0, budget_tokens - sum(sizes[path] for path in asked))
+    sliceable = all(
+        _slice_lines(by_path[path], len(file_lines(redacted))) is not None
+        for path, redacted in head.items()
+    )
+    reserve = min(pending, budget_tokens // 2, room) if sliceable else 0
 
     remaining = budget_tokens - reserve
     blocks: list[str] = []
     whole: set[str] = set()
     excerpted = False
     for i, (path, redacted) in enumerate(head.items(), start=1):
-        asked_whole = path in shown_fetch
         # With room held back, each flagged file leaves the later ones what they
         # need, up to an even share, so the squeeze never lands on the last one.
+        # One the deferral asked for takes what it needs first.
         later = list(sizes.values())[i:]
-        hold = min(sum(later), remaining * len(later) // (len(later) + 1)) if reserve else 0
+        hold = 0
+        if reserve and path not in asked:
+            hold = min(sum(later), remaining * len(later) // (len(later) + 1))
         rendered = _file_block(
             path,
             redacted,
@@ -1076,7 +1085,7 @@ def _grounding_block(
             remaining - hold,
             window=window,
             find_definitions=find_definitions,
-            prefer_whole=asked_whole or path in requested,
+            prefer_whole=path in asked,
             names=requested.get(path, ()),
         )
         if rendered is None:
