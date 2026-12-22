@@ -236,9 +236,15 @@ def _resolve_spec(cfg: ReviewConfig, ctx: PRContext, root: Path) -> _SpecContext
         root=root,
         head_texts=ctx.file_contents,
         budget_tokens=budget,
+        local=ctx.is_local,
     )
     unfit = specs.unfit_bundles(
-        selected, contents, root=root, head_texts=ctx.file_contents, budget_tokens=budget
+        selected,
+        contents,
+        root=root,
+        head_texts=ctx.file_contents,
+        budget_tokens=budget,
+        local=ctx.is_local,
     )
     if unfit:
         _log.warning(
@@ -788,14 +794,14 @@ def batch_patches(
         )
 
 
-def directory_context(cfg: ReviewConfig, root: Path) -> dict[str, str]:
+def directory_context(cfg: ReviewConfig, root: Path, *, local: bool = True) -> dict[str, str]:
     """Stage 4b: the directory-rule context files, read once for the whole review."""
     # 4b. Directory-scoped context files, read ONCE for the whole review from
     #     the checked-out workspace (trusted base content — never the PR
     #     head, which is why no gateway fetcher is involved). Which of them
     #     a given batch actually sees is decided per batch.
     with profiler.stage("directory_context"):
-        return load_context_files(cfg, root) if cfg.directory_rules else {}
+        return load_context_files(cfg, root, local=local) if cfg.directory_rules else {}
 
 
 class UnbatchedHints(NamedTuple):

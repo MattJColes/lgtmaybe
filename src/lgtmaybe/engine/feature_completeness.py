@@ -49,6 +49,7 @@ from .compress import count_tokens
 from .injection import wrap_sibling_sites
 from .redact import redact
 from .related_tests import is_test_path
+from .worktree import readable_filter
 
 _log = get_logger(__name__)
 
@@ -330,7 +331,13 @@ def _walk(
     max_seconds: float,
     clock: Callable[[], float],
 ) -> Iterator[tuple[str, str]]:
-    """``(relative path, text)`` of each candidate file, sorted, within the caps."""
+    """``(relative path, text)`` of each candidate file, sorted, within the caps.
+
+    Ignored files are skipped: a local review walks the developer's own
+    checkout, and the excerpts go to the model.
+    """
+    root = root.resolve()
+    readable = readable_filter(root)
     started = clock()
     files = 0
     read = 0
@@ -347,6 +354,8 @@ def _walk(
         for name in sorted(names):
             rel = f"{prefix}{name}"
             if not is_reviewable(rel) or is_test_path(rel) or _is_changelog(rel) or excluded(rel):
+                continue
+            if not readable(root / rel):
                 continue
             if files >= max_files or read >= max_bytes or clock() - started > max_seconds:
                 _log.info(
