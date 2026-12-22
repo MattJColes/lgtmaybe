@@ -77,24 +77,34 @@ def _resolve(root: Path, path: str) -> Path | None:
         return None
 
 
-def readable_filter(root: Path) -> Callable[[Path], bool]:
+def readable_filter(
+    root: Path, *, remaining: Callable[[], float] | None = None
+) -> Callable[[Path], bool]:
     """Whether the file at a resolved path under *root* may be read.
 
     Git is asked once, on first use, however many files are then checked.
     Outside a git repository there are no ignore rules, so everything under
     *root* but git metadata qualifies. Inside one that git cannot list, nothing
-    does, because there is no telling what is ignored.
+    does, because there is no telling what is ignored. *remaining* gives the
+    seconds a caller on a time budget has left, which then caps each git command.
     """
+
+    def git(*args: str) -> bytes | None:
+        left = _GIT_TIMEOUT if remaining is None else min(_GIT_TIMEOUT, remaining())
+        return _git(root, *args, timeout=left) if left > 0 else None
 
     @functools.cache
     def listing() -> tuple[frozenset[str] | None, list[Path]]:
         """The readable paths (None outside a repository) and git directories."""
-        tracked = _git(root, "ls-files", "-z", "--cached", "--recurse-submodules")
-        untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard")
-        git_dirs = _git(root, "rev-parse", "--git-dir", "--git-common-dir")
+        # GIT_DIR can name a repository that leaves no ``.git`` in the tree.
+        if "GIT_DIR" not in os.environ and not any(
+            (folder / ".git").exists() for folder in (root, *root.parents)
+        ):
+            return None, []
+        tracked = git("ls-files", "-z", "--cached", "--recurse-submodules")
+        untracked = git("ls-files", "-z", "--others", "--exclude-standard")
+        git_dirs = git("rev-parse", "--git-dir", "--git-common-dir")
         if tracked is None or untracked is None or git_dirs is None:
-            if not any((folder / ".git").exists() for folder in (root, *root.parents)):
-                return None, []
             _log.warning("git could not list the repository; not reading its files")
             return frozenset(), []
         names = frozenset(
@@ -124,11 +134,11 @@ def readable_filter(root: Path) -> Callable[[Path], bool]:
     return visible
 
 
-def _git(root: Path, *args: str) -> bytes | None:
+def _git(root: Path, *args: str, timeout: float) -> bytes | None:
     """A git command's raw output, or None when it cannot answer."""
     try:
         return subprocess.run(
-            ["git", *args], cwd=root, check=True, capture_output=True, timeout=_GIT_TIMEOUT
+            ["git", *args], cwd=root, check=True, capture_output=True, timeout=timeout
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return None

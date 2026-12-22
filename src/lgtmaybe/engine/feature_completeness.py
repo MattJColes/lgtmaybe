@@ -337,8 +337,12 @@ def _walk(
     checkout, and the excerpts go to the model.
     """
     root = root.resolve()
-    readable = readable_filter(root)
-    started = clock()
+    deadline = clock() + max_seconds
+
+    def remaining() -> float:
+        return deadline - clock()
+
+    readable = readable_filter(root, remaining=remaining)
     files = 0
     read = 0
     for current, dirs, names in os.walk(root):
@@ -355,14 +359,15 @@ def _walk(
             rel = f"{prefix}{name}"
             if not is_reviewable(rel) or is_test_path(rel) or _is_changelog(rel) or excluded(rel):
                 continue
-            if not readable(root / rel):
-                continue
-            if files >= max_files or read >= max_bytes or clock() - started > max_seconds:
+            # Before the visibility check, so ignored files use up the time too.
+            if files >= max_files or read >= max_bytes or remaining() <= 0:
                 _log.info(
                     "feature-completeness scan stopped at its cap",
                     extra={"files": files, "bytes": read},
                 )
                 return
+            if not readable(root / rel):
+                continue
             path = Path(current) / name
             try:
                 size = path.stat().st_size

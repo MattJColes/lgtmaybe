@@ -9,12 +9,14 @@ included.
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from lgtmaybe.core.models import DirectoryRule, PRContext, ReviewConfig
-from lgtmaybe.engine import LLMReviewEngine, related_tests
+from lgtmaybe.engine import LLMReviewEngine, feature_completeness, related_tests, worktree
 from lgtmaybe.engine.directory import load_context_files
 from lgtmaybe.engine.feature_completeness import Member, NewMember, find_sites
 from lgtmaybe.engine.specs import SpecBundle, SpecSystem, load_spec_files
@@ -64,6 +66,96 @@ def test_sibling_sites_skip_ignored_files(repo: Path) -> None:
     sites = find_sites([member], repo, changed_files=("providers.py",))
 
     assert [site.path for site in sites] == ["registry.py"]
+
+
+class _Clock:
+    now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_slow_git_listing_stays_inside_the_scan_budget(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(repo, "registry.py", "".join(f"{name} = 1\n" for name in SIBLINGS))
+    member = NewMember(
+        member=Member("zai", "zai"),
+        path="providers.py",
+        line=1,
+        siblings=tuple(Member(n, n) for n in SIBLINGS),
+    )
+    clock = _Clock()
+    timeouts: list[float] = []
+    real_run = subprocess.run
+
+    def slow_run(argv: list[str], *, timeout: float, **kwargs: Any) -> Any:
+        """Git that needs four seconds per command."""
+        timeouts.append(timeout)
+        clock.now += min(4.0, timeout)
+        if timeout < 4.0:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return real_run(argv, timeout=60, **kwargs)
+
+    monkeypatch.setattr(worktree.subprocess, "run", slow_run)
+
+    sites = find_sites([member], repo, changed_files=(), max_seconds=5.0, clock=clock)
+
+    assert sites == []
+    assert timeouts == [5.0, 1.0]
+    assert clock.now == 5.0
+
+
+def test_a_git_timeout_is_not_taken_for_a_folder_without_a_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GIT_DIR`` can name a repository that leaves no ``.git`` in the tree."""
+    _write(tmp_path, "notes.py", "x = 1\n")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere"))
+
+    def hang(argv: list[str], *, timeout: float, **_kwargs: Any) -> Any:
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(worktree.subprocess, "run", hang)
+    target = tmp_path.resolve() / "notes.py"
+
+    assert not worktree.readable_filter(tmp_path.resolve())(target)
+    assert not worktree.readable_filter(tmp_path.resolve(), remaining=lambda: 0.0)(target)
+
+
+def test_ignored_files_count_against_the_scan_budget(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "".join(f"{name} = 1\n" for name in SIBLINGS)
+    for i in range(10):
+        _write(repo, f"local_{i}.py", text)
+    _write(repo, "registry.py", text)
+    member = NewMember(
+        member=Member("zai", "zai"),
+        path="providers.py",
+        line=1,
+        siblings=tuple(Member(n, n) for n in SIBLINGS),
+    )
+    clock = _Clock()
+    checked: list[str] = []
+    real_filter = worktree.readable_filter
+
+    def slow_filter(root: Path, **kwargs: Any) -> Callable[[Path], bool]:
+        readable = real_filter(root, **kwargs)
+
+        def check(target: Path) -> bool:
+            checked.append(target.name)
+            clock.now += 2.0
+            return readable(target)
+
+        return check
+
+    monkeypatch.setattr(feature_completeness, "readable_filter", slow_filter)
+
+    sites = find_sites([member], repo, changed_files=(), max_seconds=5.0, clock=clock)
+
+    assert sites == []
+    assert len(checked) == 3
 
 
 def test_the_related_tests_reader_withholds_ignored_files(repo: Path) -> None:
