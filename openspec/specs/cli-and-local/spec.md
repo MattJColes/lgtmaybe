@@ -265,6 +265,12 @@ defaults; the default `.lgtmaybe.yml` probe stays lenient when absent.
 - **THEN** it is refused with one line naming the key and the value, and the
   stored file is left unchanged
 
+#### Scenario: repository file chooses where a credential goes
+- **WHEN** `review`, `diagram` or `mcp` take `api_base` from the probed
+  `.lgtmaybe.yml`, a credential would ride with it, and no flag, provider
+  endpoint variable, user config or `--config` names it
+- **THEN** stop before any model call, naming the file and the endpoint
+
 #### Scenario: nothing configured on a fresh install
 - **WHEN** `lgtmaybe review` runs with no flag, repo file, or user config
   naming a provider and model

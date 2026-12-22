@@ -38,6 +38,8 @@ anywhere.
 - **Pick the provider and model once.** Run `lgtmaybe config init` to save a
   default provider and model in your user config, or put them in the repo's
   [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md), or pass them as hook `args`.
+- **Name a custom endpoint yourself.** The hook will not send your key to an
+  [`api_base` that only the repository file names](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
 - **pre-commit 3.2.0 or later.** The hooks use the `pre-commit` and `pre-push`
   stage names, which arrived in that release.
 
