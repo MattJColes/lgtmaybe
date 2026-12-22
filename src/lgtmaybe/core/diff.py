@@ -35,7 +35,7 @@ from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 
-from lgtmaybe.core.diffparse import parse_hunk_header, walk_diff
+from lgtmaybe.core.diffparse import parse_hunk_header, patch_header, walk_diff
 
 # ---------------------------------------------------------------------------
 # Diff fingerprint
@@ -280,6 +280,62 @@ def is_reviewable(path: str) -> bool:
     return not any(fnmatchcase(path, pattern) for pattern in _SKIP_GLOB_PATTERNS)
 
 
+# Binary formats the skip filter lets through, whose "binary" rendering is what a
+# reader expects. Only the not-reviewed notice consults this: the files are
+# still reviewed as before.
+_EXPECTED_BINARY_EXTENSIONS = frozenset(
+    {
+        # Images
+        ".avif",
+        ".heic",
+        ".heif",
+        ".icns",
+        ".psd",
+        ".tif",
+        # Archives
+        ".br",
+        ".lz4",
+        ".tbz2",
+        ".tgz",
+        ".txz",
+        ".whl",
+        ".zst",
+        # Media and fonts
+        ".aac",
+        ".flac",
+        ".m4a",
+        ".m4v",
+        ".opus",
+        ".otf",
+        ".ttc",
+        ".webm",
+        # Office documents
+        ".docx",
+        ".odp",
+        ".ods",
+        ".odt",
+        ".pptx",
+        ".xlsx",
+    }
+)
+
+# Lines that stand where the hunks of a binary file would be. Every line inside a
+# hunk carries a ``+``, ``-`` or space prefix, so file content cannot match.
+_BINARY_MARKER = re.compile(r"^(?:Binary files .+ differ|GIT binary patch)$", re.MULTILINE)
+
+
+def hides_content(path: str, patch: str) -> bool:
+    """Whether one file's *patch* withholds content a reader would expect to see.
+
+    git calls a file binary because of what is in it (a single NUL byte is
+    enough) or because ``.gitattributes`` says so, so a source file can arrive
+    with none of its code. Images, archives and the like are expected to.
+    """
+    if PurePosixPath(path).suffix.lower() in _EXPECTED_BINARY_EXTENSIONS:
+        return False
+    return _BINARY_MARKER.search(patch) is not None
+
+
 def is_scannable_manifest(path: str) -> bool:
     """Whether *path* is a dependency manifest or lockfile worth scanning.
 
@@ -300,7 +356,14 @@ def is_deleted_patch(patch: str) -> bool:
     Read from the new side being ``/dev/null`` or from git's ``deleted file
     mode`` line, which is the only sign for an empty or binary file.
     """
-    return "\n+++ /dev/null" in patch or "\ndeleted file mode" in patch
+    header = patch_header(patch)
+    return "\n+++ /dev/null" in header or "\ndeleted file mode" in header
+
+
+def is_added_patch(patch: str) -> bool:
+    """Whether one file's *patch* adds the file."""
+    header = patch_header(patch)
+    return "\n--- /dev/null" in header or "\nnew file mode" in header
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +406,7 @@ def reverse_patch(head: str, patch: str) -> str | None:
     patch). Guessing a base would invent a change the PR never made. A patch with
     no hunks (a pure rename or mode change) leaves the text as it was.
     """
-    if "\n--- /dev/null" in patch or "\nnew file mode" in patch:
+    if is_added_patch(patch):
         return None
     head_lines = head.removesuffix("\n").split("\n") if head else []
     base: list[str] = []

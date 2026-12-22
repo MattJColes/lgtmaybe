@@ -15,7 +15,7 @@ from pathlib import Path
 from lgtmaybe.core.diff import is_reviewable, is_scannable_manifest
 from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.models import PRContext
-from lgtmaybe.engine.retrieve import local_file_fetcher
+from lgtmaybe.engine.worktree import worktree_file_fetcher
 
 # `git diff` over a large working tree (or a repo whose objects are cold) can
 # take a while; the timeout only caps a hung git, never a slow one.
@@ -156,7 +156,9 @@ def local_file_reader(cwd: Path | None = None) -> Callable[[str], str | None]:
     safe to read directly, no untrusted PR content), or None when the file is
     missing or unreadable. Lets the local CLI resolve a deferred reflection verdict
     the same way the GitHub gateway does, and finally gives local reviews grounding
-    content. Paths that escape the repo root are refused.
+    content. Paths that escape the repo root are refused, and so are git metadata
+    and files git ignores (see ``engine.worktree``): a model steered by the diff
+    chooses some of these paths, and the branch under review can commit a symlink.
 
     ``cwd`` is the root to resolve against, used verbatim — the eval harness
     points it at a fixture corpus that is not a repo of its own. Omitting it
@@ -164,7 +166,7 @@ def local_file_reader(cwd: Path | None = None) -> Callable[[str], str | None]:
     process's directory: the paths handed to the reader are repo-relative,
     because that is what git reports wherever it runs.
     """
-    fetch = local_file_fetcher(Path(cwd) if cwd is not None else local_repo_root())
+    fetch = worktree_file_fetcher(Path(cwd) if cwd is not None else local_repo_root())
 
     def read(path: str) -> str | None:
         try:

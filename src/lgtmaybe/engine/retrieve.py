@@ -55,15 +55,13 @@ MAX_FETCH_FILES = 5
 def local_file_fetcher(root: Path) -> FileFetcher:
     """A ``FileFetcher`` reading files out of the workspace under *root*.
 
-    The lenses that read committed context rather than PR content — directory
-    rules and the spec lens — both need exactly this: read a repository-relative
-    path, return None when it isn't readable. Written once here, beside the
-    resolver that consumes it, because two copies of a containment check are two
-    places for it to drift.
+    Read a repository-relative path, return None when it isn't readable. Written
+    once here, beside the resolver that consumes it, because two copies of a
+    containment check are two places for it to drift.
 
-    Config naming these paths is trusted, so the containment check is defence in
-    depth: two cheap lines that keep a stray ``../`` from ever reaching outside
-    the repository being reviewed.
+    Containment is the only rule it applies: it reads ignored files and git
+    metadata too. A caller that puts the text in a prompt takes one of the
+    fetchers in ``engine.worktree``, which wrap this one.
     """
     resolved_root = root.resolve()
 

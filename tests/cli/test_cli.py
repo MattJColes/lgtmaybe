@@ -11,6 +11,7 @@ import lgtmaybe.review as review_module
 from lgtmaybe.cli import RuntimeOptions, build_review_context, main
 from lgtmaybe.core.models import PRContext, ReviewConfig, ReviewFinding
 from lgtmaybe.engine import INCOMPLETE_MARKER
+from lgtmaybe.engine.notices import DEPENDENCY_SCAN_FAILED
 from lgtmaybe.review import run_review
 from tests.fakes import FakeEngine, FakeGitHub, FakeProvider
 
@@ -145,6 +146,23 @@ class TestReviewCommandLocal:
         assert result.exit_code == 0, result.output
         json.loads(result.stdout)
         assert "results may be incomplete" in result.stderr
+
+    @pytest.mark.parametrize("fmt", ["json", "sarif"])
+    def test_a_failed_dependency_scan_is_reported_on_stderr(self, monkeypatch, fmt):
+        class _ScanFailedEngine(FakeEngine):
+            def review(self, ctx: PRContext, cfg: ReviewConfig) -> tuple[list[ReviewFinding], str]:
+                findings, summary = super().review(ctx, cfg)
+                return findings, f"{summary}\n{DEPENDENCY_SCAN_FAILED}, so check it"
+
+        _patch_local(monkeypatch, _ScanFailedEngine(FakeProvider()))
+
+        result = CliRunner().invoke(
+            main, ["review", "--provider", "ollama", "--model", "llama3", "--format", fmt]
+        )
+
+        assert result.exit_code == 0, result.output
+        json.loads(result.stdout)
+        assert "dependency scan failed" in result.stderr
 
     def test_format_agent_outputs_correction_instructions(self, monkeypatch):
         """`review --format agent` emits directive instructions for an AI to apply."""
@@ -380,6 +398,25 @@ class TestReviewFailOnLocal:
         assert "provider exploded" in result.output
 
 
+def test_the_incomplete_notice_on_stderr_carries_no_control_characters(monkeypatch):
+    """With --format json the summary goes to stderr, which is still a terminal."""
+    import lgtmaybe.cli as cli_module
+    from lgtmaybe.engine import INCOMPLETE_MARKER
+
+    summary = f"lens failed: \x1b]0;owned\x07boom {INCOMPLETE_MARKER}"
+    monkeypatch.setattr(cli_module, "run_local_review", lambda *a, **k: ([], summary))
+
+    result = CliRunner().invoke(
+        main,
+        ["review", "--format", "json", "--provider", "ollama", "--model", "llama3"],
+        color=True,
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "lens failed: ]0;ownedboom" in result.stderr
+    assert not {"\x1b", "\x07"} & set(result.stderr)
+
+
 class TestDiagramCommand:
     def _patch_diagram_provider(self, monkeypatch):
         import lgtmaybe.cli as cli_module
@@ -440,6 +477,30 @@ class TestDiagramCommand:
         )
         monkeypatch.setattr(cli_module, "build_provider", lambda *a, **k: provider)
         monkeypatch.setattr(cli_module, "local_pr_context", lambda **kwargs: _LOCAL_CTX)
+
+    def test_diagram_output_carries_no_control_characters(self, monkeypatch):
+        """Model prose reaches the terminal, so it must not be able to drive it."""
+        import lgtmaybe.cli as cli_module
+        from lgtmaybe.core.models import ProviderResult
+        from lgtmaybe.core.schemas import DescribeResult
+
+        self._patch_diagram_provider(monkeypatch)
+
+        provider = cli_module.build_provider()
+        hostile = json.dumps({"title": "Cache\x1b]0;owned\x07\x9b2J lookups"})
+        provider._results_by_schema[DescribeResult] = ProviderResult(
+            text=hostile, input_tokens=1, output_tokens=1
+        )
+
+        # color=True keeps click from removing escape sequences itself, which it
+        # does only when the output is not a terminal.
+        result = CliRunner().invoke(
+            main, ["diagram", "--provider", "ollama", "--model", "llama3"], color=True
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "## Cache]0;owned2J lookups" in result.output
+        assert not {"\x1b", "\x07", "\x9b"} & set(result.output)
 
     def test_diagram_prints_the_overview(self, monkeypatch):
         """The local command prints the same body the comment carries:

@@ -123,7 +123,12 @@ It falls back to a full review whenever the increment can't be trusted:
 
 A failed or partial run leaves the watermark where it was. The next run then
 still covers the commits it missed. Running a pipeline again on a head that was
-already reviewed completely posts nothing.
+already reviewed completely posts nothing, unless a merge gate is set.
+
+With the [`fail_on`](../reference/glossary.md#fail-on) merge gate set, every
+pipeline reviews the whole merge request, and a repeated pipeline reviews it
+again. The commit status is then never based on the newest commits alone.
+Earlier findings are still checked against the new commits.
 
 GitLab has no `/review full`. To force a full re-review, do one of these:
 

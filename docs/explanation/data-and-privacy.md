@@ -75,6 +75,14 @@ pass follows. These calls can contain:
   or your checkout, bounded and redacted. See
   [sibling site](../reference/glossary.md#sibling-site).
 
+A local review reads extra files from your own checkout. It skips files that git
+ignores, such as a local `.env`, and everything inside `.git`. A symlink does not
+get around this. Files named in `directory_rules` follow the same rule, because the
+branch you review can change that setting. A spec in one of the
+standard spec folders is still read, even when git ignores it. A folder named only
+in `spec_paths` follows the rule for ignored files. The branch can also change `.gitignore`, so check that
+file's diff before you review a branch you do not trust.
+
 With `triage_model` set, one extra call sends the same redacted per-file diffs
 to the triage model, on the same provider. The triage model is a cheaper model
 that skips plainly non-substantive files and ranks the rest by risk.

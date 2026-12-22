@@ -229,7 +229,10 @@ max_files: 25
 max_file_diff_lines: 1000
 ```
 
-Generated, vendored and binary files are already skipped. A single file whose
+Generated, vendored and binary files are already skipped. Sometimes git shows a
+source file as binary, so its code never reaches the model. A stray NUL byte or a
+`.gitattributes` entry can cause this. The summary names that file as not
+reviewed, so check it by hand. A single file whose
 patch exceeds `max_file_diff_lines` (default 2000) is dropped and named in the
 summary. Path filters cut the rest before any model call, so they are pure
 saving.
@@ -245,6 +248,9 @@ everything re-reviewed.
 The `gitlab-ci` command does the same on every merge request pipeline after
 the first. To re-review everything there, run the pipeline with
 `LGTMAYBE_INCREMENTAL=false`.
+
+A [`fail_on`](../reference/glossary.md#fail-on) merge gate turns this saving off.
+Every run then reviews the whole PR, so the check covers all of it.
 
 Locally there is no [watermark](../reference/glossary.md#watermark), so every
 `lgtmaybe review` re-reviews the whole branch at full price. If you are

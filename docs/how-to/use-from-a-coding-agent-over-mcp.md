@@ -231,6 +231,9 @@ The server reads the config files on every call, so an edit to `.lgtmaybe.yml`
 applies without restarting it. A config file that does not parse stops the
 server at startup, where the client shows the error.
 
+The repository file cannot send your key to an endpoint you have not named. See
+[api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
+
 API keys come from the environment, as they do for the CLI (`OPENAI_API_KEY`,
 `ANTHROPIC_API_KEY` and so on; see the provider how-tos). The server inherits
 the environment the client starts it with. So export the key in the shell you

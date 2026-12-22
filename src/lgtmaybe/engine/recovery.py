@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from lgtmaybe.core.comment import neutralise_comments
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
     ProviderResult,
@@ -1310,8 +1311,9 @@ def _error_reason(exc: BaseException) -> str:
 
     Leads with the exception type (litellm names are informative — RateLimitError,
     AuthenticationError, Timeout) and collapses the message to one line, capped so
-    a verbose provider error doesn't bloat the PR comment.
+    a verbose provider error doesn't bloat the PR comment. A provider error can
+    quote the request, and so the diff, so it must not open an HTML comment.
     """
-    text = " ".join(str(exc).split())
+    text = " ".join(neutralise_comments(str(exc)).split())
     reason = f"{type(exc).__name__}: {text}" if text else type(exc).__name__
     return reason[:200]

@@ -138,6 +138,16 @@ def test_deletions_are_read_from_the_diff() -> None:
     assert co_change_breaks(ctx, [BILLING]) == []
 
 
+def test_hunk_content_cannot_hide_a_file_by_claiming_it_is_deleted() -> None:
+    path = "src/billing/invoice.py"
+    # The added line "++ /dev/null" renders as "+++ /dev/null".
+    patch = _modified(path).replace("+new\n", "+++ /dev/null\n")
+
+    breaks = co_change_breaks(_ctx((path, patch)), [BILLING])
+
+    assert [b.matched for b in breaks] == [[path]]
+
+
 def test_a_modified_when_file_in_the_diff_breaks_the_rule() -> None:
     ctx = _ctx(("src/billing/invoice.py", _modified("src/billing/invoice.py")))
 

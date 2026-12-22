@@ -34,6 +34,11 @@ _SCALE = 5_000
 # past the configured budget, which is the failure that collapses recall.
 _FALLBACK_CHARS_PER_TOKEN = 3
 
+# The most characters handed to the tokenizer at once. tiktoken panics on a
+# whitespace run near a million characters, and a PR can carry one on a single
+# line. A panic is not an ``Exception``, so no error handling would catch it.
+_ENCODE_PIECE_CHARS = 100_000
+
 
 def load_tiktoken_counter() -> Callable[[str], int] | None:
     """A counter using ``cl100k_base``, for every model.
@@ -45,12 +50,22 @@ def load_tiktoken_counter() -> Callable[[str], int] | None:
     The budget is approximate for a non-OpenAI model either way; the file cap and
     the recursive walk are what keep an under-count from shipping an oversized
     batch.
+
+    Text longer than ``_ENCODE_PIECE_CHARS`` is counted piece by piece. A cut
+    can split a token, so that count is a close estimate rather than exact.
     """
     import tiktoken
 
     encoder = tiktoken.get_encoding("cl100k_base")
+
     # A diff can spell a special token literally. encode() would reject the whole review.
-    return lambda text: len(encoder.encode_ordinary(text))
+    def count(text: str) -> int:
+        return sum(
+            len(encoder.encode_ordinary(text[start : start + _ENCODE_PIECE_CHARS]))
+            for start in range(0, len(text), _ENCODE_PIECE_CHARS)
+        )
+
+    return count
 
 
 @lru_cache(maxsize=1)

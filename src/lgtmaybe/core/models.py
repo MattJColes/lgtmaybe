@@ -910,6 +910,15 @@ class PRContext(_Strict):
     # standalone PR and on every forge that does not report stacks.
     stack: PRStack | None = None
 
+    @property
+    def is_local(self) -> bool:
+        """Whether this is a local review, which has no pull request number.
+
+        Its workspace is the developer's own checkout of the reviewed branch, not
+        a trusted checkout of the base branch.
+        """
+        return self.pr_number == 0
+
 
 class ReviewSubmission(_Strict):
     """Everything one ``ReviewGateway.post_review`` call acts on, in one value.
@@ -1191,10 +1200,12 @@ class ReviewConfig(_Strict):
     unanchored_min_severity: Severity = Severity.high
     # Merge-gate threshold. When set, after posting the review the GitHub adapter
     # creates a Check Run whose conclusion is `failure` if any surviving finding
-    # is at or above this severity, else `success` — so a team can make lgtmaybe a
-    # required check in branch protection. Enforcement rides the Check Run, never
-    # PR approval state (lgtmaybe never sets approval state). None (default) = off,
-    # non-breaking: no check run is created.
+    # is at or above this severity or the review is incomplete, else `success`
+    # — so a team can make lgtmaybe a required check in branch protection.
+    # Enforcement rides the Check Run, never PR approval state (lgtmaybe never
+    # sets approval state). None (default) = off, non-breaking: no check run is
+    # created. When set, a review is never narrowed to the commits since the
+    # last one (see `incremental`).
     fail_on: Severity | None = None
     # Grouped settings, each also settable by its flat key. `default=` (not
     # default_factory) so the defaults reach the JSON schema the config
@@ -1410,7 +1421,8 @@ class ReviewConfig(_Strict):
     # force-pushed/rebased, or the compare fails. Findings on files outside
     # the increment stay open — they are only resolved when a run that
     # re-reviewed their file no longer produces them. `/review full` forces a
-    # full re-review on demand.
+    # full re-review on demand. With `fail_on` set the whole PR is reviewed
+    # whatever this says, because the check run is a verdict on the PR head.
     incremental: bool | None = None
     # Auto-resolve a previously-posted review conversation once its finding is
     # fixed: on a re-run, when a finding lgtmaybe flagged is no longer produced
