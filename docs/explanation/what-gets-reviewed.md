@@ -245,6 +245,11 @@ A missing test, with a runnable test in the suggestion:
 
     ![The lgtmaybe CLI printing a [LOW] missing-test finding for demo/discount.py](../assets/cli-tests.png){ width="660" }
 
+In this example, a weaker assertion lets a pending payment pass. The
+suggested fix checks that the expired card was declined.
+
+![Example test finding. The suggestion replaces a check for any status except approved with an exact check for declined.](../assets/marketplace/marketplace-screenshot-2.png){ width="660" }
+
 A documentation gap on a new public function:
 
 === "On a pull request"

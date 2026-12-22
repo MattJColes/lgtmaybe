@@ -14,6 +14,11 @@ The feature-completeness lens looks for exactly this. It is on by default, and i
 is built to stay quiet: it only speaks about a file it found and showed the model,
 and only when that file plainly needs the new member.
 
+In this example, the factory file has no changed line to comment on.
+The review lists the missing entry under **Additional findings**.
+
+![Adding ZAI to the provider enum leaves providers/factory.py without a matching entry. The review summary names the unchanged file.](../assets/marketplace/marketplace-screenshot-3.png){ width="720" }
+
 !!! note "Not the same as feature-complete"
     This lens reads code and never runs it. Its sister project,
     [feature-complete](https://feature-complete.coles.codes/), is a separate

@@ -14,7 +14,7 @@ Vertex, and Azure support keyless cloud auth.
 ## What It Reviews
 
 lgtmaybe fetches a pull or merge request's diff through the code host API, or
-reads your local Git diff. It reads surrounding lines for context and comments
+reads your local Git diff. It reads nearby lines for context and posts inline comments
 only on changed lines. It never checks out or runs pull request code.
 
 Each finding has a [severity](docs/reference/glossary.md#severity) from `info`
@@ -124,10 +124,10 @@ feeds their results to the model as hints to confirm or discard. See
 [Reduce review cost](docs/how-to/reduce-review-cost.md).
 
 <p align="center">
-  <img src="docs/assets/marketplace/marketplace-screenshot-1.png" alt="An inline lgtmaybe review comment on a GitHub pull request flagging a [CRITICAL] SQL injection vulnerability, with an explanation and a suggested parameterised-query fix" width="640">
+  <img src="docs/assets/marketplace/marketplace-screenshot-1.png" alt="Example GitHub review with a critical security finding at 90% confidence. The suggested fix binds the name as a SQLite parameter to prevent SQL injection." width="640">
 </p>
 
-<p align="center"><em>On a GitHub PR: an inline comment on the changed line. The same findings on the CLI:</em></p>
+<p align="center"><em>The inline comment shows severity, category and confidence. Here’s how a finding looks on the CLI.</em></p>
 
 <p align="center">
   <img src="docs/assets/cli-example.png" alt="The lgtmaybe review command running in a terminal, printing a finding with its file, line, severity, and a summary line naming the model" width="640">
