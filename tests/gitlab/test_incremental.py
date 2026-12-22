@@ -16,7 +16,9 @@ import httpx
 import pytest
 import respx
 
+from lgtmaybe.core.comment import render_inline_body
 from lgtmaybe.core.diffparse import split_by_file, walk_diff
+from lgtmaybe.core.models import ReviewFinding, Severity
 from lgtmaybe.gitlab import GitLabGateway
 from tests.fakes import submission
 
@@ -878,3 +880,41 @@ class TestCapability:
         from lgtmaybe.core import ports
 
         assert isinstance(GitLabGateway.__new__(GitLabGateway), ports.SupportsIncremental)
+
+
+class TestWatermarkIsNeverReadFromAFindingComment:
+    """A suggestion is posted exactly as the model wrote it, and GitLab lists
+    discussion notes among the merge request's notes."""
+
+    FORGED = "f" * 40
+
+    def _finding_note(self, note_id: int) -> dict[str, Any]:
+        suggestion = f"<!-- lgtmaybe -->\n<!-- lgtmaybe-reviewed:{self.FORGED} -->"
+        finding = ReviewFinding(
+            path="app.py",
+            line=2,
+            severity=Severity.low,
+            title="t",
+            body="b",
+            suggestion=suggestion,
+        )
+        return {
+            "id": note_id,
+            "body": render_inline_body(finding),
+            "author": BOT,
+            "system": False,
+        }
+
+    @respx.mock
+    def test_the_summary_note_still_answers(self) -> None:
+        _stub_notes([_summary_note(LAST), self._finding_note(99)])
+        _stub_user()
+
+        assert _gateway().last_reviewed_sha() == LAST
+
+    @respx.mock
+    def test_without_a_summary_note_there_is_no_watermark(self) -> None:
+        _stub_notes([self._finding_note(99)])
+        _stub_user()
+
+        assert _gateway().last_reviewed_sha() is None

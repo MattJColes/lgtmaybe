@@ -114,6 +114,8 @@ class _RunState:
     ever takes it by hand.
     """
 
+    # The dependency scanner ran and failed, so there is no advisory result.
+    dependency_scan_failed: bool = False
     # Batches an oversized-payload failure (wall timeout or output ceiling)
     # forced us to review in smaller pieces.
     split_batches: set[int] = field(default_factory=set)

@@ -32,6 +32,7 @@ import click
 from lgtmaybe.azure_devops import AzureDevOpsGateway
 from lgtmaybe.cli.render import flatten_details, render_findings
 from lgtmaybe.cli.shadow import ShadowCheck, run_shadow_checks
+from lgtmaybe.core.comment import neutralise_comments
 from lgtmaybe.core.forge import GHES_UNSUPPORTED, Forge, PRLocator, token_env_vars
 from lgtmaybe.core.forge import parse_pr_url as locate_pr
 from lgtmaybe.core.logging import get_logger, register_secret
@@ -70,6 +71,7 @@ from lgtmaybe.engine import (
 )
 from lgtmaybe.engine.audit import capture
 from lgtmaybe.engine.lenses import feature_completeness_wanted
+from lgtmaybe.engine.notices import DEPENDENCY_SCAN_FAILED
 from lgtmaybe.engine.profiling import profiler
 from lgtmaybe.gitea import GiteaGateway
 from lgtmaybe.github import RestGitHubGateway
@@ -116,10 +118,11 @@ _log = get_logger(__name__)
 # and the run said so rather than failing or passing.
 SKIPPED_MARKER = "<!-- lgtmaybe-skipped -->"
 
-# Exit status of a LOCAL `review --fail-on <severity>` when a finding is at or
-# above the threshold — what lets a pre-commit / pre-push hook block on findings.
-# Distinct from 1 (the review itself failed, a ClickException) and 2 (a click
-# usage error), so a script can tell "found something" from "could not review".
+# Exit status of a LOCAL `review --fail-on <severity>` when the gate does not
+# pass: a finding is at or above the threshold, or a review call failed or was
+# skipped, so part of the change was never judged. What lets a pre-commit /
+# pre-push hook block. Distinct from 1 (the review itself failed, a
+# ClickException) and 2 (a click usage error).
 FAIL_ON_EXIT_CODE = 3
 
 
@@ -569,7 +572,8 @@ def execute_local_review(
 
     With *fail_on* (the explicit ``--fail-on`` flag, never the config file's
     ``fail_on``, which is the Action's merge gate) the run exits
-    ``FAIL_ON_EXIT_CODE`` after printing when any finding is at or above it.
+    ``FAIL_ON_EXIT_CODE`` after printing when any finding is at or above it, or
+    when the review is incomplete.
     """
     try:
         with capture(runtime.audit_jsonl) as audit:
@@ -582,9 +586,11 @@ def execute_local_review(
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
 
-    # json and sarif carry findings only, so the summary that says a lens failed
-    # would otherwise be lost; stderr keeps stdout parseable.
-    if fmt in ("json", "sarif") and INCOMPLETE_MARKER in summary:
+    # json and sarif carry findings only, so the summary that says a lens or the
+    # dependency scan failed would otherwise be lost; stderr keeps stdout parseable.
+    if fmt in ("json", "sarif") and (
+        INCOMPLETE_MARKER in summary or DEPENDENCY_SCAN_FAILED in summary
+    ):
         click.echo(summary.replace(INCOMPLETE_MARKER, "").strip(), err=True)
     click.echo(render_findings(findings, summary, fmt=fmt))
     _write_profile_json(runtime)
@@ -601,7 +607,9 @@ def execute_local_review(
         # hence the elif). stderr keeps --json / --agent output pipeable.
         click.echo(profiler.render_total(), err=True)
     if fail_on is not None:
-        conclusion, title, _check_summary = fail_on_check(findings, fail_on)
+        conclusion, title, _check_summary = fail_on_check(
+            findings, fail_on, complete=INCOMPLETE_MARKER not in summary
+        )
         if conclusion == "failure":
             # stderr: stdout is the deliverable (and may be --json).
             click.echo(f"lgtmaybe: {title} (--fail-on)", err=True)
@@ -839,9 +847,11 @@ def _post_skipped(github: ReviewGateway, exc: DiffUnavailable) -> None:
 
 def _post_failure(github: ReviewGateway, exc: Exception) -> None:
     """Post a short failure notice to the PR; never raise from here."""
+    # An error can quote PR content, which must not open one of our markers.
+    reason = neutralise_comments(str(exc))
     # Name the version: unlike the summary line this notice carries no model,
     # so without it a failure report says nothing about what was running.
-    _post_notice(github, f"⚠️ lgtmaybe review failed: {exc}\n\n_lgtmaybe {package_version()}_")
+    _post_notice(github, f"⚠️ lgtmaybe review failed: {reason}\n\n_lgtmaybe {package_version()}_")
 
 
 def _post_notice(github: ReviewGateway, notice: str) -> None:

@@ -65,6 +65,18 @@ def strip_markers(text: str, pattern: re.Pattern[str] = _ANY_MARKER) -> str:
     return text
 
 
+def neutralise_comments(text: str) -> str:
+    """*text* with every HTML-comment opener broken apart.
+
+    Our hidden state is written as HTML comments, so text the PR author can
+    shape that is not model prose (a file name, an error message, a diagram's
+    text version) must not be able to open one. Breaking the opener, rather
+    than removing whole markers, keeps the text readable and cannot splice a
+    new opener together.
+    """
+    return text.replace("<!--", "<! --")
+
+
 def model_prose(text: str) -> str:
     """Model prose made safe to render: fences defanged, hidden markers removed."""
     return defang_fences(strip_markers(text))
@@ -88,8 +100,10 @@ def code_span(path: str, *, table: bool = False) -> str:
     paragraph and render a live heading or link after it. Whitespace runs
     collapse to one space, backticks are stripped, and with *table* a ``|`` is
     escaped — inside a table row it ends the cell even within a code span.
+    A code span does not hide a marker from the code that reads the raw body, so
+    comment openers are broken too, after the backticks are gone.
     """
-    text = " ".join(path.split()).replace("`", "")
+    text = neutralise_comments(" ".join(path.split()).replace("`", ""))
     if table:
         text = text.replace("|", r"\|")
     return f"`{text}`"
@@ -279,7 +293,7 @@ def render_unread_files(paths: list[str]) -> str:
         "_These files changed but could not be read from the host, so they were not reviewed:_",
         "",
     ]
-    lines += [f"- `{path.replace('`', chr(39))}`" for path in unique]
+    lines += [f"- {code_span(path.replace('`', chr(39)))}" for path in unique]
     return "\n".join(lines)
 
 
