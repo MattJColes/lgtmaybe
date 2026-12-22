@@ -112,7 +112,18 @@ model: deepseek-chat
 api_base: https://api.deepseek.com/v1
 ```
 
-With that file in place, `lgtmaybe review` needs no flags.
+With that file in place, a keyless server needs no flags.
+
+With a key, a local `lgtmaybe review` also needs you to name the endpoint. The
+branch under review may have changed the file, so the file alone cannot choose
+where your key goes. Set the same URL once in your shell:
+
+```bash
+export OPENAI_COMPATIBLE_API_BASE=https://api.deepseek.com/v1
+```
+
+See [api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review)
+for the other ways to allow it.
 
 In the GitHub Action, set the same values as inputs (or in `.lgtmaybe.yml`). For
 hosted endpoints, pass `api_key` from a secret. See
