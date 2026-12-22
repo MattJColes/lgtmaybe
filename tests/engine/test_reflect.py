@@ -3049,3 +3049,135 @@ def test_fetched_code_never_displaces_a_long_flagged_line(long_index: int, flagg
         find_definitions=named_definitions,
     )
     assert [i for i in range(flagged) if f"fee_{i} = " not in block] == []
+
+
+def _sibling_ctx(
+    source: str = "from .calendar import (\n    period,\n)\n",
+    target: str = "def period(rows):\n    return 'quarter'\n",
+) -> PRContext:
+    heads = {"pkg/view.py": source, "pkg/calendar.py": target}
+    return _CTX.model_copy(update={"changed_files": list(heads), "file_contents": heads})
+
+
+_VIEW = _HIGH.model_copy(update={"path": "pkg/view.py"})
+
+
+@pytest.mark.parametrize("base_available", [True, False])
+def test_verify_new_python_sibling_definition_from_the_reviewed_head(base_available: bool) -> None:
+    secret = "AKIA" + "C" * 16
+    ctx = _sibling_ctx(target=f"def period(rows):\n    return 'quarter'  # {secret}\n")
+    provider = _ScriptedProvider([_needs_envelope(0, ["period"]), _envelope([(0, True)])])
+    fetch = _RecordingFetcher({"pkg/calendar.py": "stale"})
+    kept = reflect_findings(
+        [_VIEW], ctx, _CFG, provider, fetch, (lambda _: []) if base_available else None
+    )
+    assert kept == [_VIEW]
+    assert fetch.calls == ["period"]
+    recheck = _user_text(provider.calls[1])
+    assert "return 'quarter'" in recheck and "stale" not in recheck
+    assert secret not in recheck and "[REDACTED]" in recheck
+
+
+@pytest.mark.parametrize(
+    "ctx",
+    [
+        _sibling_ctx("from .calendar import another as period"),
+        _sibling_ctx("from .calendar import period as renamed"),
+        _sibling_ctx("from .calendar import period\nfrom .other import period"),
+        _sibling_ctx("from .calendar import period\nperiod = None"),
+        _sibling_ctx("from .calendar import period\ndef run(period): pass"),
+        _sibling_ctx("from .calendar import period\nfrom elsewhere import *"),
+        _sibling_ctx("from ..calendar import period"),
+        _sibling_ctx("from calendar import period"),
+        _sibling_ctx("from .calendar import ("),
+        _sibling_ctx("from .calendar import period\nx = " + "-" * 99_000 + "1"),
+        _sibling_ctx("# from .calendar import period"),
+        _sibling_ctx(target="class C:\n    def period(self): pass"),
+        _sibling_ctx(target="def period(): pass\ndef period(): pass"),
+        _sibling_ctx(target="def period(): pass\nperiod = None"),
+        _sibling_ctx(target="def period("),
+    ],
+)
+def test_uncertain_python_sibling_stays_unresolved(ctx: PRContext) -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["period"])])
+    fetch = _RecordingFetcher({})
+    assert reflect_findings([_VIEW], ctx, _CFG, provider, fetch, lambda _: []) == []
+    assert len(provider.calls) == 1
+    assert fetch.calls == ["period"]
+
+
+def test_disabled_symbol_resolution_skips_python_sibling() -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["period"])])
+    cfg = _CFG.model_copy(update={"symbol_resolution": False})
+    assert reflect_findings([_VIEW], _sibling_ctx(), cfg, provider, _RecordingFetcher({})) == []
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("path", ["period", "base.py"])
+def test_python_sibling_never_displaces_an_exact_path_or_base_hit(path: str) -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["period"]), _envelope([(0, False)])])
+    fetch = _RecordingFetcher({path: "def period(): return 'month'"})
+    assert (
+        reflect_findings([_VIEW], _sibling_ctx(), _CFG, provider, fetch, lambda _: ["base.py"])
+        == []
+    )
+    assert "return 'month'" in _user_text(provider.calls[1])
+    assert "quarter" not in _user_text(provider.calls[1])
+
+
+def test_python_sibling_requires_one_need_and_two_unambiguous_changed_files() -> None:
+    ctx = _sibling_ctx()
+    for snapshot, needs in [
+        (ctx, ["period", "another_symbol"]),
+        (ctx.model_copy(update={"changed_files": ["pkg/view.py"]}), ["period"]),
+        (
+            ctx.model_copy(
+                update={"changed_files": [*ctx.changed_files, "pkg/calendar/__init__.py"]}
+            ),
+            ["period"],
+        ),
+    ]:
+        provider = _ScriptedProvider([_needs_envelope(0, needs)])
+        assert reflect_findings([_VIEW], snapshot, _CFG, provider, _RecordingFetcher({})) == []
+        assert len(provider.calls) == 1
+
+
+def test_python_sibling_still_subject_to_fetch_budget() -> None:
+    ctx = _sibling_ctx(target="def period(): return '" + " many" * 6000 + "'")
+    cfg = ReviewConfig(provider=Provider.ollama, model="llama3", max_input_tokens=8000)
+    provider = _ScriptedProvider([_needs_envelope(0, ["period"])])
+    assert reflect_findings([_VIEW], ctx, cfg, provider, _RecordingFetcher({})) == []
+    assert len(provider.calls) == 1
+
+
+def test_python_sibling_survives_a_later_deferral_but_not_a_negative_verdict() -> None:
+    provider = _ScriptedProvider(
+        [_needs_envelope(0, ["period"]), _needs_envelope(0, ["next.py"]), _envelope([(0, False)])]
+    )
+    fetch = _RecordingFetcher({"next.py": "guard = True"})
+    assert reflect_findings([_VIEW], _sibling_ctx(), _CFG, provider, fetch) == []
+    final = _user_text(provider.calls[2])
+    assert "return 'quarter'" in final and "guard = True" in final
+
+
+@pytest.mark.parametrize("recheck", ['{"verdicts":[]}', "unparseable", '{"0":"uncertain"}'])
+def test_sibling_recovery_requires_a_verdict(recheck: str) -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["period"]), recheck])
+    assert reflect_findings([_VIEW], _sibling_ctx(), _CFG, provider, _RecordingFetcher({})) == []
+    assert len(provider.calls) == 2
+
+
+def test_sibling_recovery_requires_a_verdict_after_another_hop() -> None:
+    provider = _ScriptedProvider(
+        [_needs_envelope(0, ["period"]), _needs_envelope(0, ["next.py"]), '{"verdicts":[]}']
+    )
+    reader = _RecordingFetcher({"next.py": "guard = True"})
+    assert reflect_findings([_VIEW], _sibling_ctx(), _CFG, provider, reader) == []
+    assert len(provider.calls) == 3
+
+
+def test_external_deferral_keeps_its_missing_verdict_fallback() -> None:
+    provider = _ScriptedProvider([_needs_envelope(0, ["next.py"]), '{"verdicts":[]}'])
+    reader = _RecordingFetcher({"next.py": "guard = True"})
+    assert reflect_findings([_VIEW], _sibling_ctx(), _CFG, provider, reader) == [_VIEW]
+    assert len(provider.calls) == 2
