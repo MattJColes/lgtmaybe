@@ -745,7 +745,9 @@ class GitLabGateway:
         request with no such note costs no extra request. An identity that
         cannot be established yields None: no note is trusted without it.
         "Newest" is decided by note id, not list position, so the answer does
-        not depend on the order GitLab returns the notes in.
+        not depend on the order GitLab returns the notes in. Finding comments
+        are notes too, and their suggestion is posted as the model wrote it, so
+        one is never read as a summary note whatever markers it carries.
         """
         # Reverse so ties (including missing ids) keep the last listed note.
         candidates = (
@@ -753,6 +755,7 @@ class GitLabGateway:
             for note in reversed(self._notes())
             if not note.get("system")
             and family in (body := note.get("body") or "")
+            and not any(stamped_ids(body))
             and (required is None or required.search(body))
             and self._is_ours(note)
         )
