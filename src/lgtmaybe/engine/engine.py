@@ -883,7 +883,7 @@ class LLMReviewEngine:
         file_patches = expand_context(capped, ctx, cfg)
         lenses = support_lenses(lenses, capped, ctx, cfg, self._related_tests, file_patches)
         batches = batch_patches(file_patches, lenses, cfg)
-        dir_contents = directory_context(cfg, self._workspace_root)
+        dir_contents = directory_context(cfg, self._workspace_root, local=ctx.is_local)
 
         # Announce the queued work before any model call returns, so a long run
         # on a slow provider shows up immediately in the Action log instead of

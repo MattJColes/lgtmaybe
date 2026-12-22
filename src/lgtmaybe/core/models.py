@@ -910,6 +910,15 @@ class PRContext(_Strict):
     # standalone PR and on every forge that does not report stacks.
     stack: PRStack | None = None
 
+    @property
+    def is_local(self) -> bool:
+        """Whether this is a local review, which has no pull request number.
+
+        Its workspace is the developer's own checkout of the reviewed branch, not
+        a trusted checkout of the base branch.
+        """
+        return self.pr_number == 0
+
 
 class ReviewSubmission(_Strict):
     """Everything one ``ReviewGateway.post_review`` call acts on, in one value.
