@@ -202,6 +202,9 @@ api_base: http://localhost:8080/v1
 max_input_tokens: 16000
 ```
 
+If you export `OPENAI_COMPATIBLE_API_KEY`, the file alone is not enough. See
+[api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
+
 For ollama:
 
 ```yaml

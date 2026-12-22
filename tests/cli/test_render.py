@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from lgtmaybe.cli import render_findings
 from lgtmaybe.cli.render import flatten_details
 from lgtmaybe.core.findings import finding_fingerprint
@@ -196,3 +198,46 @@ def test_a_body_without_details_is_returned_unchanged() -> None:
     body = '## Title\n\n```mermaid\nflowchart LR\n    n0["A"]\n```\n\nNotes.'
 
     assert flatten_details(body) == body
+
+
+# Window title (OSC ... BEL), cursor up and erase below (CSI), a carriage return
+# that overwrites the line, C1 CSI and DEL: all obeyed by some terminal.
+_HOSTILE = "\x1b]0;title\x07\x1b[99A\r\x1b[J\x9b2J\x7f\x00\x08\x0b\x0c"
+
+
+def _control_characters(text: str) -> set[str]:
+    return {c for c in text if (ord(c) < 32 or 127 <= ord(c) <= 159) and c not in "\n\t"}
+
+
+@pytest.mark.parametrize("fmt", ["human", "agent"])
+def test_text_output_carries_no_control_characters(fmt: str) -> None:
+    hostile = ReviewFinding(
+        path=f"src/a{_HOSTILE}.py",
+        line=1,
+        severity=Severity.low,
+        title=f"ti{_HOSTILE}tle",
+        body=f"first\r\n\tindented {_HOSTILE}body",
+        suggestion=f"x = {_HOSTILE}1",
+    )
+
+    out = render_findings([hostile], f"1 finding · mo{_HOSTILE}del", fmt=fmt)
+
+    assert _control_characters(out) == set()
+    assert "first\n\tindented " in out
+    assert "title" in out and "body" in out
+
+
+def test_agent_output_without_findings_carries_no_control_characters() -> None:
+    out = render_findings([], f"LGTM {_HOSTILE}", fmt="agent")
+
+    assert _control_characters(out) == set()
+
+
+@pytest.mark.parametrize("fmt", ["json", "sarif"])
+def test_machine_formats_keep_the_text_as_escapes(fmt: str) -> None:
+    """These escape control characters already, so no data is removed."""
+    finding = _FINDING.model_copy(update={"body": "a\x1bb"})
+
+    out = render_findings([finding], "summary", fmt=fmt)
+
+    assert "a\\u001bb" in out

@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from lgtmaybe.core.findings import finding_fingerprint, finding_identity
 from lgtmaybe.core.models import ReviewFinding, Severity
+from lgtmaybe.core.terminal import strip_control_characters
 from lgtmaybe.core.version import package_version
 from lgtmaybe.engine import INCOMPLETE_MARKER
 
@@ -91,6 +92,9 @@ def render_findings(
     ``rerun_hint`` is how the agent format tells its reader to confirm the
     fixes: the CLI command by default, the tool name when the reader came in
     over MCP.
+
+    The ``human`` and ``agent`` text is printed as it stands, so control characters
+    are removed from it. ``json`` and ``sarif`` escape them instead.
     """
     if fmt == "json":
         return json.dumps(findings_payload(findings))
@@ -98,7 +102,7 @@ def render_findings(
         return render_sarif(findings, complete=INCOMPLETE_MARKER not in summary)
     summary = strip_hidden_markers(summary)
     if fmt == "agent":
-        return _render_agent(findings, summary, rerun_hint)
+        return strip_control_characters(_render_agent(findings, summary, rerun_hint))
 
     lines: list[str] = []
     for f in findings:
@@ -109,7 +113,7 @@ def render_findings(
             lines.append(f"  suggestion: {f.suggestion}")
         lines.append("")
     lines.append(summary)
-    return "\n".join(lines)
+    return strip_control_characters("\n".join(lines))
 
 
 def _render_agent(findings: list[ReviewFinding], summary: str, rerun_hint: str) -> str:

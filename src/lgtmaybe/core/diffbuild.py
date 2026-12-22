@@ -30,8 +30,8 @@ def has_unsafe_path_chars(path: str) -> bool:
     """Whether ``path`` carries a character a diff header cannot represent safely.
 
     ``git diff`` C-quotes such paths; a rendered diff that did not would let a
-    filename chosen by the PR author inject header lines. Callers drop these
-    files rather than quote them, since the shared parser does not unquote.
+    filename chosen by the PR author inject header lines. This renderer writes
+    names verbatim, so callers drop these files.
     """
     return any(char in _UNSAFE_PATH_CHARS for char in path)
 

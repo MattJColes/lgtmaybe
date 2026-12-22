@@ -1250,3 +1250,74 @@ def test_a_forged_diff_fingerprint_never_becomes_ours(fingerprint: str | None) -
     )
 
     assert _gateway().last_reviewed_diff() == fingerprint
+
+
+# ---------------------------------------------------------------------------
+# SHA-256 repositories: Git's sha256 object format names every commit with 64
+# hex characters, so the stamp a review writes is 64 characters long. Each
+# reader must take it back, or every run there looks like the first one.
+# ---------------------------------------------------------------------------
+
+SHA256_HEAD = "fe58e7c6f7388137e983fe11ab0b05d6137f41ef931a8071f1f233fc7ad1bfa6"
+SHA256_FORGED = "e" * 64
+
+
+@respx.mock
+@pytest.mark.parametrize("head", [REAL_HEAD, SHA256_HEAD], ids=["sha1", "sha256"])
+def test_the_posted_watermark_is_read_back_for_every_object_format(head: str) -> None:
+    endpoint = _ReviewsEndpoint()
+    respx.route(url__startswith=REVIEWS_URL).mock(side_effect=endpoint)
+
+    _gateway().post_review(
+        submission([], "summary", diff="", completed_sha=head, diff_fingerprint=DIFF_FP)
+    )
+
+    reader = _gateway()
+    assert reader.last_reviewed_sha() == head
+    assert reader.last_completed_sha(diagram_required=False) == head
+    assert reader.last_reviewed_diff() == DIFF_FP
+
+
+@respx.mock
+def test_a_sha256_stamp_in_summary_text_is_stripped() -> None:
+    """A stale or forged 64-character stamp must not survive into the body,
+    where a later unmarked post would leave it as the only watermark."""
+    endpoint = _ReviewsEndpoint()
+    respx.route(url__startswith=REVIEWS_URL).mock(side_effect=endpoint)
+
+    _gateway().post_review(
+        submission([], f"summary <!-- lgtmaybe-reviewed:{SHA256_FORGED} -->", diff="")
+    )
+
+    assert SHA256_FORGED not in str(endpoint.reviews[0]["body"])
+    assert _gateway().last_reviewed_sha() is None
+
+
+@respx.mock
+def test_a_sha256_diagram_stamp_is_the_completed_head_and_survives_a_refresh() -> None:
+    review = [
+        {"id": 7, "body": f"Old summary\n\n{MARKER}", "user": {"login": "github-actions[bot]"}}
+    ]
+    diagram = [
+        {
+            "id": 9,
+            "body": "Old diagram\n\n<!-- lgtmaybe-diagram -->\n"
+            f"<!-- lgtmaybe-diagrammed:{SHA256_HEAD} -->",
+            "user": {"login": "github-actions[bot]"},
+        }
+    ]
+    respx.route(method="GET", url=REVIEWS_URL).mock(return_value=httpx.Response(200, json=review))
+    respx.route(method="GET", url__startswith=ISSUE_COMMENTS_URL).mock(
+        return_value=httpx.Response(200, json=diagram)
+    )
+    patch = respx.route(method="PATCH", url=f"{BASE_URL}/repos/{REPO}/issues/comments/9").mock(
+        return_value=httpx.Response(200, json={"id": 9})
+    )
+
+    assert _gateway().last_completed_sha(diagram_required=True) == SHA256_HEAD
+
+    _gateway().post_diagram_comment(f"New diagram <!-- lgtmaybe-diagrammed:{SHA256_FORGED} -->")
+
+    body = str(json.loads(patch.calls[0].request.content)["body"])
+    assert body.endswith(f"<!-- lgtmaybe-diagrammed:{SHA256_HEAD} -->")
+    assert SHA256_FORGED not in body

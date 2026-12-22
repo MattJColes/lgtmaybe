@@ -25,6 +25,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -439,19 +440,22 @@ def _default_runner(binary: str, rule_yaml: str, target: Path) -> str:
     candidates" rather than raising.
     """
     try:
-        proc = subprocess.run(
-            [binary, "scan", "--inline-rules", rule_yaml, "--json=compact", str(target)],
-            # The scan runs over untrusted text (boundaries feeds it PR-head
-            # files), so it gets static analysis' scrubbed env, HOME pinned to
-            # the scanned tree.
-            env=scrubbed_env(target if target.is_dir() else target.parent),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=_SCAN_TIMEOUT,
-            check=False,
-        )
+        # The scan runs over untrusted text (boundaries feeds it PR-head files),
+        # so it gets static analysis' scrubbed env, with an empty HOME apart
+        # from the scanned files.
+        with tempfile.TemporaryDirectory(
+            prefix="lgtmaybe-home-", ignore_cleanup_errors=True
+        ) as home:
+            proc = subprocess.run(
+                [binary, "scan", "--inline-rules", rule_yaml, "--json=compact", str(target)],
+                env=scrubbed_env(Path(home)),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=_SCAN_TIMEOUT,
+                check=False,
+            )
     except (OSError, subprocess.SubprocessError):
         return ""
     return proc.stdout or ""

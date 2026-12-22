@@ -34,6 +34,11 @@ reviewing an empty diff.
 - **WHEN** the API returns a merge request payload carrying no diff refs
 - **THEN** the adapter raises rather than posting positionless findings
 
+#### Scenario: the head moves while the diff is fetched
+- **WHEN** a push lands between the metadata read and the diff or file list
+- **THEN** the adapter fetches them again, raising after three attempts. A push
+  undone before the second metadata read is not detected
+
 ### Requirement: Each finding is its own positioned discussion
 
 GitLab has no batched review object, so every inline finding SHALL be posted as

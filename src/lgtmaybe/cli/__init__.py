@@ -32,6 +32,7 @@ import click
 from lgtmaybe.azure_devops import AzureDevOpsGateway
 from lgtmaybe.cli.render import flatten_details, render_findings
 from lgtmaybe.cli.shadow import ShadowCheck, run_shadow_checks
+from lgtmaybe.core.comment import neutralise_comments
 from lgtmaybe.core.forge import GHES_UNSUPPORTED, Forge, PRLocator, token_env_vars
 from lgtmaybe.core.forge import parse_pr_url as locate_pr
 from lgtmaybe.core.logging import get_logger, register_secret
@@ -54,6 +55,7 @@ from lgtmaybe.core.ports import (
     SupportsIncremental,
     SupportsPermissions,
 )
+from lgtmaybe.core.terminal import strip_control_characters
 from lgtmaybe.core.version import package_version
 from lgtmaybe.engine import (
     INCOMPLETE_MARKER,
@@ -590,7 +592,8 @@ def execute_local_review(
     if fmt in ("json", "sarif") and (
         INCOMPLETE_MARKER in summary or DEPENDENCY_SCAN_FAILED in summary
     ):
-        click.echo(summary.replace(INCOMPLETE_MARKER, "").strip(), err=True)
+        notice = summary.replace(INCOMPLETE_MARKER, "").strip()
+        click.echo(strip_control_characters(notice), err=True)
     click.echo(render_findings(findings, summary, fmt=fmt))
     _write_profile_json(runtime)
     if runtime.profile:
@@ -658,7 +661,7 @@ def execute_local_diagram(
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
 
-    click.echo(flatten_details(body))
+    click.echo(strip_control_characters(flatten_details(body)))
 
 
 def _local_context(*, base: str | None, working: bool, uncommitted: bool) -> PRContext:
@@ -846,9 +849,11 @@ def _post_skipped(github: ReviewGateway, exc: DiffUnavailable) -> None:
 
 def _post_failure(github: ReviewGateway, exc: Exception) -> None:
     """Post a short failure notice to the PR; never raise from here."""
+    # An error can quote PR content, which must not open one of our markers.
+    reason = neutralise_comments(str(exc))
     # Name the version: unlike the summary line this notice carries no model,
     # so without it a failure report says nothing about what was running.
-    _post_notice(github, f"⚠️ lgtmaybe review failed: {exc}\n\n_lgtmaybe {package_version()}_")
+    _post_notice(github, f"⚠️ lgtmaybe review failed: {reason}\n\n_lgtmaybe {package_version()}_")
 
 
 def _post_notice(github: ReviewGateway, notice: str) -> None:
