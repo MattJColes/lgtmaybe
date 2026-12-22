@@ -274,6 +274,36 @@ def test_members_are_capped_per_review_in_diff_order() -> None:
     assert [m.member.name for m in found] == ["flag_06", "flag_07", "flag_08", "flag_09"]
 
 
+@needs_astgrep
+def test_member_cap_spans_multiple_containers_in_one_file() -> None:
+    body = "".join(
+        f" class Mode{i}:\n     fast = 1\n     full = 2\n     deep = 3\n+    extra{i} = 4\n"
+        for i in range(5)
+    )
+    diff = "diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -1,20 +1,25 @@\n" + body
+    head = "".join(line[1:] for line in body.splitlines(keepends=True))
+
+    found = new_members(diff, {"m.py": head})
+
+    assert [m.member.name for m in found] == ["extra0", "extra1", "extra2", "extra3"]
+
+
+@needs_astgrep
+def test_nested_member_precedes_later_additions_to_the_outer_class() -> None:
+    before = (
+        "class Outer:\n    fast = 1\n    full = 2\n    deep = 3\n"
+        "    class Inner:\n        red = 1\n        green = 2\n        blue = 3\n"
+    )
+    added = "        cyan = 4\n    one = 4\n    two = 5\n    three = 6\n    four = 7\n"
+    diff = "diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -8 +8,6 @@\n         blue = 3\n"
+    diff += "".join(f"+{line}\n" for line in added.splitlines())
+
+    found = new_members(diff, {"m.py": before + added})
+
+    assert [m.member.name for m in found] == ["cyan", "one", "two", "three"]
+    assert [s.name for s in found[0].siblings] == ["red", "green", "blue"]
+
+
 # ---------------------------------------------------------------------------
 # 3.1 to 3.4: sites
 # ---------------------------------------------------------------------------

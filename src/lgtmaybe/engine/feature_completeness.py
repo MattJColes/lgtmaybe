@@ -278,19 +278,18 @@ def new_members(
     """
     out: list[NewMember] = []
     for path, patch in split_by_file(diff, []):
-        if len(out) >= MAX_NEW_MEMBERS:
-            break
         text = file_contents.get(path)
         if not text or is_test_path(path) or member_rule(path) is None:
             continue
         added, removed = _diff_lines(patch)
         if not added:
             continue
+        candidates: list[tuple[_Found, tuple[Member, ...]]] = []
         for group in _containers(text, path, runner, find_binary):
             fresh = [f for f in group if f.line in added]
             if not fresh:
                 continue
-            siblings = list(
+            siblings = tuple(
                 dict.fromkeys(
                     f.member
                     for f in group
@@ -299,15 +298,17 @@ def new_members(
             )[:MAX_SIBLINGS]
             if len(siblings) < MIN_SIBLINGS:
                 continue
-            for found in fresh:
-                pattern = _alternation({found.member.name})
-                if any(pattern.search(line) for line in removed):
-                    continue  # changed, not added
-                if any(m.member.name == found.member.name and m.path == path for m in out):
-                    continue
-                out.append(NewMember(found.member, path, found.line, tuple(siblings)))
-                if len(out) >= MAX_NEW_MEMBERS:
-                    break
+            candidates.extend((f, siblings) for f in fresh)
+        # A nested container may add a member before a later addition to its parent.
+        for found, siblings in sorted(candidates, key=lambda pair: pair[0].start):
+            pattern = _alternation({found.member.name})
+            if any(pattern.search(line) for line in removed):
+                continue  # changed, not added
+            if any(m.member.name == found.member.name and m.path == path for m in out):
+                continue
+            out.append(NewMember(found.member, path, found.line, siblings))
+            if len(out) >= MAX_NEW_MEMBERS:
+                return out
     return out
 
 
