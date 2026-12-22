@@ -24,8 +24,8 @@ switch on the GitHub one:
    changed. A server without the endpoint (Forgejo, older Gitea) answers 404 and
    the comments stay open.
 
-Also deliberately absent: incremental review (Gitea's compare API returns commit
-metadata, not a unified diff, so there is nothing to review an increment from)
+Also deliberately absent: incremental review (older compare APIs return only
+commit metadata)
 and base-branch checkout for symbol resolution. Both are optional capabilities,
 so the CLI simply runs a full review without them.
 """
@@ -55,10 +55,13 @@ from lgtmaybe.core.comment import (
 from lgtmaybe.core.diff import (
     CommentableLines,
     build_commentable_lines,
+    is_deleted_patch,
     is_reviewable,
     is_scannable_manifest,
     line_changed,
 )
+from lgtmaybe.core.diffbuild import binary_file_patch, file_patch, has_unsafe_path_chars
+from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import PRContext, ReviewFinding, ReviewSubmission
@@ -142,28 +145,26 @@ class GiteaGateway:
     def get_pr_context(self) -> PRContext:
         """Fetch PR metadata, unified diff, changed files, and head file text."""
 
-        def shas(meta: Any) -> tuple[str, str]:
-            try:
-                return meta["base"]["sha"], meta["head"]["sha"]
-            except (KeyError, TypeError) as exc:
+        def shas(meta: Any) -> tuple[str, str, str]:
+            base = (meta.get("base") or {}).get("sha")
+            head = (meta.get("head") or {}).get("sha")
+            if not base or not head:
                 raise RuntimeError(
-                    f"PR metadata for {self._repo}#{self._pr_number} is missing the "
-                    f"base/head SHA, an unexpected Gitea API response ({exc})."
-                ) from exc
+                    f"PR metadata for {self._repo}#{self._pr_number} is missing the base/head SHA"
+                )
+            return base, head, meta.get("merge_base") or ""
 
-        meta, listing = fetch_at_stable_head(
+        meta, patches = fetch_at_stable_head(
             lambda: self._get_json(self._pr_api),
-            lambda m: shas(m)[1],
-            lambda _: (self._fetch_pr_diff(), self._paginate(f"{self._pr_api}/files")),
+            shas,
+            lambda m: self._comparison(*shas(m), m.get("changed_files")),
             change=f"{self._repo}#{self._pr_number}",
         )
-        diff, files = listing
-        base_sha, head_sha = shas(meta)
+        base_sha, head_sha, _ = shas(meta)
         self._head_sha = head_sha
-        changed_files = [item["filename"] for item in files]
-        # Deleted files stay in changed_files but have no head text to read.
-        # Gitea and Forgejo say "deleted" here, not GitHub's "removed".
-        present = [item["filename"] for item in files if item.get("status") != "deleted"]
+        diff = "".join(patch for _, patch in patches)
+        changed_files = [path for path, _ in patches]
+        present = [path for path, patch in patches if not is_deleted_patch(patch)]
 
         # Head-revision text so the engine can pad hunks with surrounding
         # context. Read-only API fetch — never a checkout (fork-safe) — and the
@@ -571,6 +572,87 @@ class GiteaGateway:
                 comment_id = comment.get("id")
                 return int(comment_id) if comment_id is not None else None
         return None
+
+    def _comparison(
+        self, base: str, head: str, merge_base: str, count: int | None
+    ) -> list[tuple[str, str]]:
+        response = self._client.get(
+            f"{self._api}/compare/{base}...{head}",
+            headers=self._headers,
+            params={"output": "diff", "files": "false", "verification": "false"},
+            timeout=_TIMEOUT,
+        )
+        response.raise_for_status()
+        if "application/json" in response.headers.get("content-type", ""):
+            # Older servers ignore output=diff. A rename can be two tree paths.
+            if not merge_base:
+                raise RuntimeError("Gitea comparison requires the PR merge base")
+            before, after = self._tree(merge_base), self._tree(head)
+            paths = sorted(
+                path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
+            )
+            with ThreadPoolExecutor(max_workers=_CONTENT_FETCH_WORKERS) as pool:
+                return list(
+                    pool.map(
+                        lambda path: (path, self._patch(path, before.get(path), after.get(path))),
+                        paths,
+                    )
+                )
+
+        patches = split_by_file(response.text, None)
+        if count is not None and len(patches) != count:
+            raise RuntimeError("Gitea comparison is incomplete: changed file count mismatch")
+        return patches
+
+    def _tree(self, commit: str) -> dict[str, tuple[str, str]]:
+        files: dict[str, tuple[str, str]] = {}
+        page = 1
+        while True:
+            data = self._get_json(f"{self._api}/git/trees/{commit}?recursive=true&page={page}")
+            entries = data.get("tree") or []
+            for entry in entries:
+                path = entry["path"]
+                if not path or has_unsafe_path_chars(path) or path in files:
+                    raise RuntimeError("Gitea tree contains an invalid or repeated path")
+                files[path] = (entry["sha"], entry["mode"])
+            if data.get("truncated") is False and len(files) == data.get("total_count"):
+                return {p: item for p, item in files.items() if item[1] != "040000"}
+            if (
+                not entries
+                or data.get("truncated") is not True
+                or len(files) >= data["total_count"]
+            ):
+                raise RuntimeError("Gitea tree is incomplete")
+            page += 1
+
+    def _blob(self, item: tuple[str, str] | None) -> str:
+        if item is None:
+            return ""
+        sha, mode = item
+        if mode == "160000":
+            return f"Subproject commit {sha}\n"
+        data = self._get_json(f"{self._api}/git/blobs/{sha}")
+        content = base64.b64decode(data["content"], validate=True)
+        if data.get("size") != len(content) or data.get("sha") != sha:
+            raise RuntimeError("Gitea blob is incomplete or belongs to a different revision")
+        return content.decode("utf-8")
+
+    def _patch(self, path: str, old: tuple[str, str] | None, new: tuple[str, str] | None) -> str:
+        old_path, new_path = path if old else None, path if new else None
+        try:
+            before, after = self._blob(old), self._blob(new)
+        except UnicodeDecodeError:
+            return binary_file_patch(old_path=old_path, new_path=new_path)
+        if "\x00" in before or "\x00" in after:
+            return binary_file_patch(old_path=old_path, new_path=new_path)
+        return file_patch(
+            old_path=old_path,
+            new_path=new_path,
+            old_text=before,
+            new_text=after,
+            old_mode=old[1] if old else None,
+            new_mode=new[1] if new else None,
+        )
 
     def _fetch_pr_diff(self) -> str:
         """The PR's unified diff. Gitea serves it from the API path directly."""

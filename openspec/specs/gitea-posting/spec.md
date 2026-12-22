@@ -24,8 +24,10 @@ scheme, host and port from the pull request URL.
 
 #### Scenario: the head moves while the diff is fetched
 - **WHEN** a push lands between the metadata read and the diff or file list
-- **THEN** the adapter fetches them again, raising after three attempts. A push
-  undone before the second metadata read is not detected
+- **THEN** the adapter fetches them again, raising after three attempts. The comparison
+  SHALL use captured commits even if a push is undone before the next read.
+  On servers returning only comparison metadata the adapter SHALL compare
+  the complete merge-base and head trees and read changed blobs by ID.
 
 ### Requirement: The summary lives in an editable comment
 

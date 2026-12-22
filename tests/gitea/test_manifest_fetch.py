@@ -5,17 +5,14 @@ from __future__ import annotations
 import httpx
 import respx
 
-from tests.gitea.test_gateway import API, PR_URL, _gateway, _stub_context_routes
+from tests.gitea.test_gateway import API, COMPARE, DIFF, _gateway, _stub_context_routes
 
 
 @respx.mock
 def test_manifest_is_read_once() -> None:
     _stub_context_routes()
-    respx.route(method="GET", url__startswith=f"{PR_URL}/files").mock(
-        return_value=httpx.Response(
-            200, json=[{"filename": "package.json"}, {"filename": "uv.lock"}]
-        )
-    )
+    diff = DIFF.replace("app.py", "package.json") + DIFF.replace("app.py", "uv.lock")
+    respx.get(COMPARE).mock(return_value=httpx.Response(200, text=diff))
     reads = respx.route(method="GET", url__startswith=f"{API}/contents/").mock(
         return_value=httpx.Response(200, json={"content": "e30=", "encoding": "base64"})
     )

@@ -45,7 +45,9 @@ class _Forge:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         wants_diff = "diff" in request.headers.get("Accept", "")
-        if "/compare/base..." in path and wants_diff:
+        if "/compare/base..." in path and (
+            wants_diff or request.url.params.get("output") == "diff"
+        ):
             self.diff_reads += 1
             return httpx.Response(200, text=_diff(path.split("...")[-1]))
         if "/versions" in path:
