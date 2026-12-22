@@ -10516,8 +10516,9 @@ How much a finding matters: `info`, `low`, `medium`, `high` or `critical`.
 
 ## SHA
 
-The ID of a git commit: a 40-character hash such as `9f2c1e7…`. Tools often
-show only the first 7 characters.
+The ID of a git commit: a 40-character hash such as `9f2c1e7…`. A repository
+that uses Git's SHA-256 object format has 64-character IDs instead. Tools
+often show only the first 7 characters.
 
 ## Spec Lens
 
