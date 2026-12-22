@@ -6,7 +6,13 @@ import httpx
 import pytest
 import respx
 
-from tests.gitlab.test_gateway import API, MR_URL, _gateway, _stub_context_routes, _stub_post_routes
+from tests.gitlab.test_gateway import (
+    API,
+    _gateway,
+    _stub_context_routes,
+    _stub_post_routes,
+    _stub_version,
+)
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -14,10 +20,8 @@ from tests.gitlab.test_gateway import API, MR_URL, _gateway, _stub_context_route
 def test_manifest_is_read_once(enabled: bool) -> None:
     _stub_context_routes()
     _stub_post_routes()
-    respx.route(method="GET", url__startswith=f"{MR_URL}/diffs").mock(
-        return_value=httpx.Response(
-            200, json=[{"new_path": "package.json"}, {"new_path": "uv.lock"}]
-        )
+    _stub_version(
+        [{"old_path": path, "new_path": path, "diff": ""} for path in ("package.json", "uv.lock")]
     )
     reads = respx.route(method="GET", url__startswith=f"{API}/repository/files/").mock(
         return_value=httpx.Response(200, json={"content": "e30=", "encoding": "base64"})
@@ -37,10 +41,8 @@ def test_empty_text_is_kept_as_a_successful_read() -> None:
     `uv.lock` stays in the scanner corpus."""
     _stub_context_routes()
     _stub_post_routes()
-    respx.route(method="GET", url__startswith=f"{MR_URL}/diffs").mock(
-        return_value=httpx.Response(
-            200, json=[{"new_path": "package.json"}, {"new_path": "uv.lock"}]
-        )
+    _stub_version(
+        [{"old_path": path, "new_path": path, "diff": ""} for path in ("package.json", "uv.lock")]
     )
 
     def read(request: httpx.Request) -> httpx.Response:

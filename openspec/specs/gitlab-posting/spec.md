@@ -36,8 +36,9 @@ reviewing an empty diff.
 
 #### Scenario: the head moves while the diff is fetched
 - **WHEN** a push lands between the metadata read and the diff or file list
-- **THEN** the adapter fetches them again, raising after three attempts. A push
-  undone before the second metadata read is not detected
+- **THEN** the adapter fetches them again, raising after three attempts. The diff and
+  file list SHALL come from one complete MR version matching all three refs,
+  even when a push is undone before the second metadata read.
 
 ### Requirement: Each finding is its own positioned discussion
 
