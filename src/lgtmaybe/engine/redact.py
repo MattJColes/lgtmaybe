@@ -112,7 +112,14 @@ def _replace_value(m: re.Match[str]) -> str:
 # whitespace and the `=`/`:` separator. `==` is accepted too, so a spaced
 # comparison against a literal (`password == "hunter2"`) redacts exactly like
 # an assignment instead of leaking past the first `=`.
-_KEY_TAIL = r"[\"']?\]?\s*(?:==|[:=])\s*"
+#
+# The value sits on the same line, indented on the next one, as in YAML, or
+# opening with a quote on a later line, as JSON allows. Nothing else may start in the first
+# column: in a diff that is the next line's marker or the next file's header, and
+# replacing either hides code from the review. Nor does it follow a lone `\r`,
+# which Python reads as a line end.
+_VALUE_GAP = r"""[^\S\r\n]*(?:\r?\n(?:[ \t]+|(?:[^\S\r\n]*\r?\n)*[ \t]*(?=["'])))?"""
+_KEY_TAIL = r"[\"']?\]?\s*(?:==|[:=])" + _VALUE_GAP
 
 # An unquoted value is one run of characters up to `;`, a quote, whitespace or
 # the end of the text.
@@ -170,8 +177,11 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     # key and a quoted value, e.g. JSON `"Authorization": "Bearer <token>"`, or a
     # dict subscript: headers["Authorization"] = "Bearer ...".
     re.compile(
-        r"(?i)[\"']?authorization" + _KEY_TAIL + r"[\"']?(?:bearer|basic)\s+"
-        r"(?P<secret>[A-Za-z0-9\-._~+/=]{16,})"
+        r"(?i)[\"']?authorization"
+        + _KEY_TAIL
+        + r"[\"']?(?:bearer|basic)(?=\s)"
+        + _VALUE_GAP
+        + r"(?P<secret>[A-Za-z0-9\-._~+/=]{16,})"
     ),
     # Credentials embedded in connection-string URLs: scheme://user:secret@host.
     # The scheme length is bounded (schemes are short) so the leading character
@@ -180,7 +190,11 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"(?i)[a-z][a-z0-9+.\-]{0,31}://[^:/?#\s]+:(?P<secret>[^@/?#\s]{4,})@"),
     # Azure storage / Cosmos connection strings: ...;AccountKey=<base64>;...
     # Only the key value is scrubbed; AccountName/EndpointSuffix stay readable.
-    re.compile(r"(?i)(?:Account|Shared(?:Access)?)Key\s*=\s*(?P<secret>[A-Za-z0-9/+]{32,}={0,2})"),
+    re.compile(
+        r"(?i)(?:Account|Shared(?:Access)?)Key\s*="
+        + _VALUE_GAP
+        + r"(?P<secret>[A-Za-z0-9/+]{32,}={0,2})"
+    ),
 ]
 
 
