@@ -13,11 +13,11 @@ from dataclasses import dataclass, field
 
 from lgtmaybe.core.comment import code_span
 from lgtmaybe.core.logging import get_logger
-from lgtmaybe.core.models import PRStack, ReviewConfig, RiskAssessment
+from lgtmaybe.core.models import PRStack, ReviewConfig, RiskAssessment, StaticAnalysisTool
 from lgtmaybe.core.version import package_version
 
 from .feature_completeness import MAX_FEATURE_COMPLETENESS_FINDINGS
-from .lenses import _Lens
+from .lenses import _Lens, _scanner_covers
 from .risk import risk_marker, risk_segment
 from .run import _BUDGET_SKIP_REASON
 from .stages import _SPEC_BUDGET_DIVISOR
@@ -25,15 +25,19 @@ from .stages import _SPEC_BUDGET_DIVISOR
 # The engine's logger; see the note in run.py.
 _log = get_logger("lgtmaybe.engine.engine")
 
-# Hidden flag on the summary of a run that did not complete every lens call —
-# a failed call, or one skipped past the max_review_seconds deadline (which
-# reports itself as a failed call). Invisible in rendered Markdown, so it costs
-# the review body nothing, and machine-readable, so the posting step can make
-# the incompleteness *visible on the PR* rather than leaving it in a body edit
-# nobody is notified about (see review.run_review). Its own marker family:
+# Hidden flag on the summary of an incomplete run: a lens call failed, or was
+# skipped past the max_review_seconds deadline (which reports itself as a failed
+# call), or a posting dependency scan failed. Invisible in rendered Markdown, so
+# it costs the review body nothing, and machine-readable, so the posting step can
+# make the incompleteness *visible on the PR* rather than leaving it in a body
+# edit nobody is notified about (see review.run_review). Its own marker family:
 # deliberately disjoint from the summary/finding/reviewed markers the GitHub
 # adapter matches on.
 INCOMPLETE_MARKER = "<!-- lgtmaybe-incomplete -->"
+
+# Opens the failed-scan notice. A hinting scan leaves the review complete, so the
+# CLI looks for this text to report the failure beside a findings-only format.
+DEPENDENCY_SCAN_FAILED = "⚠️ The dependency scan failed"
 
 # Which lenses completed every call they were given, stamped into the summary as
 # a hidden comma-separated list (`<!-- lgtmaybe-lenses:artefacts,code-health,… -->`).
@@ -95,6 +99,9 @@ class _NoticeState:
     reflection_trimmed: bool = False
     # The sites of feature-completeness findings past the per-review cap.
     completeness_cut: list[str] = field(default_factory=list)
+    # osv-scanner ran and failed, wholly or for some manifests (a missing database,
+    # an unparsed manifest, an error, a timeout).
+    dependency_scan_failed: bool = False
     # Reviewable files the diff shows only as binary (`core.diff.hides_content`).
     binary_only: list[str] = field(default_factory=list)
 
@@ -308,6 +315,20 @@ def _build_notices(state: _NoticeState) -> list[str]:
             "flagged files' patches that fit were kept, in diff order. Flagged "
             "patches too large to fit were skipped. Raise `max_input_tokens` to "
             "audit the whole diff."
+        )
+
+    if state.dependency_scan_failed:
+        # A scanner that posts its own findings replaces the lens's advisory ask,
+        # so its failure leaves a gap nothing else fills. Completing the head
+        # would let resolve-on-fix close an advisory that is still open. A
+        # hinting scanner leaves the lens asking, so the notice is enough.
+        posting = _scanner_covers(cfg, StaticAnalysisTool.osv_scanner)
+        marker = f"\n{INCOMPLETE_MARKER}" if posting else ""
+        notices.append(
+            f"{DEPENDENCY_SCAN_FAILED}, so some dependencies may not have been checked "
+            "against known advisories by osv-scanner. An offline database "
+            "(`OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY`) may be missing or unloadable, a "
+            f"manifest could not be parsed, or the scanner stopped with an error.{marker}"
         )
 
     count_notices: tuple[tuple[int, Callable[[int], str]], ...] = (

@@ -71,8 +71,9 @@ from .related_tests import (
     is_test_path,
     lens_block,
 )
-from .run import _BlocksFor
+from .run import _BlocksFor, _RunState
 from .static_analysis import (
+    ScanResults,
     ToolFinding,
     format_hints,
     partition_by_mode,
@@ -514,8 +515,16 @@ class ScanOutcome(NamedTuple):
     scope: str
 
 
-def scan_files(file_patches: Sequence[_Patch], ctx: PRContext, cfg: ReviewConfig) -> ScanOutcome:
-    """Stage 3b: static-analysis grounding over the reviewed files' head texts."""
+def scan_files(
+    file_patches: Sequence[_Patch],
+    ctx: PRContext,
+    cfg: ReviewConfig,
+    state: _RunState | None = None,
+) -> ScanOutcome:
+    """Stage 3b: static-analysis grounding over the reviewed files' head texts.
+
+    A failed dependency scan is recorded on *state* for the summary.
+    """
     # 3b. Static-analysis grounding (default off): deterministic tool
     #     findings over the reviewed files' head texts, fed to each batch's
     #     lens calls as untrusted hints to confirm or discard. Guarded here
@@ -538,6 +547,8 @@ def scan_files(file_patches: Sequence[_Patch], ctx: PRContext, cfg: ReviewConfig
             corpus = {p: t for p, t in ctx.file_contents.items() if p in reviewed_paths}
             corpus |= ctx.scan_contents
             sa_all = run_static_analysis(corpus, cfg)
+            if state is not None and isinstance(sa_all, ScanResults):
+                state.dependency_scan_failed = sa_all.dependency_scan_failed
             # Contract diff tools (oasdiff, buf) compare each changed spec with
             # its base, rebuilt from the RAW diff the head texts belong to. Only
             # rebuilt when a selected tool would read it.

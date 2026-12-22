@@ -869,7 +869,7 @@ class LLMReviewEngine:
                 "`categories`, or remove the override to run the default set."
             )
 
-        scan = scan_files(file_patches, ctx, cfg)
+        scan = scan_files(file_patches, ctx, cfg, state)
         file_patches, skipped_by_triage = triage_patches(
             file_patches, scan.tool_findings, cfg, provider
         )
@@ -1609,6 +1609,7 @@ def _summarise(
             reflection_trimmed=reflection_trimmed,
             completeness_cut=[f.path for f in completeness_cut],
             broad_dropped=dict(broad_dropped or {}),
+            dependency_scan_failed=state.dependency_scan_failed,
         )
     )
     notices.extend(verification_notices)
