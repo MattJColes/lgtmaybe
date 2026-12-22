@@ -280,6 +280,62 @@ def is_reviewable(path: str) -> bool:
     return not any(fnmatchcase(path, pattern) for pattern in _SKIP_GLOB_PATTERNS)
 
 
+# Binary formats the skip filter lets through, whose "binary" rendering is what a
+# reader expects. Only the not-reviewed notice consults this: the files are
+# still reviewed as before.
+_EXPECTED_BINARY_EXTENSIONS = frozenset(
+    {
+        # Images
+        ".avif",
+        ".heic",
+        ".heif",
+        ".icns",
+        ".psd",
+        ".tif",
+        # Archives
+        ".br",
+        ".lz4",
+        ".tbz2",
+        ".tgz",
+        ".txz",
+        ".whl",
+        ".zst",
+        # Media and fonts
+        ".aac",
+        ".flac",
+        ".m4a",
+        ".m4v",
+        ".opus",
+        ".otf",
+        ".ttc",
+        ".webm",
+        # Office documents
+        ".docx",
+        ".odp",
+        ".ods",
+        ".odt",
+        ".pptx",
+        ".xlsx",
+    }
+)
+
+# Lines that stand where the hunks of a binary file would be. Every line inside a
+# hunk carries a ``+``, ``-`` or space prefix, so file content cannot match.
+_BINARY_MARKER = re.compile(r"^(?:Binary files .+ differ|GIT binary patch)$", re.MULTILINE)
+
+
+def hides_content(path: str, patch: str) -> bool:
+    """Whether one file's *patch* withholds content a reader would expect to see.
+
+    git calls a file binary because of what is in it (a single NUL byte is
+    enough) or because ``.gitattributes`` says so, so a source file can arrive
+    with none of its code. Images, archives and the like are expected to.
+    """
+    if PurePosixPath(path).suffix.lower() in _EXPECTED_BINARY_EXTENSIONS:
+        return False
+    return _BINARY_MARKER.search(patch) is not None
+
+
 def is_scannable_manifest(path: str) -> bool:
     """Whether *path* is a dependency manifest or lockfile worth scanning.
 

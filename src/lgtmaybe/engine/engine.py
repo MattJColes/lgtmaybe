@@ -279,6 +279,7 @@ class _PreparedReview:
     carrier: _Lens | None
     # Filter outcomes the summary names rather than silently dropping.
     oversized: list[str]
+    binary_only: list[str]
     skipped_by_triage: list[str]
     total_files: int
     capped_files: bool
@@ -852,7 +853,7 @@ class LLMReviewEngine:
             has_spec=clean_spec is not None,
         )
 
-        file_patches, oversized = filter_files(clean_diff, ctx, cfg)
+        file_patches, oversized, binary_only = filter_files(clean_diff, ctx, cfg)
         total_files = len(file_patches)
 
         # 2c. Fail loud when there is code to review but no lens to review it:
@@ -941,6 +942,7 @@ class LLMReviewEngine:
             unbatched=unbatched.hints,
             carrier=unbatched.carrier,
             oversized=oversized,
+            binary_only=binary_only,
             skipped_by_triage=skipped_by_triage,
             total_files=total_files,
             capped_files=capped_files,
@@ -1580,6 +1582,7 @@ def _summarise(
             capped_files=prepared.capped_files,
             total_files=prepared.total_files,
             oversized=prepared.oversized,
+            binary_only=prepared.binary_only,
             skipped_by_triage=prepared.skipped_by_triage,
             errors=errors,
             total_calls=total_calls,

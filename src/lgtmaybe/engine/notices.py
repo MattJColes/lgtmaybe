@@ -95,6 +95,8 @@ class _NoticeState:
     reflection_trimmed: bool = False
     # The sites of feature-completeness findings past the per-review cap.
     completeness_cut: list[str] = field(default_factory=list)
+    # Reviewable files the diff shows only as binary (`core.diff.hides_content`).
+    binary_only: list[str] = field(default_factory=list)
 
 
 def _build_notices(state: _NoticeState) -> list[str]:
@@ -112,6 +114,15 @@ def _build_notices(state: _NoticeState) -> list[str]:
             f"📄 Skipped {len(state.oversized)} oversized file{_plural(len(state.oversized))} "
             f"(over {cfg.batching.max_file_diff_lines} diff lines): {listed}{more}. "
             "Raise `max_file_diff_lines` (0 disables) to review them."
+        )
+    if state.binary_only:
+        listed = ", ".join(code_span(path) for path in state.binary_only[:10])
+        more = ", …" if len(state.binary_only) > 10 else ""
+        notices.append(
+            f"🧱 Not reviewed: {len(state.binary_only)} file{_plural(len(state.binary_only))} "
+            f"shown only as binary in the diff, so no code was seen: {listed}{more}. "
+            "A NUL byte, an encoding other than UTF-8, a very large file or a "
+            "`.gitattributes` entry can make text show as binary; check by hand."
         )
     if state.skipped_by_triage:
         listed = ", ".join(code_span(path) for path in state.skipped_by_triage[:10])
