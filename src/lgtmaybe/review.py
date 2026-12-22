@@ -235,7 +235,9 @@ def run_review(
             # Merge-gate: create a Check Run so branch protection can require it.
             # Enforcement rides the Check Run, never PR approval state. Best-effort
             # and only on gateways that support it (fakes/plain gateways don't).
-            conclusion, title, check_summary = fail_on_check(findings, cfg.fail_on)
+            conclusion, title, check_summary = fail_on_check(
+                findings, cfg.fail_on, complete=complete
+            )
             github.create_check_run(ctx.head_sha, conclusion, title, check_summary)
         # Last write of the run, on purpose: the inline comments this posts fire
         # pull_request_review_comment events, so a consumer whose concurrency
@@ -422,19 +424,26 @@ def _validate_prior_findings(
     ), fixed
 
 
-def fail_on_check(findings: list[ReviewFinding], fail_on: Severity) -> tuple[str, str, str]:
+def fail_on_check(
+    findings: list[ReviewFinding], fail_on: Severity, *, complete: bool
+) -> tuple[str, str, str]:
     """Build the (conclusion, title, summary) for the merge-gate Check Run.
 
     ``failure`` when any surviving finding is at or above ``fail_on`` (the
-    findings are already the severity-floor-filtered set), else ``success``.
-    The summary carries the count at/above the threshold plus a per-severity
-    breakdown so the check page explains the verdict.
+    findings are already the severity-floor-filtered set) or the review is not
+    ``complete``, else ``success``. A call that failed or was skipped leaves
+    code unjudged, so finding nothing there is not a pass. Never ``neutral``,
+    which branch protection accepts for a required check. The summary carries the
+    count at/above the threshold plus a per-severity breakdown so the check page
+    explains the verdict.
     """
     failing = [f for f in findings if f.severity >= fail_on]
-    conclusion = "failure" if failing else "success"
+    conclusion = "failure" if failing or not complete else "success"
     counts = Counter(f.severity for f in findings)
     breakdown = ", ".join(f"{counts[s]} {s.value}" for s in Severity if counts[s]) or "none"
-    if failing:
+    if not complete:
+        title = f"Review incomplete: {len(failing)} finding(s) at or above {fail_on.value} so far"
+    elif failing:
         title = f"{len(failing)} finding(s) at or above {fail_on.value}"
     else:
         title = f"No findings at or above {fail_on.value}"
@@ -442,6 +451,12 @@ def fail_on_check(findings: list[ReviewFinding], fail_on: Severity) -> tuple[str
         f"{len(failing)} of {len(findings)} finding(s) are at or above the "
         f"`{fail_on.value}` threshold.\n\nFindings by severity: {breakdown}."
     )
+    if not complete:
+        summary = (
+            "The review did not finish: at least one model call failed or was skipped, so "
+            "this check fails whatever was found. The review summary says what was lost."
+            f"\n\n{summary}"
+        )
     return conclusion, title, summary
 
 

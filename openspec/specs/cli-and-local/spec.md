@@ -134,16 +134,20 @@ against the worktree's top level, not the caller's directory.
 
 `lgtmaybe review --fail-on <severity>` SHALL exit with status 3
 (`FAIL_ON_EXIT_CODE`) after printing its findings when any finding is at or
-above that severity, so a pre-commit / pre-push hook or script can block on
-findings. Status 3 is distinct from 1 (the review could not run) and 2 (a usage
-error). Only the explicit flag gates a local run: a `fail_on` from config is
-the Action's merge gate and never changes a local exit status.
+above that severity or the review is incomplete, so a hook or script can block.
+Status 3 is distinct from 1 (the review could not run) and 2 (a usage error).
+Only the explicit flag gates a local run: a `fail_on` from config is the
+Action's merge gate and never changes a local exit status.
 <!-- anchor: cli.local-fail-on -->
 
 #### Scenario: a hook blocks a push on a high finding
 - **WHEN** the `lgtmaybe-pre-push` hook from `.pre-commit-hooks.yaml` runs
   `lgtmaybe review --fail-on high` and finds a `high` or `critical` issue
 - **THEN** the findings print on stdout and the run exits 3, stopping the push
+
+#### Scenario: a review call fails under the gate
+- **WHEN** `review --fail-on` finishes with a failed or skipped review call
+- **THEN** the run exits 3 even when no finding reaches the threshold
 
 #### Scenario: the repo config sets fail_on
 - **WHEN** `.lgtmaybe.yml` sets `fail_on` and `review` runs without the flag

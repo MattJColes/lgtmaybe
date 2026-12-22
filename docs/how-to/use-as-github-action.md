@@ -359,7 +359,7 @@ review question for the model, such as security or correctness. The
 | `high_impact` | `true` | Include the High Impact Areas section: infrastructure, security posture, outage risk, data migrations, backups and recovery, compatibility, observability, dependencies, cost, and compliance. Set `false` to drop the section and its model call |
 | `risk` | `true` | Rate the PR's risk of change (low/medium/high/critical) from importer counts, sensitive paths, size, and untested code. Deterministic, no model call. Shown on the summary line, in the overview, as a hidden `lgtmaybe-risk` marker, and (with `pr_labels`) as a `risk/<level>` label |
 | `pr_labels` | `false` | Attach derived labels: `review-effort/1-5`, `possible-security-issue`, `consider-splitting`, and `risk/<level>`. Best-effort, no extra model calls |
-| `fail_on` | off | Merge-gate threshold (`info`/`low`/`medium`/`high`/`critical`). Creates a `lgtmaybe` Check Run that **fails** when any finding is at or above this severity. See [Gate merges on findings](#gate-merges-on-findings) |
+| `fail_on` | off | Merge-gate threshold (`info`/`low`/`medium`/`high`/`critical`). Creates a `lgtmaybe` Check Run that **fails** when any finding is at or above this severity, or when the review is incomplete. See [Gate merges on findings](#gate-merges-on-findings) |
 | `profile` | `false` | Print a timing profile in the Action log: per-stage and per-call tables with token and prompt-cache usage |
 
 ### Limits and Model Tuning
@@ -415,8 +415,21 @@ Set [`fail_on`](../reference/glossary.md#fail-on) to a [severity](../reference/g
 review into a merge gate. After posting the review, lgtmaybe creates a
 **Check Run** named `lgtmaybe`: a pass or fail result GitHub shows on the PR.
 Its conclusion is `failure` when any surviving finding is at or above that
-severity, and `success` otherwise. lgtmaybe never sets PR approval state, so a
-clean review stays comment-only.
+severity, or when the review is incomplete, and `success` otherwise. lgtmaybe
+never sets PR approval state, so a clean review stays comment-only.
+
+A review is incomplete when a model call failed or was skipped, for example on a
+provider error, at the `max_review_seconds` deadline or at the
+`max_review_tokens` budget. Code that call should have read was never judged, so
+the check fails and its title says `Review incomplete`, with the number of
+blocking findings found so far. Re-run the job once the cause is fixed.
+
+If every model call fails, for example because the API key is wrong, the job
+itself fails and creates no check. A required check then stays pending.
+
+A file left out by a configured limit, such as `max_files` or
+`max_file_diff_lines`, does not make the review incomplete. The review summary
+names what was left out.
 
 ```yaml
 permissions:
