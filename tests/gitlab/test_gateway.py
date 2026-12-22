@@ -1032,3 +1032,39 @@ class TestFilePathStaysUnderTheFilesRoute:
         assert gateway._get_file_content("./src/app.py", "deadbeef") == "import os"
         assert gateway._get_file_content("./../x", "deadbeef") is None
         assert [raw.split(b"/files/")[1] for raw in requested] == [b"src%2Fapp.py?ref=deadbeef"]
+
+
+def _stub_version(entries, *, base="base123", head="head456", start="start789", **changes):
+    version = {"id": 42, "base_commit_sha": base, "head_commit_sha": head, "start_commit_sha": start}
+    newer = {**version, "id": 43, "head_commit_sha": "intervening"}
+    respx.route(method="GET", url__regex=rf"{MR_URL}/versions(\?|$)").mock(
+        return_value=httpx.Response(200, json=[newer, version])
+    )
+    data = {**version, "diffs": entries, "state": "collected", "real_size": str(len(entries)),
+            "commits": [{"title": "add a thing"}], **changes}
+    respx.get(f"{MR_URL}/versions/42").mock(return_value=httpx.Response(200, json=data))
+
+
+@respx.mock
+def test_restored_head_uses_its_own_version() -> None:
+    _stub_context_routes()
+    _stub_version([{"new_path": "app.py", "old_path": "app.py", "diff": "@@ -0,0 +1 @@\n+original\n"}])
+    ctx = _gateway().get_pr_context()
+    assert ctx.head_sha == "head456"
+    assert "+original" in ctx.diff
+
+
+@pytest.mark.parametrize("change", [
+    {"head_commit_sha": "different"},
+    {"base_commit_sha": "different"},
+    {"start_commit_sha": "different"},
+    {"state": "overflow"},
+    {"real_size": "2"},
+    {"diffs": [{"old_path": "app.py", "new_path": "app.py", "collapsed": True, "diff": ""}]},
+])
+@respx.mock
+def test_rejects_mismatched_or_partial_version(change) -> None:
+    _stub_context_routes()
+    _stub_version([{"old_path": "app.py", "new_path": "app.py", "diff": ""}], **change)
+    with pytest.raises(RuntimeError, match="version"):
+        _gateway().get_pr_context()
