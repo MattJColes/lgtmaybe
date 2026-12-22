@@ -631,3 +631,64 @@ def test_manifest_fetches_overlap_the_reviewable_file_fetches() -> None:
     assert set(ctx.scan_contents) == {"package-lock.json"}
     assert set(ctx.file_contents) == {"src/app.py", "src/utils.py"}
     assert saw_other == {"manifest": True, "source": True}
+
+
+# Paths the HTTP client would rewrite or that name no file in the tree. Model
+# output chooses these paths, so each must be refused before a URL is built.
+_NOT_REPOSITORY_PATHS = [
+    "",
+    ".",
+    "..",
+    "../issues",
+    "../../../acme/other/git/trees/main",
+    "src/../../../../acme/other/git/blobs/cccc",
+    "a/./b",
+    "a//b",
+    "a/",
+    "/user",
+]
+
+
+@pytest.mark.parametrize("path", _NOT_REPOSITORY_PATHS)
+def test_a_path_that_is_not_in_the_repository_sends_no_request(path: str) -> None:
+    requested: list[str] = []
+
+    def _serve(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        return httpx.Response(200, text="another route's data")
+
+    client = httpx.Client(transport=httpx.MockTransport(_serve))
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=client)
+
+    assert gw._get_file_content(path, "deadbeef") is None
+    assert requested == []
+
+
+@pytest.mark.parametrize("path", [".github/x.yml", "src/a.b/c.py", "a..b/...", ".env.example"])
+def test_a_path_with_dots_inside_a_name_is_still_fetched(path: str) -> None:
+    requested: list[str] = []
+
+    def _serve(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        return httpx.Response(200, text="content")
+
+    client = httpx.Client(transport=httpx.MockTransport(_serve))
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=client)
+
+    assert gw._get_file_content(path, "deadbeef") == "content"
+    assert requested == [f"/repos/{REPO}/contents/{path}"]
+
+
+def test_a_leading_dot_slash_is_dropped_but_does_not_hide_a_parent_segment() -> None:
+    requested: list[str] = []
+
+    def _serve(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        return httpx.Response(200, text="content")
+
+    client = httpx.Client(transport=httpx.MockTransport(_serve))
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=client)
+
+    assert gw._get_file_content("./src/app.py", "deadbeef") == "content"
+    assert gw._get_file_content("./../x", "deadbeef") is None
+    assert requested == [f"/repos/{REPO}/contents/src/app.py"]

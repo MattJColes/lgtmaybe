@@ -1,4 +1,4 @@
-"""Head-text fetching shared by the forge adapters.
+"""Head-text fetching shared by the forge adapters, and the path check they share.
 
 A path can belong to both corpora the engine reads head text for: a reviewable
 dependency manifest is part of the review corpus (`file_contents`) and of the
@@ -34,3 +34,15 @@ def fetch_head_texts(
     scan_contents = {path: text for path in scannable if (text := fetched[path]) is not None}
     file_contents = {path: text for path in reviewable if (text := fetched[path]) is not None}
     return scan_contents, file_contents
+
+
+def is_repository_path(path: str) -> bool:
+    """Whether *path* can name a file inside a repository.
+
+    An adapter must check this before putting a path into a URL path. Model
+    output chooses some of these paths, and HTTP clients collapse ``.`` and
+    ``..`` segments (percent-encoding leaves them alone), so ``../x`` would send
+    the authenticated request to a different API route. Empty segments (a
+    leading, trailing or doubled `/`) are refused too: no file has one.
+    """
+    return all(segment not in {"", ".", ".."} for segment in path.split("/"))
