@@ -84,9 +84,9 @@ as grounded, so a deferral can still fetch a partly shown one.
 - **WHEN** a PEM block starts inside the shown span and ends outside it
 - **THEN** it is still redacted, because the whole file is redacted before slicing
 
-#### Scenario: a deferral fetches a slice of a flagged file
-- **WHEN** fetched text exists for a path that also has head text
-- **THEN** the head text keeps its excerpt and the fetched text follows verbatim
+#### Scenario: a recheck shows the fetched code beside the flagged file
+- **WHEN** a deferral fetched code, even a slice of a flagged file, and the flagged files alone would fill the grounding budget
+- **THEN** up to half the budget is held for the fetched text, shown verbatim after the head text; the flagged files share the rest, shrinking to excerpts, except that one the deferral asked for is never squeezed
 
 #### Scenario: a deferral asks for more than the fetch budget holds
 - **WHEN** a deferral names a file, or a definition in a partly shown file, too big to fetch whole
