@@ -1249,3 +1249,14 @@ def test_legacy_comparison_preserves_executable_mode_and_binary_changes() -> Non
     ctx = _gateway(httpx.Client()).get_pr_context()
     assert "old mode 100644\nnew mode 100755" in ctx.diff
     assert "Binary files /dev/null and b/extra.bin differ" in ctx.diff
+
+
+@respx.mock
+def test_legacy_comparison_reads_shared_blobs_once() -> None:
+    _legacy_comparison()
+    reads = respx.get(f"{API}/git/blobs/new").mock(
+        return_value=httpx.Response(200, json={"content": "bmV3Cg==", "size": 4, "sha": "new"})
+    )
+    ctx = _gateway(httpx.Client()).get_pr_context()
+    assert ctx.diff.count("+new\n") == 2
+    assert reads.call_count == 1

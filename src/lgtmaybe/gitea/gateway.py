@@ -591,13 +591,18 @@ class GiteaGateway:
             paths = sorted(
                 path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
             )
+            shas = {
+                tree[path][0]
+                for path in paths
+                for tree in (before, after)
+                if path in tree and tree[path][1] != "160000"
+            }
             with ThreadPoolExecutor(max_workers=_CONTENT_FETCH_WORKERS) as pool:
-                return list(
-                    pool.map(
-                        lambda path: (path, self._patch(path, before.get(path), after.get(path))),
-                        paths,
-                    )
-                )
+                blobs = dict(zip(shas, pool.map(self._blob, shas), strict=True))
+            return [
+                (path, self._patch(path, before.get(path), after.get(path), blobs))
+                for path in paths
+            ]
 
         patches = split_by_file(response.text, None)
         if count is not None and len(patches) != count:
@@ -625,25 +630,32 @@ class GiteaGateway:
                 raise RuntimeError("Gitea tree is incomplete")
             page += 1
 
-    def _blob(self, item: tuple[str, str] | None) -> str:
-        if item is None:
-            return ""
-        sha, mode = item
-        if mode == "160000":
-            return f"Subproject commit {sha}\n"
+    def _blob(self, sha: str) -> str | None:
         data = self._get_json(f"{self._api}/git/blobs/{sha}")
         content = base64.b64decode(data["content"], validate=True)
         if data.get("size") != len(content) or data.get("sha") != sha:
             raise RuntimeError("Gitea blob is incomplete or belongs to a different revision")
-        return content.decode("utf-8")
-
-    def _patch(self, path: str, old: tuple[str, str] | None, new: tuple[str, str] | None) -> str:
-        old_path, new_path = path if old else None, path if new else None
         try:
-            before, after = self._blob(old), self._blob(new)
+            return content.decode("utf-8") if b"\x00" not in content else None
         except UnicodeDecodeError:
-            return binary_file_patch(old_path=old_path, new_path=new_path)
-        if "\x00" in before or "\x00" in after:
+            return None
+
+    @staticmethod
+    def _patch(
+        path: str,
+        old: tuple[str, str] | None,
+        new: tuple[str, str] | None,
+        blobs: dict[str, str | None],
+    ) -> str:
+        def text(item: tuple[str, str] | None) -> str | None:
+            if item is None:
+                return ""
+            sha, mode = item
+            return f"Subproject commit {sha}\n" if mode == "160000" else blobs[sha]
+
+        old_path, new_path = path if old else None, path if new else None
+        before, after = text(old), text(new)
+        if before is None or after is None:
             return binary_file_patch(old_path=old_path, new_path=new_path)
         return file_patch(
             old_path=old_path,

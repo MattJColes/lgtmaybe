@@ -81,8 +81,8 @@ rather than posted on a line the reviewer cannot stand behind.
 
 The adapter SHALL declare only the optional capability protocols Gitea can
 actually serve. Incremental review and validated thread resolution SHALL NOT be
-claimed — Gitea's compare endpoint returns commit metadata rather than a unified
-diff, and it cannot reply in a review thread — so a caller degrades to a full
+claimed — older Gitea servers return only comparison metadata, and Gitea
+cannot reply in a review thread — so a caller degrades to a full
 review instead of calling a method that cannot work.
 <!-- anchor: gitea.capabilities -->
 
