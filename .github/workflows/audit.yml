@@ -19,6 +19,9 @@ on:
       - "uv.lock"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   pip-audit:
     runs-on: ubuntu-latest

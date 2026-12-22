@@ -503,3 +503,12 @@ def test_workflows_review_a_retarget_and_start_no_job_for_other_edits() -> None:
 
         if "concurrency" in workflow:  # joins before the job guard runs
             assert "github.event.changes.base" in workflow["concurrency"]["group"], path.name
+
+
+def test_read_only_workflows_limit_token_permissions() -> None:
+    for name in ("audit", "ci", "e2e-local", "rlm-bench"):
+        workflow = _DOGFOOD_WORKFLOW.with_name(f"{name}.yml")
+        config = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+        for job_id, job in config["jobs"].items():
+            expected = {} if (name, job_id) == ("ci", "check") else {"contents": "read"}
+            assert job.get("permissions", config.get("permissions")) == expected, (name, job_id)

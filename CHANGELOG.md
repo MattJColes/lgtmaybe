@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.9.3](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.2...lgtmaybe-v4.9.3) (2026-12-22)
+
+
+### Dependencies
+
+* bump pyasn1 from 0.6.3 to 0.6.5 ([#1050](https://github.com/MattJColes/lgtmaybe/issues/1050)) ([7d3f008](https://github.com/MattJColes/lgtmaybe/commit/7d3f0089be7d0cbdcfd56a4f6c847cf04171dbf3))
+
 ## [4.9.2](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.1...lgtmaybe-v4.9.2) (2026-12-22)
 
 

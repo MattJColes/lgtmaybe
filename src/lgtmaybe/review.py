@@ -231,11 +231,12 @@ def run_review(
         # older comment that notifies nobody, while this run's new findings post
         # as individual review comments (which GitHub wraps in bodiless reviews).
         # A partial review would then be indistinguishable from a clean one, so
-        # the notice also posts as its own PR comment. Only when a call actually
-        # failed, so a healthy review adds no noise; not swallowed, because a
-        # disclosure that silently fails to post is the bug this fixes. Posted
-        # BEFORE the review for the reason given below: nothing may follow that
-        # write, and a disclosure lost to a cancelled run is the whole bug.
+        # the notice also posts as its own PR comment. Only when a call or a
+        # posting scan actually failed, so a healthy review adds no noise; not
+        # swallowed, because a disclosure that silently fails to post is the bug
+        # this fixes. Posted BEFORE the review for the reason given below:
+        # nothing may follow that write, and a disclosure lost to a cancelled
+        # run is the whole bug.
         if INCOMPLETE_MARKER in summary:
             _log.warning("review incomplete — posting a visible notice on the PR")
             github.post_issue_comment(summary)
