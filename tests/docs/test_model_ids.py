@@ -33,7 +33,7 @@ from lgtmaybe.providers.factory import litellm_model_string
 _ROOT = Path(__file__).parents[2]
 
 _USER_NAMED = frozenset({Provider.ollama, Provider.openai_compatible, Provider.azure})
-_MODEL_KEYS = ("model", "fallback_model", "triage_model", "reflect_model")
+_MODEL_KEYS = ("model", "fallback_model", "triage_model", "reflect_model", "high_impact_model")
 _MODEL_FLAGS = ("--model", "--fallback-model", "--triage-model", "--reflect-model")
 
 _FENCE = re.compile(r"^```(\w*)[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)

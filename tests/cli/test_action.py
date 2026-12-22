@@ -676,6 +676,33 @@ class TestActionRouting:
         assert result.exit_code == 0, result.output
         assert captured == {"reflect_model": "bigger-judge"}
 
+    def test_high_impact_model_input_reaches_config(self, tmp_path, monkeypatch):
+        """INPUT_HIGH_IMPACT_MODEL selects the High Impact Areas model from the Action."""
+        captured: dict[str, object] = {}
+
+        import lgtmaybe.cli as cli_module
+
+        def fake_build(cfg, runtime):
+            captured["high_impact_model"] = cfg.high_impact_model
+            return FakeGitHub(), FakeEngine(FakeProvider()), FakeProvider()
+
+        monkeypatch.setattr(cli_module, "build_review_context", fake_build)
+
+        event = _write_event(
+            tmp_path,
+            {"repository": {"full_name": "org/repo"}, "pull_request": {"number": 1}},
+        )
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+        monkeypatch.setenv("INPUT_PROVIDER", "ollama")
+        monkeypatch.setenv("INPUT_MODEL", "llama3")
+        monkeypatch.setenv("INPUT_HIGH_IMPACT_MODEL", "bigger-reasoner")
+
+        result = CliRunner().invoke(main, ["action"])
+
+        assert result.exit_code == 0, result.output
+        assert captured == {"high_impact_model": "bigger-reasoner"}
+
     def test_fail_on_input_reaches_config(self, tmp_path, monkeypatch):
         """INPUT_FAIL_ON sets the merge-gate threshold from the Action."""
         captured: dict[str, object] = {}
