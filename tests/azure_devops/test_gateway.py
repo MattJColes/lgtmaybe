@@ -23,6 +23,7 @@ import respx
 
 from lgtmaybe.azure_devops import AzureDevOpsGateway
 from lgtmaybe.azure_devops import gateway as gateway_module
+from lgtmaybe.core.comment import render_inline_body
 from lgtmaybe.core.findings import finding_fingerprint
 from lgtmaybe.core.models import ReviewFinding, Severity
 from lgtmaybe.core.ports import DiffUnavailable
@@ -968,6 +969,17 @@ class TestSummary:
         assert [(tid, cid) for tid, cid, _c in fake.edited] == [(6, 1)]
         assert not [r for r in fake.requests if "/threads/5/" in r.url.path]
         assert not fake.created
+
+    @respx.mock
+    def test_a_finding_thread_is_never_a_summary_edit_target(self) -> None:
+        """A suggestion is posted verbatim, so it can carry the summary marker."""
+        finding = FINDING.model_copy(update={"suggestion": "x = 1  # <!-- lgtmaybe -->"})
+        fake = FakeAzureDevOps(threads=[_thread(5, render_inline_body(finding))])
+        fake.install()
+        _gateway().post_review(submission([], "updated", diff=""))
+
+        assert not fake.edited
+        assert fake.created[-1]["comments"][0]["content"].startswith("updated")
 
     @respx.mock
     def test_without_an_identity_the_host_decides_who_may_edit(self) -> None:

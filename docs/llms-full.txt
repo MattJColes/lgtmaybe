@@ -1260,7 +1260,7 @@ review question for the model, such as security or correctness. The
 | `high_impact` | `true` | Include the High Impact Areas section: infrastructure, security posture, outage risk, data migrations, backups and recovery, compatibility, observability, dependencies, cost, and compliance. Set `false` to drop the section and its model call |
 | `risk` | `true` | Rate the PR's risk of change (low/medium/high/critical) from importer counts, sensitive paths, size, and untested code. Deterministic, no model call. Shown on the summary line, in the overview, as a hidden `lgtmaybe-risk` marker, and (with `pr_labels`) as a `risk/<level>` label |
 | `pr_labels` | `false` | Attach derived labels: `review-effort/1-5`, `possible-security-issue`, `consider-splitting`, and `risk/<level>`. Best-effort, no extra model calls |
-| `fail_on` | off | Merge-gate threshold (`info`/`low`/`medium`/`high`/`critical`). Creates a `lgtmaybe` Check Run that **fails** when any finding is at or above this severity. See [Gate merges on findings](#gate-merges-on-findings) |
+| `fail_on` | off | Merge-gate threshold (`info`/`low`/`medium`/`high`/`critical`). Creates a `lgtmaybe` Check Run that **fails** when any finding is at or above this severity, or when the review is incomplete. See [Gate merges on findings](#gate-merges-on-findings) |
 | `profile` | `false` | Print a timing profile in the Action log: per-stage and per-call tables with token and prompt-cache usage |
 
 ### Limits and Model Tuning
@@ -1316,8 +1316,21 @@ Set [`fail_on`](../reference/glossary.md#fail-on) to a [severity](../reference/g
 review into a merge gate. After posting the review, lgtmaybe creates a
 **Check Run** named `lgtmaybe`: a pass or fail result GitHub shows on the PR.
 Its conclusion is `failure` when any surviving finding is at or above that
-severity, and `success` otherwise. lgtmaybe never sets PR approval state, so a
-clean review stays comment-only.
+severity, or when the review is incomplete, and `success` otherwise. lgtmaybe
+never sets PR approval state, so a clean review stays comment-only.
+
+A review is incomplete when a model call failed or was skipped, for example on a
+provider error, at the `max_review_seconds` deadline or at the
+`max_review_tokens` budget. Code that call should have read was never judged, so
+the check fails and its title says `Review incomplete`, with the number of
+blocking findings found so far. Re-run the job once the cause is fixed.
+
+If every model call fails, for example because the API key is wrong, the job
+itself fails and creates no check. A required check then stays pending.
+
+A file left out by a configured limit, such as `max_files` or
+`max_file_diff_lines`, does not make the review incomplete. The review summary
+names what was left out.
 
 ```yaml
 permissions:
@@ -1489,7 +1502,7 @@ It tracks the newest release of that major version. To pin the action
 exactly, use a full version tag:
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.9.2 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.9.3 # x-release-please-version
 ```
 
 The action's default `image` is the floating `ghcr.io/mattjcoles/lgtmaybe:v4`. <!-- x-release-please-major -->
@@ -1497,9 +1510,9 @@ Pinning the tag alone therefore still runs the newest container of that major
 version. To pin the reviewer too, set the image to the matching version tag (no `v` prefix):
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.9.2 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.9.3 # x-release-please-version
 with:
-  image: ghcr.io/mattjcoles/lgtmaybe:4.9.2 # x-release-please-version
+  image: ghcr.io/mattjcoles/lgtmaybe:4.9.3 # x-release-please-version
   # ...provider, model, api_key as usual
 ```
 
@@ -3847,6 +3860,9 @@ api_base: http://localhost:8080/v1
 max_input_tokens: 16000
 ```
 
+If you export `OPENAI_COMPATIBLE_API_KEY`, the file alone is not enough. See
+[api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
+
 For ollama:
 
 ```yaml
@@ -4442,7 +4458,18 @@ model: deepseek-chat
 api_base: https://api.deepseek.com/v1
 ```
 
-With that file in place, `lgtmaybe review` needs no flags.
+With that file in place, a keyless server needs no flags.
+
+With a key, a local `lgtmaybe review` also needs you to name the endpoint. The
+branch under review may have changed the file, so the file alone cannot choose
+where your key goes. Set the same URL once in your shell:
+
+```bash
+export OPENAI_COMPATIBLE_API_BASE=https://api.deepseek.com/v1
+```
+
+See [api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review)
+for the other ways to allow it.
 
 In the GitHub Action, set the same values as inputs (or in `.lgtmaybe.yml`). For
 hosted endpoints, pass `api_key` from a secret. See
@@ -5186,7 +5213,9 @@ the model confirms shows in the review body. With
 only `high` and `critical` ones show (`unanchored_min_severity`).
 
 It needs a local vulnerability database, since the sandbox has no network. The
-Action image bakes one in at build time. On the CLI, point
+Action image bakes one in at build time, for every ecosystem except Composer. If
+a PR changes `composer.lock`, the scan fails and shows no advisories, not even
+for other lockfiles. On the CLI, point
 `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` at a directory. Then seed it once from a
 project that has your manifests:
 
@@ -5196,8 +5225,13 @@ osv-scanner scan source --offline-vulnerabilities --download-offline-databases .
 ```
 
 Keep the variable set when you run lgtmaybe. It is the one variable passed into
-the sandbox. Without a database the scanner reports nothing, and the review says
-so rather than calling it clean.
+the sandbox. The database is kept per package ecosystem, such as PyPI or npm.
+The scan can fail: a database the PR needs is missing, a manifest can't be
+parsed, or osv-scanner stops with an error. The summary then says the dependency
+scan failed. If only some manifests can't be parsed, advisories found in the
+others still show. In `finding` mode, a failed scan also marks the review
+incomplete, so the commit doesn't count as reviewed. osv-scanner skips some
+broken files without an error, and no notice can name those.
 
 **What the model stops being asked.** When osv-scanner posts findings, the
 review prompt stops asking the model two things: whether a version has a known
@@ -5700,6 +5734,31 @@ are YAML-only: `include_paths`, `exclude_paths`,
 `project`, `spec_paths`, `risk.core_paths` and the `static_analysis` sub-keys.
 The `--static-analysis` and `--risk` flags switch those features on or off and
 keep the rest of their YAML settings.
+
+### api_base in a Local Review
+
+`api_base` decides where your API key is sent. In a local run, `.lgtmaybe.yml`
+comes from whatever branch you have checked out. Someone else may have written
+it. So `review`, `diagram`, `mcp` and the pre-commit hooks stop if that file
+names an endpoint and a credential would go there. The error names the file and
+the endpoint.
+
+The run goes ahead when you named the same endpoint yourself, in one of these
+places:
+
+- the `--api-base` flag;
+- the provider's environment variable, such as `OPENAI_COMPATIBLE_API_BASE`,
+  `AZURE_API_BASE`, `ZAI_API_BASE` or `OPENAI_BASE_URL`;
+- your user config (`lgtmaybe config set api_base <url>`), which then applies to
+  every local review.
+
+You can also trust the whole file with `--config .lgtmaybe.yml`. Only do that on
+a checkout you trust.
+
+Nothing changes when no credential is involved, as with a keyless local server,
+or ollama without `OLLAMA_API_KEY`. The diff still goes to that endpoint, so
+check the file on a branch you do not trust. The GitHub Action and the other CI
+commands read the file as before.
 
 ## Upgrading from 1.14
 
@@ -6742,6 +6801,8 @@ anywhere.
 - **Pick the provider and model once.** Run `lgtmaybe config init` to save a
   default provider and model in your user config, or put them in the repo's
   [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md), or pass them as hook `args`.
+- **Name a custom endpoint yourself.** The hook will not send your key to an
+  [`api_base` that only the repository file names](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
 - **pre-commit 3.2.0 or later.** The hooks use the `pre-commit` and `pre-push`
   stage names, which arrived in that release.
 
@@ -6788,9 +6849,11 @@ the hook passes.
 
 With `--fail-on <severity>` (as in the example above), `lgtmaybe review` exits
 with exit code 3 when any finding is at or above that severity, after printing
-the findings, so pre-commit stops the push. A review that could not run at all
-(for example, missing credentials or an unreachable model) exits 1, which also
-stops the push; a usage error exits 2.
+the findings, so pre-commit stops the push. It also exits 3 when the review is
+incomplete (a model call failed or was skipped), because part of the change was
+never judged. A review that could not run at all (for example, missing
+credentials or an unreachable model) exits 1, which also stops the push; a usage
+error exits 2.
 
 Only the command-line flag gates a local review. A `fail_on` set in
 `.lgtmaybe.yml` is the GitHub Action's merge gate and never changes the exit
@@ -7194,6 +7257,9 @@ Config loads exactly as it does for `lgtmaybe review`, in this order:
 The server reads the config files on every call, so an edit to `.lgtmaybe.yml`
 applies without restarting it. A config file that does not parse stops the
 server at startup, where the client shows the error.
+
+The repository file cannot send your key to an endpoint you have not named. See
+[api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
 
 API keys come from the environment, as they do for the CLI (`OPENAI_API_KEY`,
 `ANTHROPIC_API_KEY` and so on; see the provider how-tos). The server inherits
@@ -10269,8 +10335,9 @@ your [code host](#code-host)'s API and never checks out or runs the change.
 ## Fail On
 
 The `fail_on` setting. When it is set, lgtmaybe adds a check to the pull
-request that fails if any finding is at or above that [severity](#severity).
-Make the check required in branch protection and it blocks the merge.
+request that fails if any finding is at or above that [severity](#severity), or
+if the review did not finish. Make the check required in branch protection and it
+blocks the merge.
 
 ## False Positive
 

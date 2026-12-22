@@ -447,6 +447,59 @@ def test_pem_markers_around_plain_words_do_not_hide_them(code: str) -> None:
     assert code in redact(diff)
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        "Proc-Type: || echo hidden",
+        "DEK-Info: || echo hidden",
+        "Proc-Type: 4,ENCRYPTED; echo hidden",
+        "DEK-Info: AES-128-CBC,0123456789ABCDEF || echo hidden",
+        "DEK-Info: || echo hidden # -----END PRIVATE KEY-----",
+        "DEBUG=True",
+        "PATH=/tmp/payload",
+        "sh payloadpayloadpayload",
+        "rm /var/lib/postgresql/data",
+        "Proc-Type: 4,X /tmp/abcdefghijklmnop",
+    ],
+)
+def test_pem_markers_around_headers_and_assignments_do_not_hide_them(code: str) -> None:
+    """A PEM header name is not enough to make a line key material: its value must
+    look like the real one. A base64 line only ever carries `=` at its ends, so an
+    assignment is not key material either."""
+    diff = f"+# -----BEGIN PRIVATE KEY-----\n+{code}\n+-----END PRIVATE KEY-----\n"
+    assert code in redact(diff)
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC,0123456789ABCDEF0123456789ABCDEF", ""],
+        ["Proc-Type: 4,ENCRYPTED", "DEK-Info: DES-EDE3-CBC,0123456789abcdef", ""],
+        ["Proc-Type:4,ENCRYPTED  ", "DEK-Info:\tDES-CBC , 0123456789ABCDEF", ""],
+        ["Proc-Type: 4, MIC-CLEAR", "DEK-Info: DES-ECB", ""],
+    ],
+    ids=["aes", "triple-des", "loose-spacing", "no-iv"],
+)
+@pytest.mark.parametrize(
+    ("separator", "prefix"),
+    [("\n", ""), ("\n", "+"), ("\n", "    -"), ("\r\n", "+"), ("\\n", ""), ("\\r\\n", "")],
+    ids=["lf", "added", "indented-removed", "crlf", "json-escaped", "json-escaped-crlf"],
+)
+def test_pem_key_with_real_headers_redacted(
+    headers: list[str], separator: str, prefix: str
+) -> None:
+    """Encrypted keys keep their header lines, a padded short last line, and the
+    checksum line some armour adds: the whole block is still one key."""
+    body = [_B64, _B64[:20], "Zm8=", "=Xy9/"]
+    lines = ["-----BEGIN RSA PRIVATE KEY-----", *headers, *body, "-----END RSA PRIVATE KEY-----"]
+
+    after = redact(separator.join(prefix + line for line in lines))
+
+    assert "PRIVATE KEY" not in after
+    assert "DEK-Info" not in after
+    assert not [line for line in body if line in after]
+
+
 _B64 = "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun"
 
 

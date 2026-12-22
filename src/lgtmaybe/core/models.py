@@ -1191,10 +1191,11 @@ class ReviewConfig(_Strict):
     unanchored_min_severity: Severity = Severity.high
     # Merge-gate threshold. When set, after posting the review the GitHub adapter
     # creates a Check Run whose conclusion is `failure` if any surviving finding
-    # is at or above this severity, else `success` — so a team can make lgtmaybe a
-    # required check in branch protection. Enforcement rides the Check Run, never
-    # PR approval state (lgtmaybe never sets approval state). None (default) = off,
-    # non-breaking: no check run is created.
+    # is at or above this severity or the review is incomplete, else `success`
+    # — so a team can make lgtmaybe a required check in branch protection.
+    # Enforcement rides the Check Run, never PR approval state (lgtmaybe never
+    # sets approval state). None (default) = off, non-breaking: no check run is
+    # created.
     fail_on: Severity | None = None
     # Grouped settings, each also settable by its flat key. `default=` (not
     # default_factory) so the defaults reach the JSON schema the config
