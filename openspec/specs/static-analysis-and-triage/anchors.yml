@@ -16,6 +16,12 @@ engine.static-analysis:
     has: { field: name, regex: '^run_static_analysis$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+engine.failed-scan:
+  rule:
+    kind: class_definition
+    has: { field: name, regex: '^ScanResults$' }
+  files: [src/lgtmaybe/engine/**/*.py]
+
 engine.scrubbed-env:
   rule:
     kind: function_definition

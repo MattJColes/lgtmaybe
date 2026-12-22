@@ -41,7 +41,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -220,6 +220,20 @@ _SPECS: dict[StaticAnalysisTool, _Spec] = {
 }
 
 
+# osv-scanner reports whether it ran through its exit status: 0 nothing found, 1
+# vulnerabilities found, 128 no packages to check. Anything else is an error, a
+# missing offline database among them, and its empty report is not a clean one.
+_OSV_SCANNED = frozenset({0, 1})
+_OSV_NO_PACKAGES = 128
+# With a database for only some of the ecosystems, 2.0.2 still exits 1 and pins
+# advisories on the wrong packages. Only this stderr line gives that away. It is
+# matched at the start of a line: elsewhere the text can be a PR's file name.
+_OSV_MISSING_DATABASE = "could not load db for"
+# A manifest 2.0.2 cannot parse is skipped with this line. The other manifests
+# are still checked, so their advisories stand, but the scan is incomplete.
+_OSV_UNREAD_MANIFEST = "Error during extraction:"
+
+
 @dataclass(frozen=True)
 class ToolFinding:
     """One deterministic tool finding, mapped onto the shared severity scale."""
@@ -232,6 +246,16 @@ class ToolFinding:
     severity: Severity
 
 
+class ScanResults(list[ToolFinding]):
+    """Tool findings, plus whether the dependency scan failed to answer."""
+
+    def __init__(
+        self, findings: Iterable[ToolFinding] = (), *, dependency_scan_failed: bool = False
+    ) -> None:
+        super().__init__(findings)
+        self.dependency_scan_failed = dependency_scan_failed
+
+
 def run_static_analysis(file_contents: dict[str, str], cfg: ReviewConfig) -> list[ToolFinding]:
     """Run the enabled tools over *file_contents* and return their findings.
 
@@ -239,7 +263,9 @@ def run_static_analysis(file_contents: dict[str, str], cfg: ReviewConfig) -> lis
     (the default), there are no file texts, or no enabled tool is installed.
     Every per-tool failure (missing binary, crash, timeout, garbage output)
     degrades to no hints from that tool; static analysis is grounding, never
-    worth failing a review over.
+    worth failing a review over. A dependency scan that ran and failed is also
+    flagged on the returned `ScanResults`, so the summary can say so: the model
+    cannot stand in for an advisory database.
     """
     sa = cfg.static_analysis
     tools = [tool for tool in sa.tools if tool not in CONTRACT_TOOLS]
@@ -249,6 +275,7 @@ def run_static_analysis(file_contents: dict[str, str], cfg: ReviewConfig) -> lis
         return []
 
     findings: list[ToolFinding] = []
+    dependency_scan_failed = False
     # Two directories, deliberately siblings. Tools that report to a file rather
     # than stdout (gitleaks) must not write into the corpus: the tools run
     # concurrently over that same tree, so a report landing there would be
@@ -276,7 +303,9 @@ def run_static_analysis(file_contents: dict[str, str], cfg: ReviewConfig) -> lis
                 lambda tool: _run_tool(tool, root, report_dir, written, cfg), tools
             ):
                 findings.extend(tool_findings)
-    return above_floor(findings, cfg)
+                if isinstance(tool_findings, ScanResults):
+                    dependency_scan_failed |= tool_findings.dependency_scan_failed
+    return ScanResults(above_floor(findings, cfg), dependency_scan_failed=dependency_scan_failed)
 
 
 def above_floor(findings: list[ToolFinding], cfg: ReviewConfig) -> list[ToolFinding]:
@@ -614,7 +643,7 @@ def _run_tool(
         # --download-offline-databases: that fetches, and the sandbox has no
         # network. With no database present osv reports nothing, which is why a
         # configured-but-unseeded scanner must not read as a clean bill of
-        # health — see the missing-database notice.
+        # health: the exit status is checked below.
         argv = [
             binary,
             "scan",
@@ -719,6 +748,21 @@ def _run_tool(
                 errors="replace",
                 timeout=TOOL_TIMEOUT,
             )
+        unread_manifest = False
+        if tool is StaticAnalysisTool.osv_scanner:
+            lines = result.stderr.splitlines()
+            missing_database = any(line.startswith(_OSV_MISSING_DATABASE) for line in lines)
+            unread_manifest = any(line.startswith(_OSV_UNREAD_MANIFEST) for line in lines)
+            errored = result.returncode not in _OSV_SCANNED | {_OSV_NO_PACKAGES}
+            if errored or missing_database or unread_manifest:
+                _log.warning(
+                    "dependency scan failed",
+                    extra={"tool": tool.value, "returncode": result.returncode},
+                )
+            if errored or missing_database:
+                return ScanResults(dependency_scan_failed=True)
+            if result.returncode == _OSV_NO_PACKAGES:
+                return ScanResults(dependency_scan_failed=unread_manifest)
         # Tools that report to a path leave stdout empty. Explicit encoding: the
         # Windows leg runs with locale-default encoding and a bare read_text()
         # there is exactly what tests/test_code_quality.py fails the build over.
@@ -727,7 +771,8 @@ def _run_tool(
             if tool is StaticAnalysisTool.gitleaks
             else result.stdout
         )
-        return _parse_output(tool, raw, root)
+        parsed = _parse_output(tool, raw, root)
+        return ScanResults(parsed, dependency_scan_failed=True) if unread_manifest else parsed
     except Exception as exc:  # noqa: BLE001 — grounding is best-effort, never fatal
         # str(exc) only — never stdout/stderr, which for a secret scanner can
         # quote the credential it just found.
@@ -735,7 +780,7 @@ def _run_tool(
             "static-analysis tool failed — skipping",
             extra={"tool": tool.value, "error": str(exc)[:200]},
         )
-        return []
+        return ScanResults(dependency_scan_failed=tool is StaticAnalysisTool.osv_scanner)
 
 
 def scrubbed_env(home: Path) -> dict[str, str]:

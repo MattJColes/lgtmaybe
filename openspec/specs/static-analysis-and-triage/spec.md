@@ -71,6 +71,29 @@ and with the Python user site off.
 - **WHEN** a PR adds a file such as a user-site `.pth` and a Python tool starts
 - **THEN** that file does not run
 
+### Requirement: A failed dependency scan is not a clean one
+
+A dependency scan that fails wholly or partly SHALL be named in the review
+summary and, in `finding` mode, SHALL leave the review incomplete.
+<!-- anchor: engine.failed-scan -->
+
+#### Scenario: an offline database is missing for an ecosystem
+- **WHEN** osv-scanner lacks a database a changed manifest needs, exits with a
+  status other than 0, 1 or 128, or times out
+- **THEN** the scan has failed and none of its output is reported
+
+#### Scenario: a manifest cannot be parsed
+- **WHEN** a stderr line starts `Error during extraction:`
+- **THEN** the scan has failed, and advisories from other manifests still report
+
+#### Scenario: a hinting scan fails
+- **WHEN** the scan fails and osv-scanner is in `hint` mode
+- **THEN** the review is complete and carries the notice
+
+#### Scenario: nothing to scan
+- **WHEN** osv-scanner exits 128 with no extraction error
+- **THEN** the review adds no notice
+
 ### Requirement: Scan-only file texts never reach a prompt
 
 Dependency manifests and lockfiles fetched for scanning SHALL travel in their

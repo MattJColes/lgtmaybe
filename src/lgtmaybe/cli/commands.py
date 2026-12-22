@@ -366,10 +366,10 @@ local_diff_options = _stack(
     "--fail-on",
     default=None,
     type=click.Choice(Severity),
-    help="Fail when any finding is at or above this severity. Locally, exit 3 "
-    "after printing (for a pre-commit/pre-push hook or a script); on the GitHub "
-    "Action, create a Check Run that fails (make it a required check in branch "
-    "protection). Default off",
+    help="Fail when any finding is at or above this severity, or the review is "
+    "incomplete. Locally, exit 3 after printing (for a pre-commit/pre-push hook or "
+    "a script); on the GitHub Action, create a Check Run that fails (make it a "
+    "required check in branch protection). Default off",
 )
 @click.option(
     "--unanchored-min-severity",
