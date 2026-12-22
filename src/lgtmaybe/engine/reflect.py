@@ -1064,23 +1064,29 @@ def _grounding_block(
         _slice_lines(by_path[path], len(file_lines(redacted))) is not None
         for path, redacted in head.items()
     )
-    reserve = min(pending, budget_tokens // 2, room) if sliceable else 0
+    # A requested head can be the only fetch. Give it priority even when
+    # pending is zero, preserving the original order within each group.
+    paths = list(head)
+    prioritize = sliceable and bool(asked)
+    if prioritize:
+        paths.sort(key=lambda path: path not in asked)
+    reserve = min(pending, room // 2) if sliceable else 0
 
     remaining = budget_tokens - reserve
     blocks: list[str] = []
     whole: set[str] = set()
     excerpted = False
-    for i, (path, redacted) in enumerate(head.items(), start=1):
+    for i, path in enumerate(paths, start=1):
         # With room held back, each flagged file leaves the later ones what they
         # need, up to an even share, so the squeeze never lands on the last one.
         # One the deferral asked for takes what it needs first.
-        later = list(sizes.values())[i:]
         hold = 0
-        if reserve and path not in asked:
-            hold = min(sum(later), remaining * len(later) // (len(later) + 1))
+        if (reserve or prioritize) and path not in asked:
+            later = paths[i:]
+            hold = min(sum(sizes[p] for p in later), remaining * len(later) // (len(later) + 1))
         rendered = _file_block(
             path,
-            redacted,
+            head[path],
             by_path[path],
             remaining - hold,
             window=window,
@@ -1096,14 +1102,14 @@ def _grounding_block(
         if kind == "whole":
             whole.add(path)
         excerpted = excerpted or kind == "excerpt"
-        if remaining + reserve < _MIN_GROUNDING_TOKENS:
+        if remaining <= 0 or (not prioritize and remaining + reserve < _MIN_GROUNDING_TOKENS):
             break
 
     # Deferral-fetched text, verbatim: it may already be a slice of a file (a
     # symbol request), so it is never re-sliced, and its own redaction is
     # repeated here so this stays the one place grounding text leaves. A body
-    # that fits is shown however small the room; the floor only stops a cut
-    # into a scrap.
+    # that fits is always shown. Allow a cut into a dedicated share below
+    # the floor, but never into scraps left over from a previous fetch.
     remaining += reserve
     for path, text in fetched.items():
         if path in shown_fetch or not text:
@@ -1111,7 +1117,7 @@ def _grounding_block(
         body = neutralise(redact(text))
         cost = count_tokens(body)
         if cost > remaining:
-            if remaining < _MIN_GROUNDING_TOKENS:
+            if remaining < _MIN_GROUNDING_TOKENS and not (0 < reserve <= remaining):
                 continue
             body, cost = _head_tail(body, remaining)
         if cost <= 0:

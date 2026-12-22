@@ -86,7 +86,7 @@ as grounded, so a deferral can still fetch a partly shown one.
 
 #### Scenario: a recheck shows the fetched code beside the flagged file
 - **WHEN** a deferral fetched code and the flagged files would fill the grounding budget
-- **THEN** up to half of it is held for the fetched text, shown verbatim after the flagged files, which shrink to excerpts. The hold gives way to a flagged file the deferral asked for; none applies when a flagged line cannot be trusted
+- **THEN** requested flagged files go first in any finding order. Up to half the remaining budget is held for fetched text while other flagged files shrink to excerpts. Untrusted lines disable both changes
 
 #### Scenario: a deferral asks for more than the fetch budget holds
 - **WHEN** a deferral names a file, or a definition in a partly shown file, too big to fetch whole

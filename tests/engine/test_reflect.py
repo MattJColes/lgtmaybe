@@ -2891,3 +2891,18 @@ def test_a_small_fetch_is_still_shown_when_a_flagged_line_cannot_be_trusted() ->
 def test_a_flagged_file_the_deferral_asked_for_does_not_hold_room_for_later_ones() -> None:
     _, whole = _recheck_grounding([200, 200], {"other.py": _OTHER}, requested={"f0.py": ()})
     assert "f0.py" in whole
+
+
+@pytest.mark.parametrize("requested_index", [0, 1])
+@pytest.mark.parametrize("external", [False, True])
+def test_requested_flagged_file_fits_in_either_order(requested_index: int, external: bool) -> None:
+    sizes = [150, 150]
+    sizes[requested_index] = 300
+    requested = f"f{requested_index}.py"
+    fetched = {"other.py": _OTHER} if external else {}
+    block, whole = _recheck_grounding(sizes, fetched, requested={requested: ()})
+
+    assert requested in whole
+    assert "fee_0 = quote" in block and "fee_1 = quote" in block
+    if external:
+        assert "quote = None" in block
