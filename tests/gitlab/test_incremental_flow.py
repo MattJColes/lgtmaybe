@@ -21,6 +21,7 @@ from lgtmaybe.gitlab import GitLabGateway
 from lgtmaybe.review import run_review
 from tests.conftest import make_cfg
 from tests.fakes import FakeProvider
+from tests.gitlab.test_gateway import _stub_version
 
 HOST = "gitlab.example.com"
 PROJECT = "group%2Fsub%2Fproject"
@@ -83,18 +84,14 @@ def _stub_mr(
             },
         )
     )
-    respx.get(f"{MR_URL}/raw_diffs").mock(return_value=httpx.Response(200, text=FULL_DIFF))
-    respx.route(method="GET", url__startswith=f"{MR_URL}/diffs").mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {"old_path": "app.py", "new_path": "app.py"},
-                {"old_path": "other.py", "new_path": "other.py"},
-            ],
-        )
-    )
-    respx.route(method="GET", url__startswith=f"{MR_URL}/commits").mock(
-        return_value=httpx.Response(200, json=[])
+    _stub_version(
+        [
+            {"old_path": name, "new_path": name, "diff": INCREMENT_HUNK}
+            for name in ("app.py", "other.py")
+        ],
+        base="1" * 40,
+        start="1" * 40,
+        head=HEAD,
     )
     respx.route(method="GET", url__startswith=f"{API}/repository/files/").mock(
         return_value=httpx.Response(404)

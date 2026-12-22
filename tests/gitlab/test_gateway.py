@@ -32,7 +32,6 @@ BOT = "lgtmaybe-bot"
 BOT_ID = 99
 
 DIFF = """diff --git a/app.py b/app.py
-index 111..222 100644
 --- a/app.py
 +++ b/app.py
 @@ -1,3 +1,4 @@
@@ -71,15 +70,32 @@ def _gateway(client: httpx.Client | None = None) -> GitLabGateway:
     )
 
 
+def _stub_version(entries, *, base="base123", head="head456", start="start789", **changes):
+    version = {
+        "id": 42,
+        "base_commit_sha": base,
+        "head_commit_sha": head,
+        "start_commit_sha": start,
+    }
+    newer = {**version, "id": 43, "head_commit_sha": "intervening"}
+    respx.route(method="GET", url__regex=rf"{MR_URL}/versions(\?|$)").mock(
+        return_value=httpx.Response(200, json=[newer, version])
+    )
+    data = {
+        **version,
+        "diffs": entries,
+        "state": "collected",
+        "real_size": str(len(entries)),
+        "commits": [{"title": "add a thing"}],
+        **changes,
+    }
+    respx.get(f"{MR_URL}/versions/42").mock(return_value=httpx.Response(200, json=data))
+
+
 def _stub_context_routes() -> None:
     respx.get(f"{MR_URL}/raw_diffs").mock(return_value=httpx.Response(200, text=DIFF))
     respx.get(MR_URL).mock(return_value=httpx.Response(200, json=MR_DETAIL))
-    respx.route(method="GET", url__startswith=f"{MR_URL}/diffs").mock(
-        return_value=httpx.Response(200, json=[{"new_path": "app.py", "old_path": "app.py"}])
-    )
-    respx.route(method="GET", url__startswith=f"{MR_URL}/commits").mock(
-        return_value=httpx.Response(200, json=[{"title": "add a thing"}])
-    )
+    _stub_version([{"old_path": "app.py", "new_path": "app.py", "diff": DIFF[DIFF.index("@@") :]}])
     respx.route(method="GET", url__startswith=f"{API}/repository/files/").mock(
         return_value=httpx.Response(200, json={"content": "aW1wb3J0IG9z", "encoding": "base64"})
     )
@@ -160,14 +176,10 @@ class TestDiscussionFetching:
 class TestPostReview:
     @respx.mock
     def test_renamed_file_uses_its_real_old_path(self) -> None:
-        renamed_diff = DIFF.replace("a/app.py b/app.py", "a/old.py b/app.py").replace(
-            "--- a/app.py", "--- a/old.py"
-        )
         _stub_context_routes()
         _stub_post_routes()
-        respx.get(f"{MR_URL}/raw_diffs").mock(return_value=httpx.Response(200, text=renamed_diff))
-        respx.route(method="GET", url__startswith=f"{MR_URL}/diffs").mock(
-            return_value=httpx.Response(200, json=[{"new_path": "app.py", "old_path": "old.py"}])
+        _stub_version(
+            [{"old_path": "old.py", "new_path": "app.py", "diff": DIFF[DIFF.index("@@") :]}]
         )
         created = respx.post(f"{MR_URL}/discussions").mock(
             return_value=httpx.Response(201, json={"id": "abc"})
@@ -1032,3 +1044,45 @@ class TestFilePathStaysUnderTheFilesRoute:
         assert gateway._get_file_content("./src/app.py", "deadbeef") == "import os"
         assert gateway._get_file_content("./../x", "deadbeef") is None
         assert [raw.split(b"/files/")[1] for raw in requested] == [b"src%2Fapp.py?ref=deadbeef"]
+
+
+@respx.mock
+def test_restored_head_uses_its_own_version() -> None:
+    _stub_context_routes()
+    _stub_version(
+        [{"new_path": "app.py", "old_path": "app.py", "diff": "@@ -0,0 +1 @@\n+original\n"}]
+    )
+    ctx = _gateway().get_pr_context()
+    assert ctx.head_sha == "head456"
+    assert "+original" in ctx.diff
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"head_commit_sha": "different"},
+        {"base_commit_sha": "different"},
+        {"start_commit_sha": "different"},
+        {"state": "overflow"},
+        {"real_size": "2"},
+        {"diffs": [{"old_path": "app.py", "new_path": "app.py", "collapsed": True, "diff": ""}]},
+    ],
+)
+@respx.mock
+def test_rejects_mismatched_or_partial_version(change) -> None:
+    _stub_context_routes()
+    _stub_version([{"old_path": "app.py", "new_path": "app.py", "diff": ""}], **change)
+    with pytest.raises(RuntimeError, match="version"):
+        _gateway().get_pr_context()
+
+
+@respx.mock
+def test_malformed_optional_commit_subjects_do_not_block_a_verified_version() -> None:
+    _stub_context_routes()
+    _stub_version(
+        [{"old_path": "app.py", "new_path": "app.py", "diff": DIFF[DIFF.index("@@") :]}],
+        commits=[None, {"title": 123}, {"title": "real title"}],
+    )
+    ctx = _gateway().get_pr_context()
+    assert ctx.diff == DIFF
+    assert ctx.commit_messages == ["real title"]

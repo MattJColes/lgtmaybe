@@ -48,6 +48,30 @@ class _Forge:
         if "/compare/base..." in path and wants_diff:
             self.diff_reads += 1
             return httpx.Response(200, text=_diff(path.split("...")[-1]))
+        if "/versions" in path:
+            sha = self.snapshot
+            version = {
+                "id": 1,
+                "base_commit_sha": "base",
+                "head_commit_sha": sha,
+                "start_commit_sha": "start",
+            }
+            if path.endswith("/versions"):
+                return httpx.Response(200, json=[version])
+            self.diff_reads += 1
+            diffs = [
+                {"old_path": name, "new_path": name, "diff": f"@@ -0,0 +1 @@\n+{sha}\n"}
+                for name in FILES.get(sha, FILES[PUSHED])
+            ]
+            return httpx.Response(
+                200,
+                json={
+                    **version,
+                    "state": "collected",
+                    "real_size": str(len(diffs)),
+                    "diffs": diffs,
+                },
+            )
         if path.endswith((".diff", "/raw_diffs")) or (path.endswith("/pulls/7") and wants_diff):
             self.diff_reads += 1
             return httpx.Response(200, text=_diff(self.head))
@@ -68,13 +92,14 @@ class _Forge:
 
     def _metadata(self) -> httpx.Response:
         self.metadata_reads += 1
+        self.snapshot = self.head
         response = httpx.Response(
             200,
             json={
                 "changed_files": len(FILES.get(self.head, FILES[PUSHED])),
                 "base": {"sha": "base", "ref": "main"},
                 "head": {"sha": self.head, "ref": "feature"},
-                "diff_refs": {"base_sha": "base", "head_sha": self.head},
+                "diff_refs": {"base_sha": "base", "head_sha": self.head, "start_sha": "start"},
             },
         )
         if self.pushes:

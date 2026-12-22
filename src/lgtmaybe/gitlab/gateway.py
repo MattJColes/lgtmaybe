@@ -162,49 +162,42 @@ class GitLabGateway:
     def get_pr_context(self) -> PRContext:
         """Fetch MR metadata, unified diff, changed files, and head file text."""
 
-        def shas(meta: Any) -> tuple[str, str]:
+        def shas(meta: Any) -> tuple[str, str, str]:
             refs = meta.get("diff_refs") or {}
-            base_sha = refs.get("base_sha")
-            head_sha = refs.get("head_sha")
-            if not base_sha or not head_sha:
+            base, head, start = refs.get("base_sha"), refs.get("head_sha"), refs.get("start_sha")
+            if not base or not head or not start:
                 raise RuntimeError(
                     f"Merge request metadata for {self._repo}!{self._pr_number} is missing "
-                    "the base/head SHA, an unexpected GitLab API response."
+                    "the base/head SHA or start SHA, an unexpected GitLab API response."
                 )
-            return base_sha, head_sha
+            return base, head, start
 
-        meta, listing = fetch_at_stable_head(
+        meta, version = fetch_at_stable_head(
             lambda: self._get_json(self._mr_api),
-            lambda m: shas(m)[1],
-            lambda _: (self._fetch_mr_diff(), self._paginate(f"{self._mr_api}/diffs")),
+            shas,
+            lambda m: self._fetch_version(shas(m)),
             change=f"{self._repo}!{self._pr_number}",
         )
-        diff, diff_items = listing
-        base_sha, head_sha = shas(meta)
+        if version is None:
+            raise RuntimeError("No GitLab diff version matches the merge request revision")
+        diff_items = version.get("diffs", [])
+        reason = _unusable_diffs(version.get("diffs"))
+        if (
+            reason
+            or version.get("state") != "collected"
+            or str(version.get("real_size")) != str(len(diff_items))
+        ):
+            raise RuntimeError(
+                f"Incomplete GitLab diff version: {reason or 'state or file count mismatch'}"
+            )
+        diff = _unified_diff(diff_items)
+        base_sha, head_sha, start_sha = shas(meta)
         self._head_sha = head_sha
-        self._diff_refs = {
-            "base_sha": base_sha,
-            "head_sha": head_sha,
-            # start_sha only differs from base_sha on a rebased MR; falling back
-            # keeps a position valid rather than rejecting it outright.
-            "start_sha": meta["diff_refs"].get("start_sha") or base_sha,
-        }
+        self._diff_refs = {"base_sha": base_sha, "head_sha": head_sha, "start_sha": start_sha}
 
-        changed_files: list[str] = []
-        present: list[str] = []
-        for item in diff_items:
-            path = item.get("new_path") or item.get("old_path") or ""
-            if not path:
-                continue
-            changed_files.append(path)
-            # Deleted files remain in changed_files but have no head text.
-            if item.get("deleted_file") is not True:
-                present.append(path)
-        self._old_paths = {
-            item["new_path"]: item["old_path"]
-            for item in diff_items
-            if item.get("new_path") and item.get("old_path")
-        }
+        changed_files = [item["new_path"] for item in diff_items]
+        present = [item["new_path"] for item in diff_items if not item.get("deleted_file")]
+        self._old_paths = {item["new_path"]: item["old_path"] for item in diff_items}
 
         reviewable = [path for path in present if is_reviewable(path)]
         scannable = (
@@ -217,6 +210,7 @@ class GitLabGateway:
                 pool, lambda p: self._get_file_content(p, head_sha), scannable, reviewable
             )
 
+        commits = version.get("commits")
         return PRContext(
             diff=diff,
             changed_files=changed_files,
@@ -228,7 +222,13 @@ class GitLabGateway:
             scan_contents=scan_contents,
             title=meta.get("title") or "",
             description=meta.get("description") or "",
-            commit_messages=self._fetch_commit_subjects(),
+            commit_messages=[
+                title.strip()
+                for item in (commits if isinstance(commits, list) else [])
+                if isinstance(item, dict)
+                and isinstance(title := item.get("title"), str)
+                and title.strip()
+            ],
             head_branch=meta.get("source_branch") or "",
             open_finding_threads=self.count_open_finding_threads(),
         )
@@ -873,17 +873,23 @@ class GitLabGateway:
         resp.raise_for_status()
         return resp.text
 
-    def _fetch_commit_subjects(self) -> list[str]:
-        """Commit subject lines, feeding the intent lens. Never fails the review."""
-        try:
-            return [
-                title
-                for item in self._paginate(f"{self._mr_api}/commits")
-                if (title := (item.get("title") or "").strip())
-            ]
-        except Exception as exc:  # noqa: BLE001 — intent is a nice-to-have
-            _log.warning("fetching commit subjects failed: %s", exc)
-            return []
+    def _fetch_version(self, revision: tuple[str, str, str]) -> dict[str, Any] | None:
+        """Select by all three refs and verify the detail response independently."""
+
+        def matches(item: dict[str, Any]) -> bool:
+            return (
+                item.get("base_commit_sha"),
+                item.get("head_commit_sha"),
+                item.get("start_commit_sha"),
+            ) == revision
+
+        url = f"{self._mr_api}/versions"
+        for item in self._paginate(url):
+            if matches(item) and isinstance(item.get("id"), int):
+                version = self._get_json(f"{url}/{item['id']}")
+                if isinstance(version, dict) and matches(version):
+                    return version
+        return None
 
     def _get_file_content(self, path: str, ref: str) -> str | None:
         """One file's text at ``ref``, or None when absent or undecodable."""
@@ -963,12 +969,16 @@ def _unusable_increment(comparison: dict[str, Any], base_sha: str, head_sha: str
     if walked != len(parents):
         return "the commit list holds commits outside the push"
     diffs = comparison.get("diffs")
+    if isinstance(diffs, list) and len(diffs) >= _COMPARE_MAX_FILES:
+        return "the file list may be cut short at GitLab's diff limit"
+    return _unusable_diffs(diffs)
+
+
+def _unusable_diffs(diffs: Any) -> str | None:
     if not isinstance(diffs, list):
         return "no file diffs"
-    if len(diffs) >= _COMPARE_MAX_FILES:
-        return "the file list may be cut short at GitLab's diff limit"
     for entry in diffs:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not isinstance(entry.get("diff"), str):
             return "malformed file diff"
         if any(entry.get(flag) for flag in _TRUNCATION_FLAGS):
             return "GitLab withheld part of a file's patch"
@@ -986,7 +996,7 @@ def _unified_diff(entries: list[dict[str, Any]]) -> str:
 
     Each entry already carries its hunks; what it lacks is the file header the
     shared diff parser keys on, which ``diffbuild.patch_from_hunks`` renders.
-    Paths were vetted by ``_unusable_increment``.
+    Paths were vetted by ``_unusable_diffs``.
     """
     parts: list[str] = []
     for entry in entries:

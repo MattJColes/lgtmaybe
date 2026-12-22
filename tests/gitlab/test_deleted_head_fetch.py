@@ -7,10 +7,10 @@ import respx
 
 from tests.gitlab.test_gateway import (
     API,
-    MR_URL,
     _gateway,
     _stub_context_routes,
     _stub_post_routes,
+    _stub_version,
 )
 
 
@@ -28,19 +28,25 @@ def test_deleted_files_do_not_trigger_head_reads() -> None:
         "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n"
         "@@ -1 +1 @@\n-old()\n+new()\n"
         "diff --git a/old.py b/new.py\n"
-        "similarity index 100%\nrename from old.py\nrename to new.py\n"
+        "rename from old.py\nrename to new.py\n"
     )
-    respx.get(f"{MR_URL}/raw_diffs").mock(return_value=httpx.Response(200, text=diff))
-    respx.route(method="GET", url__startswith=f"{MR_URL}/diffs").mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {"old_path": "gone.py", "new_path": "gone.py", "deleted_file": True},
-                {"old_path": "uv.lock", "new_path": "uv.lock", "deleted_file": True},
-                {"old_path": "app.py", "new_path": "app.py", "deleted_file": False},
-                {"old_path": "old.py", "new_path": "new.py", "renamed_file": True},
-            ],
-        )
+    _stub_version(
+        [
+            {
+                "old_path": "gone.py",
+                "new_path": "gone.py",
+                "deleted_file": True,
+                "diff": "@@ -1 +0,0 @@\n-old()\n",
+            },
+            {
+                "old_path": "uv.lock",
+                "new_path": "uv.lock",
+                "deleted_file": True,
+                "diff": "@@ -1 +0,0 @@\n-version = 1\n",
+            },
+            {"old_path": "app.py", "new_path": "app.py", "diff": "@@ -1 +1 @@\n-old()\n+new()\n"},
+            {"old_path": "old.py", "new_path": "new.py", "renamed_file": True, "diff": ""},
+        ]
     )
 
     def read(request: httpx.Request) -> httpx.Response:
