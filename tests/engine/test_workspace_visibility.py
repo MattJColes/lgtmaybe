@@ -37,7 +37,7 @@ def _write(root: Path, path: str, text: str) -> None:
 def _symlink(link: Path, target: str) -> None:
     link.parent.mkdir(parents=True, exist_ok=True)
     try:
-        link.symlink_to(target)
+        link.symlink_to(Path(target))  # Windows cannot follow a link stored with "/"
     except OSError:
         pytest.skip("symlinks unavailable on this platform")
 
