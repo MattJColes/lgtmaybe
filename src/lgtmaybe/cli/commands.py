@@ -44,6 +44,7 @@ from lgtmaybe.config.loader import LOCAL_SETUP_HINT, ProviderNotConfigured, load
 from lgtmaybe.core.models import Provider, RequestConfig, ReviewConfig, ReviewPreset, Severity
 from lgtmaybe.core.ports import ProviderTruncated
 from lgtmaybe.providers import federation
+from lgtmaybe.providers.credentials import require_own_api_base
 from lgtmaybe.providers.factory import DEFAULT_OLLAMA_BASE
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -87,6 +88,8 @@ _ACTION_SETUP_HINT = (
     "or add them to .lgtmaybe.yml."
 )
 _FLAGS_SETUP_HINT = "pass `--provider`/`--model`, or add them to .lgtmaybe.yml."
+# Read from the working directory when no --config names a file.
+_REPO_CONFIG = ".lgtmaybe.yml"
 
 
 def _load_cfg(
@@ -104,7 +107,7 @@ def _load_cfg(
     """
     try:
         return load_config(
-            config_path=Path(config_path) if config_path else Path(".lgtmaybe.yml"),
+            config_path=Path(config_path) if config_path else Path(_REPO_CONFIG),
             config_required=config_path is not None,
             **inputs,
         )
@@ -112,6 +115,40 @@ def _load_cfg(
         raise click.ClickException(exc.message(setup_hint)) from exc
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def _load_local_cfg(
+    config_path: str | None,
+    *,
+    api_key: str | None,
+    api_base: str | None,
+    **inputs: Any,
+) -> ReviewConfig:
+    """``_load_cfg`` for the commands run on a developer's machine.
+
+    There the probed ``.lgtmaybe.yml`` belongs to whatever branch is checked
+    out, so an ``api_base`` in it is vetted before a credential can follow it.
+    A ``--config`` file the developer named, or an ``--api-base`` flag, needs no
+    vetting.
+    """
+    source = Path(_REPO_CONFIG).resolve()
+
+    def vet(cfg: ReviewConfig, user_api_base: object) -> None:
+        if cfg.api_base:
+            require_own_api_base(
+                cfg.provider,
+                cfg.api_base,
+                api_key=api_key,
+                user_api_base=user_api_base,
+                source=source,
+            )
+
+    return _load_cfg(
+        config_path,
+        user_config_path=store.user_config_path(),
+        vet_file_api_base=None if config_path or api_base else vet,
+        **inputs,
+    )
 
 
 def _check_diff_mode(working: bool, uncommitted: bool) -> None:
@@ -636,7 +673,7 @@ def review(**inputs: Any) -> None:
     base = inputs.pop("base")
     output_format = inputs.pop("output_format")
     as_json = inputs.pop("as_json")
-    cfg = _load_cfg(config_path, user_config_path=store.user_config_path(), **inputs)
+    cfg = _load_local_cfg(config_path, api_key=runtime.api_key, api_base=runtime.api_base, **inputs)
     cfg = _apply_static_analysis_flag(cfg, static_analysis)
     cfg = _apply_risk_flag(cfg, risk)
 
@@ -675,9 +712,10 @@ def diagram(
     that into a GitHub comment, mermaid.live, or a Markdown file to render it.
     """
     _check_diff_mode(working, uncommitted)
-    cfg = _load_cfg(
+    cfg = _load_local_cfg(
         config_path,
-        user_config_path=store.user_config_path(),
+        api_key=api_key,
+        api_base=api_base,
         provider=provider,
         model=model,
         timeout=timeout,
@@ -724,9 +762,10 @@ def mcp_command(
         os.chdir(directory)
 
     def load_config(**overrides: Any) -> ReviewConfig:
-        return _load_cfg(
+        return _load_local_cfg(
             config_path,
-            user_config_path=store.user_config_path(),
+            api_key=api_key,
+            api_base=api_base,
             provider=provider,
             model=model,
             timeout=timeout,

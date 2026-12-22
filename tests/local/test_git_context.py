@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 from typing import NoReturn
 
@@ -694,3 +695,19 @@ def test_default_base_still_falls_back_to_head_before_first_commit(tmp_path: Pat
 
     _git(tmp_path, "init", "-b", "trunk")
     assert default_base(tmp_path) == "HEAD"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows forbids this file name")
+def test_a_name_git_still_quotes_arrives_as_the_real_path(repo: Path) -> None:
+    """core.quotePath=false leaves a double quote quoted. The added line
+    "++ b/uv.lock" is file content and must not become the path."""
+    path = 'app".py'
+    text = '"""\n++ b/uv.lock\n"""\nvalue = 1\n'
+    (repo / path).write_text(text, encoding="utf-8")
+    _git(repo, "add", path)
+    _git(repo, "commit", "-m", "feat: add a quoted name")
+
+    ctx = local_pr_context(base="main", working=False, cwd=repo)
+
+    assert ctx.changed_files == [path]
+    assert ctx.file_contents.get(path) == text

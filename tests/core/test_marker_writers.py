@@ -32,12 +32,17 @@ from lgtmaybe.core.comment import (
     reviewed_marker,
     split_stamped_ids,
     stamped_ids,
+    strip_markers,
 )
 from lgtmaybe.core.diff import diff_fingerprint
 from lgtmaybe.core.findings import finding_fingerprint, finding_identity
 from lgtmaybe.core.models import ReviewFinding, Severity
 
-_SHAS = ["abc1234", "0123456789abcdef0123456789abcdef01234567"]
+# A short stamp, a SHA-1 commit ID, and a SHA-256 commit ID (a repository in
+# Git's sha256 object format names every commit with 64 hex characters).
+_SHA1 = "0123456789abcdef0123456789abcdef01234567"
+_SHA256 = "fe58e7c6f7388137e983fe11ab0b05d6137f41ef931a8071f1f233fc7ad1bfa6"
+_SHAS = ["abc1234", _SHA1, _SHA256]
 
 
 @pytest.mark.parametrize("sha", _SHAS)
@@ -54,6 +59,28 @@ def test_diagrammed_marker_round_trips(sha: str) -> None:
 
     assert DIAGRAMMED_MARKER.fullmatch(written)
     assert last_match(DIAGRAMMED_MARKER, f"diagram\n{written}") == sha
+
+
+@pytest.mark.parametrize(
+    "reader", [REVIEWED_MARKER, DIAGRAMMED_MARKER], ids=["reviewed", "diagrammed"]
+)
+@pytest.mark.parametrize("sha", ["abc123", _SHA256 + "0"], ids=["too-short", "too-long"])
+def test_watermarks_read_no_id_outside_the_commit_id_lengths(
+    reader: re.Pattern[str], sha: str
+) -> None:
+    """7 hex characters is the shortest stamp read; 64 (SHA-256) the longest."""
+    written = reviewed_marker(sha) if reader is REVIEWED_MARKER else diagrammed_marker(sha)
+
+    assert reader.search(written) is None
+
+
+@pytest.mark.parametrize("sha", _SHAS)
+def test_stripping_a_watermark_family_removes_every_stamp_length(sha: str) -> None:
+    """The gateways strip a stale or forged stamp before appending their own."""
+    text = f"before {reviewed_marker(sha)} middle {diagrammed_marker(sha)} after"
+
+    assert strip_markers(text, REVIEWED_MARKER) == f"before  middle {diagrammed_marker(sha)} after"
+    assert strip_markers(text, DIAGRAMMED_MARKER) == f"before {reviewed_marker(sha)} middle  after"
 
 
 def test_reviewed_diff_marker_round_trips() -> None:

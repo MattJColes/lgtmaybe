@@ -3861,6 +3861,9 @@ api_base: http://localhost:8080/v1
 max_input_tokens: 16000
 ```
 
+If you export `OPENAI_COMPATIBLE_API_KEY`, the file alone is not enough. See
+[api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
+
 For ollama:
 
 ```yaml
@@ -4456,7 +4459,18 @@ model: deepseek-chat
 api_base: https://api.deepseek.com/v1
 ```
 
-With that file in place, `lgtmaybe review` needs no flags.
+With that file in place, a keyless server needs no flags.
+
+With a key, a local `lgtmaybe review` also needs you to name the endpoint. The
+branch under review may have changed the file, so the file alone cannot choose
+where your key goes. Set the same URL once in your shell:
+
+```bash
+export OPENAI_COMPATIBLE_API_BASE=https://api.deepseek.com/v1
+```
+
+See [api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review)
+for the other ways to allow it.
 
 In the GitHub Action, set the same values as inputs (or in `.lgtmaybe.yml`). For
 hosted endpoints, pass `api_key` from a secret. See
@@ -5171,9 +5185,11 @@ ten.
 
 **Sandboxing.** The tools run on the already-fetched file texts in a throwaway
 directory. That is never a checkout, and PR code never runs. Each tool runs in a
-subprocess with no network, a scrubbed environment and a hard timeout. lgtmaybe
-treats their output as untrusted: it is redacted and wrapped before it reaches
-the model.
+subprocess with no network, a scrubbed environment and a hard timeout. Its home
+directory is empty, and Python's per-user packages are switched off. So a file
+in the change is never picked up as a user setting or a start-up script.
+lgtmaybe treats the tools' output as untrusted: it is redacted and wrapped
+before it reaches the model.
 
 **Direct findings.** Tools read whole files, but only the diff is under review.
 So lgtmaybe drops a finding on a line the PR didn't change, and counts it in the
@@ -5721,6 +5737,31 @@ are YAML-only: `include_paths`, `exclude_paths`,
 `project`, `spec_paths`, `risk.core_paths` and the `static_analysis` sub-keys.
 The `--static-analysis` and `--risk` flags switch those features on or off and
 keep the rest of their YAML settings.
+
+### api_base in a Local Review
+
+`api_base` decides where your API key is sent. In a local run, `.lgtmaybe.yml`
+comes from whatever branch you have checked out. Someone else may have written
+it. So `review`, `diagram`, `mcp` and the pre-commit hooks stop if that file
+names an endpoint and a credential would go there. The error names the file and
+the endpoint.
+
+The run goes ahead when you named the same endpoint yourself, in one of these
+places:
+
+- the `--api-base` flag;
+- the provider's environment variable, such as `OPENAI_COMPATIBLE_API_BASE`,
+  `AZURE_API_BASE`, `ZAI_API_BASE` or `OPENAI_BASE_URL`;
+- your user config (`lgtmaybe config set api_base <url>`), which then applies to
+  every local review.
+
+You can also trust the whole file with `--config .lgtmaybe.yml`. Only do that on
+a checkout you trust.
+
+Nothing changes when no credential is involved, as with a keyless local server,
+or ollama without `OLLAMA_API_KEY`. The diff still goes to that endpoint, so
+check the file on a branch you do not trust. The GitHub Action and the other CI
+commands read the file as before.
 
 ## Upgrading from 1.14
 
@@ -6763,6 +6804,8 @@ anywhere.
 - **Pick the provider and model once.** Run `lgtmaybe config init` to save a
   default provider and model in your user config, or put them in the repo's
   [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md), or pass them as hook `args`.
+- **Name a custom endpoint yourself.** The hook will not send your key to an
+  [`api_base` that only the repository file names](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
 - **pre-commit 3.2.0 or later.** The hooks use the `pre-commit` and `pre-push`
   stage names, which arrived in that release.
 
@@ -7217,6 +7260,9 @@ Config loads exactly as it does for `lgtmaybe review`, in this order:
 The server reads the config files on every call, so an edit to `.lgtmaybe.yml`
 applies without restarting it. A config file that does not parse stops the
 server at startup, where the client shows the error.
+
+The repository file cannot send your key to an endpoint you have not named. See
+[api_base in a local review](configure-lgtmaybe-yml.md#api_base-in-a-local-review).
 
 API keys come from the environment, as they do for the CLI (`OPENAI_API_KEY`,
 `ANTHROPIC_API_KEY` and so on; see the provider how-tos). The server inherits
@@ -7914,6 +7960,14 @@ The workflow:
   install is never published. The gate trusts the tap rather than setting
   `HOMEBREW_NO_REQUIRE_TAP_TRUST`. That way it runs the same steps the install
   guide gives users.
+- **Keeps the tap token away from that install.** `pip` picks dependency versions
+  at run time, so the install can run code from any of those releases. The
+  workflow therefore has three jobs:
+    - `version` picks the version to publish.
+    - `formula` installs it on macOS. It has no tap token.
+    - `push` starts on a fresh runner. It installs nothing, regenerates the
+      formula and pushes it. It takes no file or value from `formula`.
+- If the tap changes while `formula` is running, `push` fails. Re-run all jobs.
 
 A new version reaches the tap within minutes of release. There is no PyPI
 cooldown to wait out, because the workflow doesn't use
@@ -10468,8 +10522,9 @@ How much a finding matters: `info`, `low`, `medium`, `high` or `critical`.
 
 ## SHA
 
-The ID of a git commit: a 40-character hash such as `9f2c1e7…`. Tools often
-show only the first 7 characters.
+The ID of a git commit: a 40-character hash such as `9f2c1e7…`. A repository
+that uses Git's SHA-256 object format has 64-character IDs instead. Tools
+often show only the first 7 characters.
 
 ## Spec Lens
 

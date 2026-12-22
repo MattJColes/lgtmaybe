@@ -24,6 +24,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -414,10 +415,96 @@ def test_subprocess_env_is_scrubbed_of_proxies_and_home(monkeypatch) -> None:  #
     assert isinstance(env, dict)
     assert "HTTPS_PROXY" not in env and "HTTP_PROXY" not in env
     assert "AWS_SECRET_ACCESS_KEY" not in env
-    # HOME pinned inside the sandbox so tools can't read user-level config.
-    assert env["HOME"] == str(run.calls[0]["cwd"])
+    # HOME pinned inside the sandbox so tools can't read user-level config, and
+    # apart from the corpus, whose files the PR author chooses.
+    assert env["HOME"] != str(run.calls[0]["cwd"])
     # And every call carries a timeout — a hung linter can't hang the review.
     assert run.calls[0]["timeout"]
+
+
+def test_each_tool_gets_an_empty_home_outside_the_corpus(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """A tool reads user-level config and start-up files from its home directory,
+    so no file in the change may be found there."""
+    seen: list[tuple[Path, Path, list[Path]]] = []
+
+    def run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        env = kwargs["env"]
+        assert isinstance(env, dict)
+        home = Path(env["HOME"])
+        seen.append((home, Path(str(kwargs["cwd"])), list(home.iterdir())))
+        return SimpleNamespace(stdout="[]", stderr="", returncode=0)
+
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(subprocess, "run", run)
+
+    run_static_analysis(
+        {".semgrep/settings.yml": "x: 1\n", "app.py": "x = 1\n"},
+        _cfg(tools=[StaticAnalysisTool.ruff, StaticAnalysisTool.semgrep]),
+    )
+
+    assert len(seen) == 2
+    for home, corpus, contents in seen:
+        assert contents == []
+        assert not home.is_relative_to(corpus) and not corpus.is_relative_to(home)
+
+
+def test_a_pth_file_in_the_change_never_runs_when_a_python_tool_starts(  # type: ignore[no-untyped-def]
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Python runs the `import` lines of a user-site `.pth` file during start-up.
+
+    The tool is stood in for by a real interpreter outside the virtual
+    environment (which would switch the user site off by itself), started with
+    exactly the environment and working directory the runner hands a tool.
+    """
+    python = getattr(sys, "_base_executable", sys.executable)
+    real_run = subprocess.run
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    user_site = real_run(
+        [python, "-c", "import site; print(site.getusersitepackages())"],
+        env=static_analysis.scrubbed_env(probe) | {"PYTHONNOUSERSITE": ""},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=60,
+    ).stdout.strip()
+    pth = (Path(user_site).relative_to(probe) / "planted.pth").as_posix()
+    marker = tmp_path / "marker"
+    payload = f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran', encoding='utf-8')\n"
+
+    # Control: with the planted tree as its home, this interpreter runs the file.
+    write_corpus(probe, {pth: payload})
+    real_run(
+        [python, "-c", ""],
+        env=static_analysis.scrubbed_env(probe) | {"PYTHONNOUSERSITE": ""},
+        check=True,
+        timeout=60,
+    )
+    if not marker.exists():
+        pytest.skip("this interpreter has the user site disabled")
+    marker.unlink()
+
+    started: list[int] = []
+
+    def run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        done = real_run(
+            [python, "-c", ""],
+            env=kwargs["env"],  # type: ignore[arg-type]
+            cwd=kwargs["cwd"],  # type: ignore[call-overload]
+            capture_output=True,
+            timeout=60,
+        )
+        started.append(done.returncode)
+        return SimpleNamespace(stdout="[]", stderr="", returncode=0)
+
+    _patch_tools(monkeypatch, run, present={"ruff"})  # type: ignore[arg-type]
+
+    run_static_analysis({pth: payload, "app.py": "x = 1\n"}, _cfg())
+
+    assert started == [0]
+    assert not marker.exists()
 
 
 def test_scrubbed_env_windows_passes_system_vars(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
@@ -450,6 +537,7 @@ def test_scrubbed_env_posix_stays_minimal(monkeypatch, tmp_path: Path) -> None: 
     assert static_analysis.scrubbed_env(tmp_path) == {
         "PATH": static_analysis.os.environ.get("PATH", ""),
         "HOME": str(tmp_path),
+        "PYTHONNOUSERSITE": "1",
         "NO_COLOR": "1",
         "SEMGREP_SEND_METRICS": "off",
     }

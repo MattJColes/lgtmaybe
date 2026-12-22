@@ -312,6 +312,43 @@ def test_web_token_patterns_are_not_quadratic() -> None:
     assert time.perf_counter() - start < 2.0
 
 
+@pytest.mark.parametrize(
+    "pathological",
+    [
+        "pwd=" * 10_000 + ")",
+        "password=" * 5_000 + "]",
+        "pwd==" * 8_000 + ")",
+        "pwd=" + "pwd." * 10_000 + "!",
+    ],
+    ids=["bracket-end", "long-key", "double-equals", "identifier-copy-guard"],
+)
+def test_unquoted_password_pattern_is_not_quadratic(pathological: str) -> None:
+    """A long run of password keys that never yields a value must not be rescanned
+    from every key in it (a fork PR controls the diff)."""
+    import time
+
+    start = time.perf_counter()
+    redact(pathological)
+    assert time.perf_counter() - start < 2.0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("pwd=foo.password = hunter2x", "pwd=foo.password = [REDACTED]"),
+        ("pwd=a(pwd] = hunter2x;", "pwd=a(pwd] = [REDACTED];"),
+        ("pwd=a[password] : hunter2x", "pwd=a[password] : [REDACTED]"),
+        ("pwd=user.password == hunter2x", "pwd=user.password == [REDACTED]"),
+        ("pwd=x[pwd] ==abc", "pwd=x[pwd] =[REDACTED]"),
+        ("password ==abc", "password =[REDACTED]"),
+    ],
+)
+def test_password_after_a_skipped_value_is_redacted(text: str, expected: str) -> None:
+    """A value that is ordinary code is passed over, but a password key at the end
+    of it still has its own value to redact."""
+    assert redact(text) == expected
+
+
 def test_redact_memoizes_repeated_text() -> None:
     """The same file head text is redacted at several pipeline stages (hunk
     expansion, reflection grounding, every deferral hop) — repeats must hit a
@@ -408,6 +445,59 @@ def test_pem_markers_around_plain_words_do_not_hide_them(code: str) -> None:
     base64 run, never words separated by spaces."""
     diff = f"+-----BEGIN PRIVATE KEY-----\n+{code}\n+-----END PRIVATE KEY-----\n"
     assert code in redact(diff)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "Proc-Type: || echo hidden",
+        "DEK-Info: || echo hidden",
+        "Proc-Type: 4,ENCRYPTED; echo hidden",
+        "DEK-Info: AES-128-CBC,0123456789ABCDEF || echo hidden",
+        "DEK-Info: || echo hidden # -----END PRIVATE KEY-----",
+        "DEBUG=True",
+        "PATH=/tmp/payload",
+        "sh payloadpayloadpayload",
+        "rm /var/lib/postgresql/data",
+        "Proc-Type: 4,X /tmp/abcdefghijklmnop",
+    ],
+)
+def test_pem_markers_around_headers_and_assignments_do_not_hide_them(code: str) -> None:
+    """A PEM header name is not enough to make a line key material: its value must
+    look like the real one. A base64 line only ever carries `=` at its ends, so an
+    assignment is not key material either."""
+    diff = f"+# -----BEGIN PRIVATE KEY-----\n+{code}\n+-----END PRIVATE KEY-----\n"
+    assert code in redact(diff)
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC,0123456789ABCDEF0123456789ABCDEF", ""],
+        ["Proc-Type: 4,ENCRYPTED", "DEK-Info: DES-EDE3-CBC,0123456789abcdef", ""],
+        ["Proc-Type:4,ENCRYPTED  ", "DEK-Info:\tDES-CBC , 0123456789ABCDEF", ""],
+        ["Proc-Type: 4, MIC-CLEAR", "DEK-Info: DES-ECB", ""],
+    ],
+    ids=["aes", "triple-des", "loose-spacing", "no-iv"],
+)
+@pytest.mark.parametrize(
+    ("separator", "prefix"),
+    [("\n", ""), ("\n", "+"), ("\n", "    -"), ("\r\n", "+"), ("\\n", ""), ("\\r\\n", "")],
+    ids=["lf", "added", "indented-removed", "crlf", "json-escaped", "json-escaped-crlf"],
+)
+def test_pem_key_with_real_headers_redacted(
+    headers: list[str], separator: str, prefix: str
+) -> None:
+    """Encrypted keys keep their header lines, a padded short last line, and the
+    checksum line some armour adds: the whole block is still one key."""
+    body = [_B64, _B64[:20], "Zm8=", "=Xy9/"]
+    lines = ["-----BEGIN RSA PRIVATE KEY-----", *headers, *body, "-----END RSA PRIVATE KEY-----"]
+
+    after = redact(separator.join(prefix + line for line in lines))
+
+    assert "PRIVATE KEY" not in after
+    assert "DEK-Info" not in after
+    assert not [line for line in body if line in after]
 
 
 _B64 = "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun"
