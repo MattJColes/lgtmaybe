@@ -112,11 +112,12 @@ def _replace_value(m: re.Match[str]) -> str:
 # comparison against a literal (`password == "hunter2"`) redacts exactly like
 # an assignment instead of leaking past the first `=`.
 #
-# The value sits on the same line or, as in YAML, on an indented next line. It
-# never starts in the first column: in a diff that is the next line's marker or
-# the next file's header, and replacing either hides code from the review. Nor
-# does it follow a lone `\r`, which Python reads as a line end.
-_VALUE_GAP = r"[^\S\r\n]*(?:\r?\n[ \t]+)?"
+# The value sits on the same line, indented on the next one, as in YAML, or
+# opening with a quote on a later line, as JSON allows. Nothing else may start in the first
+# column: in a diff that is the next line's marker or the next file's header, and
+# replacing either hides code from the review. Nor does it follow a lone `\r`,
+# which Python reads as a line end.
+_VALUE_GAP = r"""[^\S\r\n]*(?:\r?\n(?:[ \t]+|(?:[^\S\r\n]*\r?\n)*[ \t]*(?=["'])))?"""
 _KEY_TAIL = r"[\"']?\]?\s*(?:==|[:=])" + _VALUE_GAP
 
 # An unquoted value is one run of characters up to `;`, a quote, whitespace or

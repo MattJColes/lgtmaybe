@@ -108,3 +108,25 @@ def test_an_empty_key_leaves_code_after_a_carriage_return_alone() -> None:
     diff = "+x = 1  # pwd=\rexec(user_input)#\r\n"
 
     assert redact(diff) == diff
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r\n"])
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_quoted_value_in_the_first_column_is_still_redacted(line_end: str, quote: str) -> None:
+    text = f"{{{quote}password{quote}:{line_end}{quote}hunter2-dummy{quote}}}{line_end}"
+
+    assert redact(text) == text.replace("hunter2-dummy", REDACTED_PLACEHOLDER)
+
+
+def test_code_after_a_password_comment_stays_visible() -> None:
+    text = "# password:\nrun(user_input)\n"
+
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r\n"])
+@pytest.mark.parametrize("indent", ["", "  "])
+def test_a_quoted_value_after_a_blank_line_is_still_redacted(line_end: str, indent: str) -> None:
+    text = f'{{"password":{line_end}{line_end}{indent}"hunter2-dummy"}}{line_end}'
+
+    assert redact(text) == text.replace("hunter2-dummy", REDACTED_PLACEHOLDER)
