@@ -123,7 +123,7 @@ inputs:
     required: false
     default: ""
   incremental:
-    description: "Commit-scoped incremental review: on a synchronize push, review only the diff of the commits added since the last completed review instead of the whole PR. Auto by default (on for synchronize, full review everywhere else); set to true/false to force. Falls back to a full review after a force-push/rebase or when no previous review exists. `/review full` forces a full re-review on demand."
+    description: "Commit-scoped incremental review: on a synchronize push, review only the diff of the commits added since the last completed review instead of the whole PR. Auto by default (on for synchronize, full review everywhere else); set to true/false to force. Falls back to a full review after a force-push/rebase or when no previous review exists. `/review full` forces a full re-review on demand. With fail_on set the whole PR is always reviewed."
     required: false
     default: ""
   spec_review:
@@ -159,7 +159,7 @@ inputs:
     required: false
     default: ""
   fail_on:
-    description: "Merge-gate threshold (info/low/medium/high/critical). When set, after posting the review a GitHub Check Run named 'lgtmaybe' is created with conclusion failure if any finding is at or above this severity or the review is incomplete (a model call failed or was skipped), else success — make it a required check in branch protection to block merges. Enforcement rides the Check Run, never PR approval state. Off by default (no check run)."
+    description: "Merge-gate threshold (info/low/medium/high/critical). When set, after posting the review a GitHub Check Run named 'lgtmaybe' is created with conclusion failure if any finding is at or above this severity or the review is incomplete (a model call failed or was skipped), else success — make it a required check in branch protection to block merges. Enforcement rides the Check Run, never PR approval state. When set, every review covers the whole PR, even where incremental would review only new commits. Off by default (no check run)."
     required: false
     default: ""
   profile:

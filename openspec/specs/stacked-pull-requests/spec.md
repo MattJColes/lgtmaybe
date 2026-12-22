@@ -65,6 +65,10 @@ stamped with that completed head.
   are unchanged
 - **THEN** the run reports that the diff is unchanged and makes no model call
 
+#### Scenario: a merge gate is set
+- **WHEN** `fail_on` is set and the rebase leaves the diff unchanged
+- **THEN** the layer is reviewed, so its new head gets a check run
+
 #### Scenario: the rebase changes what a reviewer reads
 - **WHEN** an added, removed or surrounding line differs after the rebase
 - **THEN** the layer is reviewed as before

@@ -583,6 +583,10 @@ force a full re-review.
 incremental: false   # every run reviews the whole PR
 ```
 
+With [`fail_on`](../reference/glossary.md#fail-on) set, the whole pull request
+is reviewed every time, whatever `incremental` says. The merge gate has to judge
+everything the PR would merge, not only its newest commits.
+
 Default: auto. Incremental on a `synchronize` push (new commits on a PR that was
 already reviewed); full everywhere else, including open/reopen, slash commands
 and the local CLI. Action input: `incremental`.
