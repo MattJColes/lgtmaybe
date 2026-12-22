@@ -11,6 +11,7 @@ import lgtmaybe.review as review_module
 from lgtmaybe.cli import RuntimeOptions, build_review_context, main
 from lgtmaybe.core.models import PRContext, ReviewConfig, ReviewFinding
 from lgtmaybe.engine import INCOMPLETE_MARKER
+from lgtmaybe.engine.notices import DEPENDENCY_SCAN_FAILED
 from lgtmaybe.review import run_review
 from tests.fakes import FakeEngine, FakeGitHub, FakeProvider
 
@@ -145,6 +146,23 @@ class TestReviewCommandLocal:
         assert result.exit_code == 0, result.output
         json.loads(result.stdout)
         assert "results may be incomplete" in result.stderr
+
+    @pytest.mark.parametrize("fmt", ["json", "sarif"])
+    def test_a_failed_dependency_scan_is_reported_on_stderr(self, monkeypatch, fmt):
+        class _ScanFailedEngine(FakeEngine):
+            def review(self, ctx: PRContext, cfg: ReviewConfig) -> tuple[list[ReviewFinding], str]:
+                findings, summary = super().review(ctx, cfg)
+                return findings, f"{summary}\n{DEPENDENCY_SCAN_FAILED}, so check it"
+
+        _patch_local(monkeypatch, _ScanFailedEngine(FakeProvider()))
+
+        result = CliRunner().invoke(
+            main, ["review", "--provider", "ollama", "--model", "llama3", "--format", fmt]
+        )
+
+        assert result.exit_code == 0, result.output
+        json.loads(result.stdout)
+        assert "dependency scan failed" in result.stderr
 
     def test_format_agent_outputs_correction_instructions(self, monkeypatch):
         """`review --format agent` emits directive instructions for an AI to apply."""
