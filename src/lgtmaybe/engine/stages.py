@@ -34,7 +34,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import NamedTuple
 
-from lgtmaybe.core.diff import hides_content, is_reviewable
+from lgtmaybe.core.diff import hides_content, is_added_patch, is_reviewable
 from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -297,7 +297,12 @@ def _definition_spans_by_path(
     """
     if not cfg.batching.function_context:
         return {}
-    paths = [path for path, _ in file_patches if file_contents.get(path)]
+    # A new file has no earlier lines to recover.
+    paths = [
+        path
+        for path, patch in file_patches
+        if file_contents.get(path) and not is_added_patch(patch)
+    ]
     if not paths:
         return {}
     with ThreadPoolExecutor(max_workers=min(_BOUNDARY_SCAN_WORKERS, len(paths))) as pool:
