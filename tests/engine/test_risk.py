@@ -450,3 +450,24 @@ def test_section_for_an_unavailable_assessment() -> None:
     assert render_risk_section(_assessment(None)) == (
         "### **Risk of Change: Unavailable**\n\n_The risk assessment could not run on this change._"
     )
+
+
+def test_a_removed_line_cannot_make_a_modified_file_count_as_added(tmp_path: Path) -> None:
+    # An added file is measured as having no importers. The removed line
+    # "-- /dev/null" renders as "--- /dev/null", which must not claim that.
+    diff = (
+        "diff --git a/core.py b/core.py\n--- a/core.py\n+++ b/core.py\n"
+        "@@ -1 +1 @@\n--- /dev/null\n+x = 1\n"
+    )
+    ctx = PRContext(
+        diff=diff,
+        changed_files=["core.py"],
+        base_sha="a",
+        head_sha="b",
+        repo="o/r",
+        pr_number=1,
+    )
+
+    result = assess_risk(ctx, _cfg(), tmp_path)
+
+    assert result.unassessed == ["core.py"]
