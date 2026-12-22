@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.9.2](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.1...lgtmaybe-v4.9.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **reflect:** keep flagged lines and whole test files on a recheck ([#1049](https://github.com/MattJColes/lgtmaybe/issues/1049)) ([d2aae63](https://github.com/MattJColes/lgtmaybe/commit/d2aae6359389368128929632f4924abdec749ada)), refs [#1042](https://github.com/MattJColes/lgtmaybe/issues/1042)
+* **reflect:** show the fetched code on a deferral recheck ([#1046](https://github.com/MattJColes/lgtmaybe/issues/1046)) ([8148509](https://github.com/MattJColes/lgtmaybe/commit/8148509ebba7424a7727122656f416accfce499d))
+
+
+### Documentation
+
+* refresh Marketplace screenshots and review examples ([#1047](https://github.com/MattJColes/lgtmaybe/issues/1047)) ([afe0d41](https://github.com/MattJColes/lgtmaybe/commit/afe0d41ebdcfc63e7570d07e1f598d2148ae0b70))
+
 ## [4.9.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.0...lgtmaybe-v4.9.1) (2026-12-22)
 
 
