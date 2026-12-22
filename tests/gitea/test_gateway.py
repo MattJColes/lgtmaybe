@@ -16,6 +16,7 @@ import respx
 
 from lgtmaybe.core.models import ReviewFinding, Severity
 from lgtmaybe.gitea import GiteaGateway
+from lgtmaybe.gitea.gateway import _Unreadable
 from tests.fakes import submission
 
 HOST = "gitea.example.com"
@@ -779,6 +780,54 @@ class TestFileContentEscaping:
         # `.path` decodes; the wire form is what the `#` breaks.
         assert captured[0].url.raw_path.endswith(b"/contents/src/C%23/Foo.cs?ref=deadbeef")
         assert captured[0].url.params["ref"] == "deadbeef"
+
+
+class TestFilePathStaysInTheRepository:
+    """Model output chooses some of these paths, and the HTTP client collapses
+    dot segments, so a bad path must be refused before a URL is built."""
+
+    @pytest.mark.parametrize(
+        "path",
+        ["", ".", "..", "../../other/git/blobs/cccc", "a/./b", "a//b", "a/", "/user"],
+    )
+    def test_a_path_that_is_not_in_the_repository_sends_no_request(self, path: str) -> None:
+        requested: list[str] = []
+
+        def _serve(request: httpx.Request) -> httpx.Response:
+            requested.append(str(request.url))
+            return httpx.Response(200, json={"content": "aW1wb3J0IG9z", "encoding": "base64"})
+
+        gateway = _gateway(httpx.Client(transport=httpx.MockTransport(_serve)))
+
+        assert gateway._get_file_content(path, "deadbeef") is None
+        assert gateway._read_file(path, "deadbeef") is _Unreadable.unreadable
+        assert requested == []
+
+    @pytest.mark.parametrize("path", [".github/x.yml", "src/a.b/c.py", "a..b/..."])
+    def test_a_path_with_dots_inside_a_name_is_still_fetched(self, path: str) -> None:
+        requested: list[str] = []
+
+        def _serve(request: httpx.Request) -> httpx.Response:
+            requested.append(request.url.path)
+            return httpx.Response(200, json={"content": "aW1wb3J0IG9z", "encoding": "base64"})
+
+        gateway = _gateway(httpx.Client(transport=httpx.MockTransport(_serve)))
+
+        assert gateway._get_file_content(path, "deadbeef") == "import os"
+        assert requested == [f"/api/v1/repos/{REPO}/contents/{path}"]
+
+    def test_a_leading_dot_slash_is_dropped(self) -> None:
+        requested: list[str] = []
+
+        def _serve(request: httpx.Request) -> httpx.Response:
+            requested.append(request.url.path)
+            return httpx.Response(200, json={"content": "aW1wb3J0IG9z", "encoding": "base64"})
+
+        gateway = _gateway(httpx.Client(transport=httpx.MockTransport(_serve)))
+
+        assert gateway._get_file_content("./src/app.py", "deadbeef") == "import os"
+        assert gateway._get_file_content("./../x", "deadbeef") is None
+        assert requested == [f"/api/v1/repos/{REPO}/contents/src/app.py"]
 
 
 def _forged_comment(target: ReviewFinding) -> str:

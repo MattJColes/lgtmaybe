@@ -32,6 +32,7 @@ import click
 from lgtmaybe.azure_devops import AzureDevOpsGateway
 from lgtmaybe.cli.render import flatten_details, render_findings
 from lgtmaybe.cli.shadow import ShadowCheck, run_shadow_checks
+from lgtmaybe.core.comment import neutralise_comments
 from lgtmaybe.core.forge import GHES_UNSUPPORTED, Forge, PRLocator, token_env_vars
 from lgtmaybe.core.forge import parse_pr_url as locate_pr
 from lgtmaybe.core.logging import get_logger, register_secret
@@ -846,9 +847,11 @@ def _post_skipped(github: ReviewGateway, exc: DiffUnavailable) -> None:
 
 def _post_failure(github: ReviewGateway, exc: Exception) -> None:
     """Post a short failure notice to the PR; never raise from here."""
+    # An error can quote PR content, which must not open one of our markers.
+    reason = neutralise_comments(str(exc))
     # Name the version: unlike the summary line this notice carries no model,
     # so without it a failure report says nothing about what was running.
-    _post_notice(github, f"⚠️ lgtmaybe review failed: {exc}\n\n_lgtmaybe {package_version()}_")
+    _post_notice(github, f"⚠️ lgtmaybe review failed: {reason}\n\n_lgtmaybe {package_version()}_")
 
 
 def _post_notice(github: ReviewGateway, notice: str) -> None:

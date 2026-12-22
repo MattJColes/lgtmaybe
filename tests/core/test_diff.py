@@ -526,3 +526,15 @@ def test_reverse_patch_with_no_hunks_returns_the_head_text() -> None:
     """A pure rename or mode change leaves the content as it was."""
     patch = "diff --git a/a.proto b/b.proto\nsimilarity index 100%\nrename from a.proto\n"
     assert reverse_patch("x\n", patch + "rename to b.proto\n") == "x\n"
+
+
+def test_hunk_content_cannot_mark_a_file_deleted() -> None:
+    # An added line "++ /dev/null" renders as "+++ /dev/null".
+    patch = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+++ /dev/null\n"
+    assert not is_deleted_patch(patch)
+
+
+def test_hunk_content_cannot_mark_a_file_added() -> None:
+    # A removed line "-- /dev/null" renders as "--- /dev/null".
+    patch = "diff --git a/x.sql b/x.sql\n--- a/x.sql\n+++ b/x.sql\n@@ -1 +1 @@\n--- /dev/null\n+b\n"
+    assert reverse_patch("b\n", patch) == "-- /dev/null\n"

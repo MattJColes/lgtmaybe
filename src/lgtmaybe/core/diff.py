@@ -35,7 +35,7 @@ from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 
-from lgtmaybe.core.diffparse import parse_hunk_header, walk_diff
+from lgtmaybe.core.diffparse import parse_hunk_header, patch_header, walk_diff
 
 # ---------------------------------------------------------------------------
 # Diff fingerprint
@@ -300,7 +300,14 @@ def is_deleted_patch(patch: str) -> bool:
     Read from the new side being ``/dev/null`` or from git's ``deleted file
     mode`` line, which is the only sign for an empty or binary file.
     """
-    return "\n+++ /dev/null" in patch or "\ndeleted file mode" in patch
+    header = patch_header(patch)
+    return "\n+++ /dev/null" in header or "\ndeleted file mode" in header
+
+
+def is_added_patch(patch: str) -> bool:
+    """Whether one file's *patch* adds the file."""
+    header = patch_header(patch)
+    return "\n--- /dev/null" in header or "\nnew file mode" in header
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +350,7 @@ def reverse_patch(head: str, patch: str) -> str | None:
     patch). Guessing a base would invent a change the PR never made. A patch with
     no hunks (a pure rename or mode change) leaves the text as it was.
     """
-    if "\n--- /dev/null" in patch or "\nnew file mode" in patch:
+    if is_added_patch(patch):
         return None
     head_lines = head.removesuffix("\n").split("\n") if head else []
     base: list[str] = []

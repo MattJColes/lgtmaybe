@@ -6,6 +6,9 @@ import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+import pytest
+import tiktoken
+
 from lgtmaybe.core.diffparse import HunkHeader, parse_hunk_header, walk_diff
 from lgtmaybe.engine import compress
 from lgtmaybe.engine.compress import (
@@ -904,3 +907,31 @@ def test_per_line_counting_does_not_evict_whole_text_counts() -> None:
     count_tokens(patch)
 
     assert count_tokens.cache_info().hits == 1
+
+
+class TestLongRunsAreCountedInPieces:
+    """tiktoken panics on a whitespace run of about a million characters.
+
+    The panic is not an ``Exception``, so it escapes the handler that posts
+    "review failed".
+    """
+
+    @pytest.mark.parametrize("space", [" ", "\t"], ids=["spaces", "tabs"])
+    def test_a_very_long_whitespace_run_is_counted(self, space: str) -> None:
+        text = "+" + space * 1_000_000 + "x\n"
+
+        # Far fewer tokens than characters, but never a token-free run.
+        assert 1_000 < count_tokens(text) < len(text) // 4
+
+    def test_a_short_text_is_counted_as_one_piece(self) -> None:
+        encoder = tiktoken.get_encoding("cl100k_base")
+        text = ("def handler(request):\n    return request.id\n" * 3_000)[:100_000]
+
+        assert count_tokens(text) == len(encoder.encode_ordinary(text))
+
+    def test_a_long_text_is_counted_whole(self) -> None:
+        """No piece is dropped or counted twice; a cut can only shift a few tokens."""
+        encoder = tiktoken.get_encoding("cl100k_base")
+        text = "def handler(request):\n    return request.id\n" * 10_000
+
+        assert abs(count_tokens(text) - len(encoder.encode_ordinary(text))) <= 10

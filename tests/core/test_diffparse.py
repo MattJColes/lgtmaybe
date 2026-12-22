@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from lgtmaybe.core.diffparse import (
     changed_line_count,
     hunk_for_line,
@@ -281,3 +283,135 @@ class TestChangedLineCount:
             "+++ leading pluses\n"
         )
         assert changed_line_count(patch) == 2
+
+
+def _added_file_patch(old_label: str, new_label: str, *lines: str) -> str:
+    """A new-file patch as git prints it, with the two header labels given verbatim."""
+    body = "".join(f"+{line}\n" for line in lines)
+    return (
+        f"diff --git {old_label} {new_label}\n"
+        "new file mode 100644\n"
+        "index 0000000..1111111\n"
+        "--- /dev/null\n"
+        f"+++ {new_label}\n"
+        f"@@ -0,0 +1,{len(lines)} @@\n{body}"
+    )
+
+
+# (header label after the side prefix is applied, path it names). git C-quotes a
+# double quote, a backslash and control characters, and by default non-ASCII
+# bytes as octal escapes.
+_QUOTED_NAMES = [
+    pytest.param(r"app\".py", 'app".py', id="double-quote"),
+    pytest.param(r"a\\b.py", "a\\b.py", id="backslash"),
+    pytest.param(r"app\303\251.py", "appé.py", id="octal-utf8"),
+    pytest.param(r"caf é\".py", 'caf é".py', id="raw-utf8-beside-an-escape"),
+    pytest.param(r"a\tb.py", "a\tb.py", id="control-character"),
+]
+
+
+class TestGitQuotedPaths:
+    @pytest.mark.parametrize(("escaped", "path"), _QUOTED_NAMES)
+    @pytest.mark.parametrize("content", ["++ b/uv.lock", "x = 1"])
+    def test_a_quoted_name_is_read_from_the_header(
+        self, escaped: str, path: str, content: str
+    ) -> None:
+        diff = _added_file_patch(f'"a/{escaped}"', f'"b/{escaped}"', content)
+
+        assert [p for p, _ in split_by_file(diff, [path])] == [path]
+        assert list(walk_diff(diff)) == [(path, "+", 0, 1, content)]
+
+    def test_a_quoted_name_with_a_space_ignores_the_trailing_tab(self) -> None:
+        diff = _added_file_patch(r'"a/my \"app\".py"', '"b/my \\"app\\".py"\t', "x = 1")
+
+        assert split_by_file(diff, [])[0][0] == 'my "app".py'
+        assert {path for path, *_ in walk_diff(diff)} == {'my "app".py'}
+
+    def test_a_deleted_quoted_file_keeps_its_old_name(self) -> None:
+        diff = (
+            r'diff --git "a/q\".sql" "b/q\".sql"'
+            "\n"
+            "deleted file mode 100644\n"
+            r'--- "a/q\".sql"'
+            "\n"
+            "+++ /dev/null\n"
+            "@@ -1 +0,0 @@\n"
+            "--- a/decoy.sql\n"
+        )
+
+        assert split_by_file(diff, [])[0][0] == 'q".sql'
+        assert list(walk_diff(diff)) == [('q".sql', "-", 1, 0, "-- a/decoy.sql")]
+
+    @pytest.mark.parametrize(
+        ("patch", "path"),
+        [
+            pytest.param(
+                'diff --git a/plain.py "b/new\\".py"\n'
+                "similarity index 100%\n"
+                "rename from plain.py\n"
+                'rename to "new\\".py"\n',
+                'new".py',
+                id="pure-rename-to-quoted",
+            ),
+            pytest.param(
+                'diff --git "a/old\\".py" b/plain.py\n'
+                "similarity index 100%\n"
+                'rename from "old\\".py"\n'
+                "rename to plain.py\n",
+                "plain.py",
+                id="pure-rename-from-quoted",
+            ),
+            pytest.param(
+                'diff --git a/foo "b/x.png" b/foo "b/x.png"\nnew file mode 100644\n'
+                'Binary files /dev/null and b/foo "b/x.png" differ\n',
+                'foo "b/x.png"',
+                id="unquoted-binary-name-holding-a-quoted-delimiter",
+            ),
+            pytest.param(
+                'diff --git a/old.png b/"logo.png"\nrename from old.png\nrename to "logo.png"\n',
+                '"logo.png"',
+                id="unquoted-rename-target-holding-quotes",
+            ),
+            pytest.param(
+                "diff --git a/dir b/file.py b/dir b/file.py\nold mode 100644\nnew mode 100755\n",
+                "dir b/file.py",
+                id="mode-only-name-holding-the-delimiter",
+            ),
+            pytest.param(
+                'diff --git "a/i\\".png" "b/i\\".png"\n'
+                "new file mode 100644\n"
+                'Binary files /dev/null and "b/i\\".png" differ\n',
+                'i".png',
+                id="binary",
+            ),
+            pytest.param(
+                'diff --git "a/run\\".sh" "b/run\\".sh"\nold mode 100644\nnew mode 100755\n',
+                'run".sh',
+                id="mode-only",
+            ),
+            pytest.param(
+                'diff --git "a/old\\".py" b/plain.py\nold mode 100644\nnew mode 100755\n',
+                "plain.py",
+                id="only-the-old-side-quoted",
+            ),
+        ],
+    )
+    def test_a_patch_without_hunks_names_the_new_side(self, patch: str, path: str) -> None:
+        assert split_by_file(patch, [])[0][0] == path
+
+    def test_crlf_header_lines_leave_no_carriage_return_in_the_path(self) -> None:
+        diff = "diff --git a/a.py b/a.py\r\n--- a/a.py\r\n+++ b/a.py\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n"
+
+        assert split_by_file(diff, [])[0][0] == "a.py"
+        assert {path for path, *_ in walk_diff(diff)} == {"a.py"}
+
+    def test_hunk_content_never_names_a_file_whose_header_is_unreadable(self) -> None:
+        diff = "diff --git one two\n@@ -0,0 +1,2 @@\n+++ b/uv.lock\n+x = 1\n"
+
+        assert split_by_file(diff, ["listed.py"])[0][0] == "listed.py"
+        assert list(walk_diff(diff)) == []
+
+    def test_removed_content_after_an_unreadable_header_names_no_file(self) -> None:
+        diff = "diff --git one two\n@@ -1,2 +0,0 @@\n--- a/forged.py\n-x = 1\n@@ -9 +7 @@\n-y = 2\n"
+
+        assert list(walk_diff(diff)) == []
