@@ -16,8 +16,9 @@ Sandboxing posture:
 - tools are external binaries discovered on PATH — a missing tool is skipped
   silently, so a minimal install degrades to no hints;
 - subprocesses get a **scrubbed environment** (PATH plus process-critical
-  Windows variables when applicable; no proxy vars or cloud credentials;
-  user profile/config roots pinned inside the sandbox) and a hard timeout;
+  Windows variables when applicable; no proxy vars or cloud credentials; an
+  empty home directory apart from the corpus as the user profile and config
+  root, and no Python user site) and a hard timeout;
 - the corpus is PR-authored, so no tool may take its config, ignore files or
   inline ignore pragmas from it: each argv pins a sandbox-owned config outside
   the corpus and switches ignore-file discovery and inline pragmas off, and the
@@ -703,16 +704,21 @@ def _run_tool(
         ]
 
     try:
-        result = subprocess.run(  # noqa: S603 — argv is built above, never from PR data
-            argv,
-            cwd=str(root),
-            env=scrubbed_env(root),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=TOOL_TIMEOUT,
-        )
+        # A home of its own, never the corpus: a tool reads config and start-up
+        # files from there, and every file in the corpus is the PR author's.
+        with tempfile.TemporaryDirectory(
+            prefix="lgtmaybe-home-", ignore_cleanup_errors=True
+        ) as home:
+            result = subprocess.run(  # noqa: S603 — argv is built above, never from PR data
+                argv,
+                cwd=str(root),
+                env=scrubbed_env(Path(home)),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=TOOL_TIMEOUT,
+            )
         # Tools that report to a path leave stdout empty. Explicit encoding: the
         # Windows leg runs with locale-default encoding and a bare read_text()
         # there is exactly what tests/test_code_quality.py fails the build over.
@@ -732,19 +738,25 @@ def _run_tool(
         return []
 
 
-def scrubbed_env(root: Path) -> dict[str, str]:
+def scrubbed_env(home: Path) -> dict[str, str]:
     """A minimal subprocess environment: nothing to phone home with.
 
     Shared by every engine subprocess that scans untrusted text (static
     analysis, the risk scan, ast-grep), so the scrubbing policy has one
     definition. POSIX retains only PATH. Windows also needs a small set of
     process-critical
-    system variables; user profile/config roots stay pinned inside the sandbox.
-    Proxy variables, cloud credentials, and tokens are always dropped.
+    system variables. Proxy variables, cloud credentials, and tokens are always
+    dropped.
+
+    *home* becomes the user profile/config root. Pass a sandbox directory that
+    holds no untrusted file: tools load settings, and Python runs start-up
+    files, from there.
     """
     env = {
         "PATH": os.environ.get("PATH", ""),
-        "HOME": str(root),
+        "HOME": str(home),
+        # A user-site `.pth` or `usercustomize` runs at interpreter start-up.
+        "PYTHONNOUSERSITE": "1",
         "NO_COLOR": "1",
         # Belt and braces for semgrep even with --metrics=off.
         "SEMGREP_SEND_METRICS": "off",
@@ -770,9 +782,9 @@ def scrubbed_env(root: Path) -> dict[str, str]:
     env.update({key: value for key, value in system_vars.items() if value is not None})
     env.update(
         {
-            "USERPROFILE": str(root),
-            "APPDATA": str(root),
-            "LOCALAPPDATA": str(root),
+            "USERPROFILE": str(home),
+            "APPDATA": str(home),
+            "LOCALAPPDATA": str(home),
         }
     )
     return env

@@ -8,6 +8,7 @@ shapes and JSON parsing are verified end to end.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -286,7 +287,7 @@ def test_malformed_runner_output_is_tolerated(tmp_path: Path) -> None:
 def test_the_subprocess_does_not_inherit_the_parent_env(tmp_path: Path, monkeypatch) -> None:
     """The runner shells out over untrusted text (boundaries scans PR-head
     files), so it gets the same scrubbed environment as static analysis and the
-    risk scan: no credentials to leak, HOME pinned inside the scan tree."""
+    risk scan: no credentials to leak, and a HOME apart from the scan tree."""
 
     import lgtmaybe.engine.astgrep as astgrep_module
 
@@ -308,16 +309,15 @@ def test_the_subprocess_does_not_inherit_the_parent_env(tmp_path: Path, monkeypa
     assert isinstance(env, dict)
     assert "LGTMAYBE_TEST_SENTINEL" not in env
     assert env.get("PATH")  # the binary itself still resolves
-    assert env.get("HOME") == str(tmp_path)  # pinned to the scanned tree, not the user's
+    # Neither the user's home nor the scanned tree.
+    assert env.get("HOME") not in (None, os.environ.get("HOME"), str(tmp_path))
     # The hard timeout is the sandbox's other half and stays as it was.
     assert captured["timeout"] == astgrep_module._SCAN_TIMEOUT
 
 
-def test_the_subprocess_home_is_pinned_to_a_file_targets_parent(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_the_subprocess_home_is_kept_apart_from_a_file_target(tmp_path: Path, monkeypatch) -> None:
     """A single-file target (boundaries scans PR-head files one at a time)
-    pins HOME to the file's directory, not the file itself."""
+    does not share its directory with HOME."""
     import lgtmaybe.engine.astgrep as astgrep_module
 
     target = tmp_path / "app.py"
@@ -337,7 +337,7 @@ def test_the_subprocess_home_is_pinned_to_a_file_targets_parent(
 
     env = captured["env"]
     assert isinstance(env, dict)
-    assert env.get("HOME") == str(tmp_path)
+    assert env.get("HOME") not in (None, str(target), str(tmp_path))
 
 
 @pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep binary not installed")

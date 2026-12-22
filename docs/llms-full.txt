@@ -5157,9 +5157,11 @@ ten.
 
 **Sandboxing.** The tools run on the already-fetched file texts in a throwaway
 directory. That is never a checkout, and PR code never runs. Each tool runs in a
-subprocess with no network, a scrubbed environment and a hard timeout. lgtmaybe
-treats their output as untrusted: it is redacted and wrapped before it reaches
-the model.
+subprocess with no network, a scrubbed environment and a hard timeout. Its home
+directory is empty, and Python's per-user packages are switched off. So a file
+in the change is never picked up as a user setting or a start-up script.
+lgtmaybe treats the tools' output as untrusted: it is redacted and wrapped
+before it reaches the model.
 
 **Direct findings.** Tools read whole files, but only the diff is under review.
 So lgtmaybe drops a finding on a line the PR didn't change, and counts it in the

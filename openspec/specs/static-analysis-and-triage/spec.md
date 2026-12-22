@@ -35,7 +35,7 @@ inline ignore pragmas from the PR-authored corpus.
 #### Scenario: Windows sandbox
 - **WHEN** building the scrubbed environment on Windows
 - **THEN** pass through process-critical system variables and pin user config
-  and profile directories to the temp root
+  and profile directories inside the sandbox
 
 #### Scenario: Unavailable analyzer
 - **WHEN** a tool is absent or fails
@@ -58,8 +58,18 @@ inline ignore pragmas from the PR-authored corpus.
 
 #### Scenario: static analysis runs on Windows
 - **WHEN** a child analyzer starts under Windows
-- **THEN** it receives the minimal process-critical system variables and temp-
-  rooted user directories without inheriting cloud credentials
+- **THEN** it receives the minimal process-critical system variables and empty,
+  temp-rooted user directories without inheriting cloud credentials
+
+### Requirement: Tool home directories hold no PR file
+
+Every sandboxed tool SHALL start with a home directory that holds no PR file,
+and with the Python user site off.
+<!-- anchor: engine.scrubbed-env -->
+
+#### Scenario: a PR adds a file under a home directory path
+- **WHEN** a PR adds a file such as a user-site `.pth` and a Python tool starts
+- **THEN** that file does not run
 
 ### Requirement: Scan-only file texts never reach a prompt
 
