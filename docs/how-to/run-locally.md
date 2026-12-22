@@ -81,6 +81,12 @@ locally and runs on cards down to 16 GB. It is about twice as fast as
 [benchmark archive](../reference/model-benchmark-archive.md#local-models-on-lgtmaybe-3x)
 compares them.
 
+**Set `reasoning_effort: high` for large diffs.** We ran the long-horizon
+v4.1 suite three times per setting on lgtmaybe 4.9.3. `high` scored best
+at 68.9%. Compared with `high`, `xhigh` gained five recall points but used
+40% more output tokens and produced three more false positives. It scored
+64.7% overall. `low` scored 57.2% and produced the most false positives.
+
 Smaller models work too, but accuracy falls off. You will miss subtler
 findings. You may also need `--no-reflect`, because the
 [reflection](../reference/glossary.md#reflection) pass over-prunes on a weak
