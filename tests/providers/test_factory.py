@@ -395,6 +395,38 @@ class TestOpenRouterReasoning:
         assert built.default_opts["extra_body"] == {"reasoning": {"effort": "low"}}
         assert "reasoning_effort" not in built.default_opts
 
+    @pytest.mark.parametrize("forwarded", [False, True], ids=["dropped", "forwarded"])
+    def test_max_always_goes_in_the_native_field(
+        self, forwarded: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """litellm rewrites a flat `max` to `xhigh` on this route, a level some
+        models refuse, so `max` never goes out as the flat param."""
+        _stub_effort_support(monkeypatch, forwarded=forwarded)
+        built = build_provider(Provider.openrouter, "vendor/unmapped-model", reasoning_effort="max")
+
+        assert built.default_opts["extra_body"] == {"reasoning": {"effort": "max"}}
+        assert "reasoning_effort" not in built.default_opts
+
+    def test_max_survives_litellms_own_mapping(self) -> None:
+        """Against the installed litellm, with nothing stubbed."""
+        import litellm
+
+        built = build_provider(Provider.openrouter, "vendor/unmapped-model", reasoning_effort="max")
+        sent = {
+            name: built.default_opts[name]
+            for name in ("reasoning_effort", "extra_body")
+            if name in built.default_opts
+        }
+        outbound = litellm.get_optional_params(
+            model="vendor/unmapped-model",
+            custom_llm_provider="openrouter",
+            drop_params=True,
+            **sent,
+        )
+
+        assert outbound["extra_body"]["reasoning"] == {"effort": "max"}
+        assert "reasoning_effort" not in outbound
+
     def test_a_natively_forwarded_model_is_left_alone(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

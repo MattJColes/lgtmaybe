@@ -1109,7 +1109,7 @@ class RequestConfig(_Strict):
     # unaffected. Values are litellm's normalised set — validated here so a typo
     # fails at config load rather than as a 400 on every lens call mid-review.
     reasoning_effort: (
-        Literal["none", "minimal", "low", "medium", "high", "xhigh", "default"] | None
+        Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "default"] | None
     ) = None
     # Ollama's context window (num_ctx). Ollama only — hosted providers manage
     # their own context window server-side and litellm won't forward this, so it

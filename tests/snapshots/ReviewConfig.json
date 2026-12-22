@@ -397,6 +397,7 @@
                 "medium",
                 "high",
                 "xhigh",
+                "max",
                 "default"
               ],
               "type": "string"

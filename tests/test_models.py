@@ -279,6 +279,12 @@ def test_reasoning_effort_rejects_an_unknown_level() -> None:
         ReviewConfig(provider=Provider.openrouter, model="vendor/m", reasoning_effort="lowish")
 
 
+def test_reasoning_effort_accepts_max() -> None:
+    """Some models take `max` as their top level and refuse `xhigh`."""
+    cfg = ReviewConfig(provider=Provider.openrouter, model="vendor/m", reasoning_effort="max")
+    assert cfg.request.reasoning_effort == "max"
+
+
 def test_reasoning_effort_defaults_to_unset() -> None:
     """Off unless asked for: a route that does not accept the param must not
     start receiving it because lgtmaybe upgraded."""

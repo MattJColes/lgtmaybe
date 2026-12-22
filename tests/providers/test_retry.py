@@ -2634,6 +2634,16 @@ class TestTheLadderStepsOnlyToLevelsTheModelAccepts:
 
         assert provider.lower_reasoning_effort() == {"reasoning_effort": "none"}
 
+    def test_max_steps_down_to_the_next_level_the_model_accepts(self) -> None:
+        """A model that takes `low`, `high` and `max` has no `xhigh` to land on."""
+        provider = LiteLLMProvider(
+            model="openai/gpt-5.5",
+            reasoning_effort="max",
+            effort_levels=frozenset({"low", "high", "max"}),
+        )
+
+        assert provider.lower_reasoning_effort() == {"reasoning_effort": "high"}
+
     def test_no_declared_level_below_steps_nowhere(self) -> None:
         provider = LiteLLMProvider(
             model="openai/gpt-5.5",
@@ -2936,6 +2946,58 @@ class TestBedrockRejectedReasoningEffort:
 
         assert result.text == '{"findings": []}'
         assert "response_format" not in seen[-1]
+
+
+class TestARefusedStepDownKeepsTheConfiguredEffort:
+    """A step-down retry can land on a level the model refuses when litellm's map
+    declares none: from `max` it tries `xhigh`. That refusal is about the retry's
+    level, so later calls must still go out at the configured one."""
+
+    REFUSAL = "reasoning_effort xhigh is not supported for this model"
+
+    def test_the_next_call_still_sends_the_configured_effort(self) -> None:
+        sent: list[str | None] = []
+
+        def side_effect(*args: Any, **kwargs: Any) -> Any:
+            sent.append(kwargs.get("reasoning_effort"))
+            if kwargs.get("reasoning_effort") == "xhigh":
+                raise litellm.BadRequestError(
+                    message=self.REFUSAL, model=kwargs["model"], llm_provider="openai"
+                )
+            return _fake_response('{"findings": []}')
+
+        messages = [{"role": "user", "content": "hi"}]
+        with patch("litellm.completion", side_effect=side_effect):
+            provider = LiteLLMProvider(model="openai/vendor-model", reasoning_effort="max")
+            step_down = provider.lower_reasoning_effort()
+            assert step_down == {"reasoning_effort": "xhigh"}
+            provider.complete(messages, "ignored", **step_down)
+            provider.complete(messages, "ignored")
+
+        assert sent == ["xhigh", None, "max"]
+
+    def test_a_refused_configured_effort_is_not_sent_again(self) -> None:
+        """Refusing the configured level itself is remembered, so only the first
+        call pays for the rejected request."""
+        sent: list[str | None] = []
+
+        def side_effect(*args: Any, **kwargs: Any) -> Any:
+            sent.append(kwargs.get("reasoning_effort"))
+            if "reasoning_effort" in kwargs:
+                raise litellm.BadRequestError(
+                    message="reasoning_effort max is not supported for this model",
+                    model=kwargs["model"],
+                    llm_provider="openai",
+                )
+            return _fake_response('{"findings": []}')
+
+        messages = [{"role": "user", "content": "hi"}]
+        with patch("litellm.completion", side_effect=side_effect):
+            provider = LiteLLMProvider(model="openai/vendor-model", reasoning_effort="max")
+            provider.complete(messages, "ignored")
+            provider.complete(messages, "ignored")
+
+        assert sent == ["max", None, None]
 
 
 def _truncated_response() -> Any:
