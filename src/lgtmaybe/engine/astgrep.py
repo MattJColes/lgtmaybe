@@ -52,6 +52,9 @@ AstGrepRunner = Callable[[str, str, Path], str]
 # above what a large monorepo needs rather than near the measured cost.
 _SCAN_TIMEOUT = 60
 _MAX_CANDIDATES = 3
+
+# How many names from a class header to look up: `ABC` or `Generic` may precede the base.
+_MAX_BASES = 5
 # Only resolve identifier-shaped names. This both filters out path-shaped `needs`
 # (handled by the path fetcher) and keeps the symbol safe to drop into the rule's
 # ``regex: ^<name>$`` — an identifier carries no regex or YAML metacharacters.
@@ -332,6 +335,30 @@ def symbol_name(raw: str) -> str | None:
     return name if _IDENT.match(name) else None
 
 
+def _class_name(raw: str) -> str | None:
+    """The class in a ``Class.method`` reference, or None when *raw* names none.
+
+    By the capitalised-name convention, so ``self.run`` and ``module.run`` have none.
+    """
+    owner = raw.strip().rpartition(".")[0].rpartition(".")[2]
+    return owner if _IDENT.fullmatch(owner) and owner.lstrip("_")[:1].isupper() else None
+
+
+def _base_names(root: Path, paths: Sequence[str], owner: str) -> list[str]:
+    """The capitalised names in the headers of the *owner* classes in *paths*."""
+    # A header ends at its brace or, in Python, at the colon after its bases.
+    header = re.compile(rf"\bclass\s+{re.escape(owner)}\b(?!:)([^{{]*?)(?:\{{|\):)")
+    names: list[str] = []
+    for path in paths[:_MAX_CANDIDATES]:
+        try:
+            text = (root / path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in header.finditer(text):
+            names += re.findall(r"\b_*[A-Z]\w*", match[1])
+    return [name for name in dict.fromkeys(names) if name != owner][:_MAX_BASES]
+
+
 def _find_binary() -> str | None:
     """Locate the ast-grep executable (shipped by the ``ast-grep-cli`` core dep)."""
     return shutil.which("ast-grep")
@@ -541,19 +568,38 @@ def build_symbol_resolver(
         if corpus is None:
             return []
         root, languages = corpus
-        found: list[str] = []
-        seen: set[str] = set()
-        for language in languages:
-            if len(found) >= _MAX_CANDIDATES:
-                break
-            stdout = run(binary, rule_yaml(language, _LANGS[language].kinds, name), root)
-            for rel in _parse_paths(stdout, root):
-                if rel in seen:
-                    continue
-                seen.add(rel)
-                found.append(rel)
-                if len(found) >= _MAX_CANDIDATES:
+
+        def defining(wanted: str, *, every: bool) -> list[str]:
+            """The files defining *wanted*; unless *every*, only until the cap is met."""
+            paths: list[str] = []
+            for language in languages:
+                rule = rule_yaml(language, _LANGS[language].kinds, wanted)
+                # Sorted: a parallel scan reports its matches in a different order each run.
+                paths += sorted(set(_parse_paths(run(binary, rule, root), root)))
+                if not every and len(paths) >= _MAX_CANDIDATES:
                     break
+            return list(dict.fromkeys(paths))
+
+        owner = _class_name(symbol)
+        found = defining(name, every=owner is not None)
+        if owner and len(found) > _MAX_CANDIDATES:
+            # A common method name: keep the files that also define its class. None do when
+            # the method is inherited, so send the class and the base that defines it, or,
+            # as in Go, when it is declared beside its type: then send the class and the
+            # other matches, those in its own folder first.
+            classes = defining(owner, every=True)
+            known = [path for path in found if path in classes]
+            if not known:
+                bases = _base_names(root, classes, owner)
+                parents = {path for base in bases for path in defining(base, every=True)}
+                inherited = [path for path in found if path in parents]
+                folders = {Path(path).parent for path in classes}
+                nearest = sorted(found, key=lambda path: Path(path).parent not in folders)
+                known = (
+                    classes[: _MAX_CANDIDATES - 1] + inherited if inherited else classes + nearest
+                )
+            found = known
+        found = found[:_MAX_CANDIDATES]
         if found:
             _log.info(
                 "ast-grep resolved deferred symbol",
