@@ -85,8 +85,8 @@ as grounded, so a deferral can still fetch a partly shown one.
 - **THEN** it is still redacted, because the whole file is redacted before slicing
 
 #### Scenario: a recheck shows the fetched code beside the flagged file
-- **WHEN** a deferral fetched code, even a slice of a flagged file, and the flagged files alone would fill the grounding budget
-- **THEN** up to half the budget is held for the fetched text, shown verbatim after the head text; the flagged files share the rest, shrinking to excerpts. The held room gives way to a flagged file the deferral asked for, and none is held when a flagged line cannot be trusted
+- **WHEN** a deferral fetched code and the flagged files would fill the grounding budget
+- **THEN** up to half of it is held for the fetched text, shown verbatim after the flagged files, which shrink to excerpts. The hold gives way to a flagged file the deferral asked for; none applies when a flagged line cannot be trusted
 
 #### Scenario: a deferral asks for more than the fetch budget holds
 - **WHEN** a deferral names a file, or a definition in a partly shown file, too big to fetch whole
