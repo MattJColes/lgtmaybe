@@ -15,6 +15,8 @@ import os
 import sys
 from typing import Any
 
+from lgtmaybe.core.terminal import strip_control_characters
+
 _secrets: set[str] = set()
 
 # Standard LogRecord attributes; anything else is treated as a structured extra.
@@ -77,7 +79,8 @@ class PlainFormatter(JsonFormatter):
             line += f" ({extras})"
         if record.exc_info:
             line += "\n" + _redact(self.formatException(record.exc_info))
-        return line
+        # JSON lines escape control characters; a plain line must drop them.
+        return strip_control_characters(line)
 
 
 def _formatter() -> JsonFormatter:
