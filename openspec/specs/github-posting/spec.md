@@ -29,6 +29,11 @@ is what makes `pull_request_target` (secrets available) safe on fork PRs.
 - **AND** a slash command that needs the diff (`/review`, `/improve`, …)
   takes the same path: the same notice, the same zero exit
 
+#### Scenario: the head moves while the diff is fetched
+- **WHEN** a push lands between the metadata read and the diff or file list
+- **THEN** the adapter fetches them again, raising after three attempts. A push
+  undone before the second metadata read is not detected
+
 ### Requirement: Posting is idempotent via a hidden marker
 
 Reviews SHALL reuse the latest summary across all pages matching the
@@ -292,9 +297,9 @@ review.
 ### Requirement: Merge-gate rides a Check Run, never approval state
 
 With `fail_on` set, after posting the review the adapter SHALL create a
-completed Check Run on the PR head SHA whose conclusion is `failure` when any
-surviving finding is at or above `fail_on`, else `success` — so teams can make
-it a required check in branch protection. Enforcement rides the Check Run;
+completed Check Run on the PR head SHA concluding `failure` when a surviving
+finding is at or above `fail_on` or the review is incomplete, else `success`,
+so teams can require it in branch protection. Enforcement rides the Check Run;
 approval state is never set. `fail_on` unset (default) creates no check run.
 <!-- anchor: github.check-run -->
 
@@ -303,8 +308,13 @@ approval state is never set. `fail_on` unset (default) creates no check run.
 - **THEN** the Check Run is created with conclusion `failure`
 
 #### Scenario: no finding meets the threshold
-- **WHEN** `fail_on` is set and no surviving finding reaches it
+- **WHEN** `fail_on` is set, the review is complete and no surviving finding reaches it
 - **THEN** the Check Run is created with conclusion `success`
+
+#### Scenario: a review call failed or was skipped
+- **WHEN** `fail_on` is set and the review is incomplete
+- **THEN** the conclusion is `failure`, never `neutral`, and the title says the
+  review was incomplete and counts the blocking findings so far
 
 ### Requirement: App-authenticated activity carries one identity
 
