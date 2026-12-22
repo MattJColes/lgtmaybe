@@ -1147,3 +1147,58 @@ class TestResolveOnFix:
         gateway.post_review(submission([], "👍 LGTM!", diff=DIFF, completed_sha=ctx.head_sha))
 
         assert not resolve.called
+
+
+COMPARE = f"{API}/compare/base123...head456"
+
+
+@respx.mock
+def test_restored_head_reads_the_captured_comparison() -> None:
+    _stub_context_routes()
+    respx.get(COMPARE, params={"output": "diff"}).mock(return_value=httpx.Response(200, text=DIFF))
+    respx.get(f"{PR_URL}.diff").mock(return_value=httpx.Response(200, text="intervening"))
+    assert _gateway(httpx.Client()).get_pr_context().diff == DIFF
+
+
+@respx.mock
+def test_partial_comparison_fails_before_review() -> None:
+    _stub_context_routes()
+    respx.get(PR_URL).mock(return_value=httpx.Response(200, json={**PR_DETAIL,"changed_files":2}))
+    respx.get(COMPARE).mock(return_value=httpx.Response(200, text=DIFF))
+    with pytest.raises(RuntimeError, match="incomplete"):
+        _gateway(httpx.Client()).get_pr_context()
+
+
+def _legacy_comparison():
+    _stub_context_routes()
+    respx.get(PR_URL).mock(return_value=httpx.Response(200, json={**PR_DETAIL, "merge_base":"ancestor"}))
+    respx.get(COMPARE).mock(return_value=httpx.Response(200, json={"commits":[]}))
+    def entry(path, sha):
+        return {"path":path, "sha":sha, "type":"blob", "mode":"100644"}
+    respx.get(f"{API}/git/trees/ancestor").mock(return_value=httpx.Response(200,json={
+        "tree":[entry("app.py","old"),entry("gone.py","old")],"total_count":2,"truncated":False}))
+    respx.get(f"{API}/git/trees/head456").mock(side_effect=[
+        httpx.Response(200,json={"tree":[entry("app.py","new")],"total_count":2,"truncated":True}),
+        httpx.Response(200,json={"tree":[entry("extra.py","new")],"total_count":2,"truncated":False}),
+    ])
+    respx.get(f"{API}/git/blobs/old").mock(return_value=httpx.Response(200,json={"content":"b2xkCg=="}))
+    respx.get(f"{API}/git/blobs/new").mock(return_value=httpx.Response(200,json={"content":"bmV3Cg=="}))
+
+
+@respx.mock
+def test_legacy_comparison_uses_paginated_merge_base_and_head_trees() -> None:
+    _legacy_comparison()
+    ctx = _gateway(httpx.Client()).get_pr_context()
+    assert ctx.changed_files == ["app.py","extra.py","gone.py"]
+    assert "-old\n+new" in ctx.diff
+    assert "+++ /dev/null" in ctx.diff
+    assert "new file mode" in ctx.diff
+
+
+@respx.mock
+def test_legacy_comparison_rejects_an_incomplete_tree() -> None:
+    _legacy_comparison()
+    respx.get(f"{API}/git/trees/head456").mock(return_value=httpx.Response(200,json={
+        "tree":[],"total_count":2,"truncated":False}))
+    with pytest.raises(RuntimeError, match="incomplete"):
+        _gateway(httpx.Client()).get_pr_context()
