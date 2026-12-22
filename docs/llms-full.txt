@@ -5186,7 +5186,9 @@ the model confirms shows in the review body. With
 only `high` and `critical` ones show (`unanchored_min_severity`).
 
 It needs a local vulnerability database, since the sandbox has no network. The
-Action image bakes one in at build time. On the CLI, point
+Action image bakes one in at build time, for every ecosystem except Composer. If
+a PR changes `composer.lock`, the scan fails and shows no advisories, not even
+for other lockfiles. On the CLI, point
 `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` at a directory. Then seed it once from a
 project that has your manifests:
 
@@ -5196,8 +5198,13 @@ osv-scanner scan source --offline-vulnerabilities --download-offline-databases .
 ```
 
 Keep the variable set when you run lgtmaybe. It is the one variable passed into
-the sandbox. Without a database the scanner reports nothing, and the review says
-so rather than calling it clean.
+the sandbox. The database is kept per package ecosystem, such as PyPI or npm.
+The scan can fail: a database the PR needs is missing, a manifest can't be
+parsed, or osv-scanner stops with an error. The summary then says the dependency
+scan failed. If only some manifests can't be parsed, advisories found in the
+others still show. In `finding` mode, a failed scan also marks the review
+incomplete, so the commit doesn't count as reviewed. osv-scanner skips some
+broken files without an error, and no notice can name those.
 
 **What the model stops being asked.** When osv-scanner posts findings, the
 review prompt stops asking the model two things: whether a version has a known
