@@ -15,8 +15,8 @@ branch, add a [pre-commit hook](how-to/review-before-you-commit.md), or
 [hand its findings to your coding agent](how-to/fix-findings-with-an-ai-agent.md)
 to fix. With a local model, your code stays local.
 
-It reads the diff plus a little surrounding code and comments only on changed
-lines. It never checks out or runs the change, skips generated files and
+It comments inline only on changed lines.
+It never checks out or runs the change, skips generated files and
 binaries, [redacts](reference/glossary.md#redaction) secrets, and treats
 author-supplied text as untrusted.
 
@@ -29,10 +29,11 @@ It checks for:
 - **Ponytail:** code you don't need, and simpler or standard-library ways to do the job.
 - **Architecture:** wrong-way dependencies and broken contracts that will be hard to undo.
 
-Each [finding](reference/glossary.md#finding) is graded `info` to `critical`
-and lands on its changed line. A clean change gets a 👍 **LGTM!**.
+Each [finding](reference/glossary.md#finding) is graded `info` to `critical`.
+Findings on [unchanged files](explanation/feature-completeness.md) appear in the summary.
+A clean change gets a 👍 **LGTM!**.
 
-![An inline lgtmaybe comment flagging a critical SQL injection and suggesting a fix](assets/marketplace/marketplace-screenshot-1.png){ width="720" }
+![Example critical SQL injection finding at 90% confidence with a parameterised fix](assets/marketplace/marketplace-screenshot-1.png){ width="720" }
 
 Slash commands refresh a review (`/review`, `/improve`), answer a question
 (`/ask`), or post a description (`/describe`) or

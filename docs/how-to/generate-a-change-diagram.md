@@ -44,6 +44,12 @@ section (worked out by code, with no model call). In reading order:
    comes as plain text. A terminal shows that text, and it is the fallback if
    the Mermaid can't be rendered.
 
+This example shows the start of an overview. A database migration makes
+email addresses mandatory. The reviewer can check for missing addresses
+before the migration runs.
+
+![Example overview rating a data migration as high risk. One null email address would block the migration.](../assets/marketplace/marketplace-screenshot-4.png){ width="720" }
+
 The description, High Impact Areas and diagrams are three calls rather than
 one. A single prompt doing three jobs does all three worse. The calls run at the
 same time, so the overview takes about as long as its slowest call.
