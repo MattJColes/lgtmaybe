@@ -684,7 +684,9 @@ the model confirms shows in the review body. With
 only `high` and `critical` ones show (`unanchored_min_severity`).
 
 It needs a local vulnerability database, since the sandbox has no network. The
-Action image bakes one in at build time. On the CLI, point
+Action image bakes one in at build time, for every ecosystem except Composer. If
+a PR changes `composer.lock`, the scan fails and shows no advisories, not even
+for other lockfiles. On the CLI, point
 `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` at a directory. Then seed it once from a
 project that has your manifests:
 

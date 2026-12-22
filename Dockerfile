@@ -90,6 +90,10 @@ RUN set -eux; \
 # is given, so the seed names a real package in every ecosystem it can read from
 # the PR's manifests and lockfiles. A new ecosystem needs a seed file and a name
 # in the check below. The build fails if the scan fails or an archive is missing.
+# Packagist is left out because osv-scanner 2.0.2 panics on its current database.
+# A PR that changes composer.lock therefore gets the failed-scan notice and no
+# advisories at all: with a database missing, osv-scanner pins advisories on the
+# wrong packages, so the whole scan is discarded.
 # Exit status 1 is a scan that found advisories in the seed packages.
 ENV OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/opt/osv-db
 RUN set -eux; \
@@ -100,7 +104,6 @@ RUN set -eux; \
     printf 'module seed\nrequire golang.org/x/text v0.3.0\n' > go.mod; \
     printf '[[package]]\nname = "time"\nversion = "0.1.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' > Cargo.lock; \
     printf 'GEM\n  specs:\n    rack (2.0.1)\n' > Gemfile.lock; \
-    printf '{"packages":[{"name":"monolog/monolog","version":"1.0.0"}]}\n' > composer.lock; \
     printf 'org.apache.logging.log4j:log4j-core:2.14.1=runtimeClasspath\n' > gradle.lockfile; \
     printf '{"version":1,"dependencies":{"net6.0":{"Newtonsoft.Json":{"type":"Direct","resolved":"12.0.1"}}}}\n' > packages.lock.json; \
     printf 'packages:\n  http:\n    description:\n      name: http\n      url: "https://pub.dev"\n    source: hosted\n    version: "0.13.0"\n' > pubspec.lock; \
@@ -109,7 +112,7 @@ RUN set -eux; \
     osv-scanner scan source --offline-vulnerabilities --download-offline-databases \
         --no-resolve . > /dev/null || status=$?; \
     if [ "$status" -gt 1 ]; then echo "OSV database seed failed: exit $status" >&2; exit 1; fi; \
-    for ecosystem in PyPI npm Go crates.io RubyGems Packagist Maven NuGet Pub Hex; do \
+    for ecosystem in PyPI npm Go crates.io RubyGems Maven NuGet Pub Hex; do \
         test -s "/opt/osv-db/osv-scanner/$ecosystem/all.zip" \
             || { echo "no OSV database for $ecosystem" >&2; exit 1; }; \
     done; \

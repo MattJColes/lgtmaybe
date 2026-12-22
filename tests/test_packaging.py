@@ -92,14 +92,14 @@ def test_dockerfile_bakes_the_tiktoken_vocab_for_air_gapped_runs() -> None:
     assert warm > venv_path, "warm with the venv's python, the one that has tiktoken"
 
 
-# Every ecosystem osv-scanner can name for a file in the scan-only channel.
+# Every ecosystem osv-scanner can name for a file in the scan-only channel, except
+# Packagist, whose current database makes osv-scanner 2.0.2 panic.
 _OSV_ECOSYSTEMS = (
     "PyPI",
     "npm",
     "Go",
     "crates.io",
     "RubyGems",
-    "Packagist",
     "Maven",
     "NuGet",
     "Pub",
@@ -179,7 +179,6 @@ def test_dockerfile_osv_seed_names_a_package_in_every_ecosystem(
         "go.mod": "golang.org/x/text",
         "Cargo.lock": 'name = "time"',
         "Gemfile.lock": "rack (",
-        "composer.lock": "monolog/monolog",
         "gradle.lockfile": "log4j-core:",
         "packages.lock.json": "Newtonsoft.Json",
         "pubspec.lock": "name: http",
