@@ -61,14 +61,14 @@ _SIMPLE_PATTERNS: list[re.Pattern[str]] = [
 # end of text from every unterminated header. Base64 only carries `=` at its end
 # (padding) or its start (a split pad, an armour checksum), so `DEBUG=True` is
 # not a key line. A bare word alone on a line still counts, because the last
-# line of a real key can be that short. Lines may be split by real newlines,
-# JSON/YAML-escaped `\n`, or (one-line keys in env files) a space between long
+# line of a real key can be that short. Lines may be split by line ends (a lone
+# `\r` included), JSON/YAML-escaped `\n`, or (one-line keys in env files) a space between long
 # base64 runs, or between the BEGIN marker and one: a space after a short word
 # separates a command from its argument. Atomic groups keep every step linear on
 # attacker input.
 _PEM_KIND = r"(?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?"
 _PEM_SEP = (
-    r"(?:(?>[ \t]*)(?:\r?\n|(?:\\r)?\\n)"
+    r"(?:(?>[ \t]*)(?:\r\n|\r(?!\n)|\n|(?:\\r)?\\n)"
     r"|(?:(?<=[A-Za-z0-9+/=]{16})|(?<=-----))(?>[ \t]+)(?=[A-Za-z0-9+/=]{16}))"
 )
 _PEM_INDENT = r"(?>[ \t]*)(?:[+-](?>[ \t]*))?"
@@ -78,7 +78,8 @@ _PEM_HEADER = (
     r"|DEK-Info:[ \t]*[A-Za-z0-9-]+(?:[ \t]*,[ \t]*[0-9A-Fa-f]+)?"
 )
 _PEM_BASE64 = r"(?>=?[A-Za-z0-9+/]*={0,2})"  # may be empty: blank lines are allowed
-_PEM_LINE = _PEM_INDENT + rf"(?:{_PEM_HEADER}|{_PEM_BASE64})"
+# Atomic: a `+` reads as a diff marker or as base64, and both end in the same place.
+_PEM_LINE = rf"(?>{_PEM_INDENT}(?:{_PEM_HEADER}|{_PEM_BASE64}))"
 _PEM_PATTERN = re.compile(
     rf"-----BEGIN {_PEM_KIND}PRIVATE KEY-----"
     rf"(?:{_PEM_SEP}{_PEM_LINE})*?(?:{_PEM_SEP})?{_PEM_INDENT}"
@@ -111,7 +112,14 @@ def _replace_value(m: re.Match[str]) -> str:
 # whitespace and the `=`/`:` separator. `==` is accepted too, so a spaced
 # comparison against a literal (`password == "hunter2"`) redacts exactly like
 # an assignment instead of leaking past the first `=`.
-_KEY_TAIL = r"[\"']?\]?\s*(?:==|[:=])\s*"
+#
+# The value sits on the same line, indented on the next one, as in YAML, or
+# opening with a quote on a later line, as JSON allows. Nothing else may start in the first
+# column: in a diff that is the next line's marker or the next file's header, and
+# replacing either hides code from the review. Nor does it follow a lone `\r`,
+# which Python reads as a line end.
+_VALUE_GAP = r"""[^\S\r\n]*(?:\r?\n(?:[ \t]+|(?:[^\S\r\n]*\r?\n)*[ \t]*(?=["'])))?"""
+_KEY_TAIL = r"[\"']?\]?\s*(?:==|[:=])" + _VALUE_GAP
 
 # An unquoted value is one run of characters up to `;`, a quote, whitespace or
 # the end of the text.
@@ -138,7 +146,7 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
         r"(?i)(?:password|passwd|passphrase|pwd)"
         + _KEY_TAIL
-        + r"(?P<q>[\"'])(?P<secret>(?:[^\"'\n\\]|\\.){4,})(?P=q)"
+        + r"(?P<q>[\"'])(?P<secret>(?:[^\"'\r\n\\]|\\[^\r\n]){4,})(?P=q)"
     ),
     # Unquoted connection-string passwords: Server=db;Password=hunter2;User ID=sa
     # (ADO.NET / JDBC). The value is bare and ends at `;`, a quote, whitespace or
@@ -169,8 +177,11 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     # key and a quoted value, e.g. JSON `"Authorization": "Bearer <token>"`, or a
     # dict subscript: headers["Authorization"] = "Bearer ...".
     re.compile(
-        r"(?i)[\"']?authorization" + _KEY_TAIL + r"[\"']?(?:bearer|basic)\s+"
-        r"(?P<secret>[A-Za-z0-9\-._~+/=]{16,})"
+        r"(?i)[\"']?authorization"
+        + _KEY_TAIL
+        + r"[\"']?(?:bearer|basic)(?=\s)"
+        + _VALUE_GAP
+        + r"(?P<secret>[A-Za-z0-9\-._~+/=]{16,})"
     ),
     # Credentials embedded in connection-string URLs: scheme://user:secret@host.
     # The scheme length is bounded (schemes are short) so the leading character
@@ -179,7 +190,11 @@ _VALUE_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"(?i)[a-z][a-z0-9+.\-]{0,31}://[^:/?#\s]+:(?P<secret>[^@/?#\s]{4,})@"),
     # Azure storage / Cosmos connection strings: ...;AccountKey=<base64>;...
     # Only the key value is scrubbed; AccountName/EndpointSuffix stay readable.
-    re.compile(r"(?i)(?:Account|Shared(?:Access)?)Key\s*=\s*(?P<secret>[A-Za-z0-9/+]{32,}={0,2})"),
+    re.compile(
+        r"(?i)(?:Account|Shared(?:Access)?)Key\s*="
+        + _VALUE_GAP
+        + r"(?P<secret>[A-Za-z0-9/+]{32,}={0,2})"
+    ),
 ]
 
 
