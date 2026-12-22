@@ -762,3 +762,15 @@ def test_redaction_keeps_relative_import_evidence() -> None:
     text = redact(f"+{statement} // {_AWS_KEY}")
     assert statement in text
     assert _AWS_KEY not in text
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r"])
+def test_unterminated_key_with_added_lines_is_not_exponential(line_end: str) -> None:
+    """A `+` can be a diff marker or a base64 character. Trying both on every line
+    of a block with no END doubles the time per line."""
+    import time
+
+    pathological = "-----BEGIN RSA PRIVATE KEY-----" + f"{line_end}+A" * 22 + f"{line_end}!"
+    start = time.perf_counter()
+    assert redact(pathological) == pathological
+    assert time.perf_counter() - start < 2.0

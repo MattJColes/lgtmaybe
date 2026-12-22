@@ -277,15 +277,18 @@ missed by name filters. Set `0` to disable the cap.
 With `mid_review_retrieval` on, a lens answering `needs` SHALL rerun once with
 read-only paths/symbols (redacted, capped at `MAX_FETCH_FILES` and a quarter
 of `max_input_tokens`) appended to its uncached block, never the shared
-prefix. Report only what fetched code changes. `_dedupe` still collapses
-repeats. Off by default, it leaves prompts byte-identical and never parses
-`needs`.
+prefix. Report only what fetched code changes and deduplicate repeats.
+Off by default, it leaves prompts byte-identical and never parses `needs`.
 <!-- anchor: engine.mid-review-retrieval -->
 
 #### Scenario: a lens asks to read a file
-- **WHEN** a lens answers `{"findings": [...], "needs": ["pkg/ledger.py"]}`
-- **THEN** that file is fetched read-only and the lens is re-run once with it,
-  and the first call's findings are kept unless validly withdrawn
+- **WHEN** a lens requests an unseen file
+- **THEN** rerun with that file and keep prior findings unless validly withdrawn
+
+#### Scenario: a requested definition is outside a shown hunk
+- **WHEN** an unqualified name resolves to one batch file or is requested as `path::name`
+- **THEN** include the unique, partly or fully hidden head definition only if the rerun fits
+  with framing, preserving other requests
 
 #### Scenario: the re-run asks again
 - **WHEN** the re-run also answers with `needs`
@@ -297,8 +300,7 @@ repeats. Off by default, it leaves prompts byte-identical and never parses
   diff names when those fit too; a file that fits is sent whole, as before
 
 #### Scenario: nothing readable comes back
-- **WHEN** every requested path/symbol resolves to nothing or not even an
-  outline fits the budget
+- **WHEN** nothing resolves or even an outline exceeds the budget
 - **THEN** the first call's findings stand, and the call is not a failure
 
 #### Scenario: the deferral arrives past a ceiling

@@ -248,22 +248,23 @@ unanchored floor.
 
 ### Requirement: Deferred verdicts resolve real definitions
 
-A deferred cross-file symbol SHALL be located structurally with ast-grep in a
-read-only corpus of the PR's base branch (never executed), so the auditor
-re-judges against the real definition instead of guessing. Unsupported
-languages or any ast-grep failure fall back to the plain verdict.
+Symbol resolution SHALL look for deferred definitions with ast-grep in the
+read-only base tree. Never execute source. Leave unsupported requests unresolved.
 <!-- anchor: quality.symbol-resolution -->
 
 #### Scenario: auditor names a symbol outside the diff
-- **WHEN** a verdict needs `validate_tenant` defined in an unshown file
-- **THEN** ast-grep finds its file in the corpus and the auditor re-judges
-  against the actual code
+- **WHEN** a verdict needs an unshown definition
+- **THEN** the auditor rechecks against the resolved code
+
+#### Scenario: a new Python function
+- **WHEN** the only need misses path and base lookup with resolution enabled
+- **THEN** allow an unambiguous direct relative import from a changed sibling
+  with one top-level match in the supplied heads. Require an explicit verdict.
 
 #### Scenario: a resolved symbol is sent as its definition
-- **WHEN** `validate_tenant` resolves to a file and that file can be sliced
-- **THEN** the redacted file is cut to the definition, its decorators, the
-  module-level lines and any enclosing class lines, under the file's real line
-  numbers, and the budget is charged the slice
+- **WHEN** a resolved file can be sliced
+- **THEN** charge only the redacted slice including decorators, module lines
+  and enclosing class lines, preserving original line numbers
 
 #### Scenario: a slice would not pay
 - **WHEN** the language is unsupported, ast-grep fails, the name has no
