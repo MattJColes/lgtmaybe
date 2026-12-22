@@ -27,6 +27,7 @@ import json
 import zlib
 from typing import Any, NamedTuple
 
+from lgtmaybe.core.comment import neutralise_comments
 from lgtmaybe.core.models import PRContext, ReviewConfig
 from lgtmaybe.core.ports import ProviderClient
 from lgtmaybe.core.schemas import DiagramResult
@@ -297,7 +298,9 @@ def _view(mermaid: str, text: str) -> list[str]:
     lines = [*_fenced(mermaid, "mermaid"), "", f"[⛶ Open full screen]({_fullscreen_url(mermaid)})"]
     if text:
         lines += ["", "<details><summary>Text version</summary>", ""]
-        lines += [*_fenced(text), "", "</details>"]
+        # The text version carries the model's labels unescaped, and a fence does
+        # not hide a marker from the code that reads the raw body.
+        lines += [*_fenced(neutralise_comments(text)), "", "</details>"]
     return lines
 
 
