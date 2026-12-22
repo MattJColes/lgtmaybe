@@ -1074,3 +1074,15 @@ def test_rejects_mismatched_or_partial_version(change) -> None:
     _stub_version([{"old_path": "app.py", "new_path": "app.py", "diff": ""}], **change)
     with pytest.raises(RuntimeError, match="version"):
         _gateway().get_pr_context()
+
+
+@respx.mock
+def test_malformed_optional_commit_subjects_do_not_block_a_verified_version() -> None:
+    _stub_context_routes()
+    _stub_version(
+        [{"old_path": "app.py", "new_path": "app.py", "diff": DIFF[DIFF.index("@@") :]}],
+        commits=[None, {"title": 123}, {"title": "real title"}],
+    )
+    ctx = _gateway().get_pr_context()
+    assert ctx.diff == DIFF
+    assert ctx.commit_messages == ["real title"]

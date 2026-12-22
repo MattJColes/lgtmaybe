@@ -210,6 +210,7 @@ class GitLabGateway:
                 pool, lambda p: self._get_file_content(p, head_sha), scannable, reviewable
             )
 
+        commits = version.get("commits")
         return PRContext(
             diff=diff,
             changed_files=changed_files,
@@ -222,9 +223,11 @@ class GitLabGateway:
             title=meta.get("title") or "",
             description=meta.get("description") or "",
             commit_messages=[
-                title
-                for item in version.get("commits") or []
-                if (title := (item.get("title") or "").strip())
+                title.strip()
+                for item in (commits if isinstance(commits, list) else [])
+                if isinstance(item, dict)
+                and isinstance(title := item.get("title"), str)
+                and title.strip()
             ],
             head_branch=meta.get("source_branch") or "",
             open_finding_threads=self.count_open_finding_threads(),
