@@ -13,7 +13,7 @@ how credentials are handled.
 
 Under the default `fast` [preset](../reference/glossary.md#preset), lgtmaybe
 makes five core review calls per diff [batch](../reference/glossary.md#batch).
-Under `full`, it makes one per built-in category. A matching committed spec adds
+Under `full`, it makes one per built-in category. A matching committed spec or a linked issue adds
 a separate spec-review call, and a [reflection](../reference/glossary.md#reflection)
 pass follows. These calls can contain:
 
@@ -39,7 +39,8 @@ pass follows. These calls can contain:
   redacted like the diff and wrapped as untrusted data. It is sent on only one
   review call: the correctness call under `fast`, or the dedicated intent
   [lens](../reference/glossary.md#lens) under `full`. The change overview's
-  calls also send it (see below).
+  calls also send it (see below). When an issue is linked, the title and
+  description go with that issue too.
 - **A system prompt**: the fixed instructions that tell the model to return
   structured JSON findings.
 - **A project paragraph**, if the `project` block is set: its stage guidance,
@@ -61,6 +62,13 @@ pass follows. These calls can contain:
   workflow and the change matches a committed spec. The
   [spec lens](../reference/glossary.md#spec-lens) sends a bounded, redacted
   selection from that spec.
+- **Linked issues**, unless `spec_review` is turned off. The number, title and
+  description of up to three issues that the change closes or is part of. They
+  come from the same repository. The change's own title and description go with
+  them. The text is redacted, limited to 3,000 tokens in total
+  and wrapped as untrusted data. It goes to the spec lens and to the reflection
+  call that checks that lens's findings. A finding can quote the issue in the
+  posted review.
 - **Additional file context**, when a review or reflection needs to check a
   finding against another file. Retrieval is read-only, bounded, and redacted.
   `mid_review_retrieval` is opt-in.
@@ -122,6 +130,7 @@ scrub applies to:
 - the stated-intent text (PR title, description, commit subjects);
 - static-analysis hints;
 - spec text;
+- linked issues;
 - any fetched file context.
 
 Recognised formats include:
@@ -215,7 +224,7 @@ depth (OWASP LLM01):
 1. The diff is wrapped in explicit `DIFF_START`/`DIFF_END` delimiters and
    labelled as untrusted data. The stated-intent text gets its own
    `INTENT_START`/`INTENT_END` block with the same labelling. Every other
-   untrusted block (static-analysis hints, spec text, path signals, fetched
+   untrusted block (static-analysis hints, spec text, linked issues, path signals, fetched
    context, related tests, sibling sites) has its own delimiter family.
 2. lgtmaybe **neutralises** forged delimiter markers smuggled into the diff or
    the intent text before wrapping. It does this for both marker families in
@@ -270,9 +279,11 @@ lgtmaybe uses `GITHUB_TOKEN` to:
 
 1. Read the PR diff and metadata through the GitHub REST API.
 2. Post the review (inline comments and summary) back to the PR.
+3. Read the linked issues, unless `spec_review` is turned off.
 
 The token is never sent to an LLM provider. It needs only `contents: read` and
-`pull-requests: write`. GitLab and Gitea use their own tokens, listed in
+`pull-requests: write`. In a private repository, reading linked issues also needs
+`issues: read`. GitLab and Gitea use their own tokens, listed in
 [Code-Host Auth](./auth-model.md#code-host-auth).
 
 ## Fork Pull Requests

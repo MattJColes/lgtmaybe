@@ -10,10 +10,12 @@ import pytest
 from lgtmaybe.core.models import CustomLens, ReviewCategory, ReviewFinding, Severity
 from lgtmaybe.engine import prompt as prompt_module
 from lgtmaybe.engine.injection import wrap_diff
+from lgtmaybe.engine.parse import parse_findings
 from lgtmaybe.engine.prompt import (
     build_custom_lens_block,
     build_lens_block,
     build_shared_preamble,
+    build_work_item_lens_block,
 )
 from lgtmaybe.engine.redact import REDACTED_PLACEHOLDER
 
@@ -1562,3 +1564,12 @@ def test_export_checks_require_evidence_and_keep_real_gaps() -> None:
     assert not prompt_module.js_import_check("+const fs = require('node:fs');")
     docs = prompt_module.js_documentation_check("+module.exports = { total };")
     assert "caller" in docs and "stale" in docs and "explicit" in docs
+
+
+def test_the_work_item_example_is_a_valid_finding_on_the_line_it_quotes() -> None:
+    """The one worked example teaches the output contract, so it has to obey it."""
+    block = build_work_item_lens_block()
+    (finding,) = parse_findings(block.split("```json\n")[1].split("\n```")[0])
+    assert "@@ -8,1 +8,1 @@" in block
+    assert finding.line == 8
+    assert finding.anchor and f"+{finding.anchor}" in block

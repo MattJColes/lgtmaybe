@@ -47,6 +47,37 @@ def defang_fences(text: str) -> str:
 # upsert markers, the completion watermarks, the lenses/risk/incomplete gates
 # and the per-finding ids. Model prose must never carry one (``strip_markers``).
 _ANY_MARKER = re.compile(r"<!--\s*lgtmaybe.*?-->", re.DOTALL)
+# Code and HTML comments, whichever opens first: a ``<!--`` in code is shown, and a
+# backtick in a comment opens no code. An unclosed comment runs to the end, as one that
+# starts a line does in Markdown. A code span stays within its paragraph, so a stray
+# backtick cannot make a hidden comment look like code. Its length is capped to keep
+# the search linear.
+_CODE_OR_COMMENT = re.compile(
+    r"""
+    (?P<code>
+        ^[ \t]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,}).*?(?:^[ \t]*(?P=fence)[`~]*[ \t\r]*$|\Z)
+      | (?<![`\\])(?P<ticks>`+)(?!`)
+        (?:[^\n]|\n(?=[ \t]{0,12}[A-Za-z])){1,1000}?
+        (?<!`)(?P=ticks)(?!`)
+    )
+    | <!--.*?(?:-->|\Z)
+    """,
+    re.DOTALL | re.MULTILINE | re.VERBOSE,
+)
+
+
+def strip_html_comments(text: str) -> str:
+    """*text* without its HTML comments, such as an issue template's instructions.
+
+    This tidies the text. It is no security boundary: Markdown can hide text in other
+    ways, so what is left stays untrusted.
+    """
+    return _CODE_OR_COMMENT.sub(lambda match: match["code"] or "", text)
+
+
+def strip_code_and_comments(text: str) -> str:
+    """*text* as its author states it: each piece of code becomes one backtick."""
+    return _CODE_OR_COMMENT.sub(lambda match: "`" if match["code"] else "", text)
 
 
 def strip_markers(text: str, pattern: re.Pattern[str] = _ANY_MARKER) -> str:

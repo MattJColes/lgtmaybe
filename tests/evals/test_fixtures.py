@@ -1260,3 +1260,73 @@ def test_eval_ctx_without_a_stated_intent_is_empty() -> None:
     diff, manifest = _fixture("badcode")
     ctx = _eval_ctx(diff, manifest)
     assert ctx.title == "" and ctx.description == ""
+
+
+# ---------------------------------------------------------------------------
+# linked-issue fixtures (`work_items`)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "work-item-boundary",
+        "work-item-contradiction",
+        "work-item-met",
+        "work-item-partial",
+    ],
+)
+def test_work_item_fixtures_put_their_issue_in_front_of_the_spec_lens(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    diff, manifest = _fixture(name)
+    provider = FakeProvider(findings=[])
+    monkeypatch.setattr(run_mod, "build_provider", lambda *a, **k: provider)
+
+    run_mod._review(diff, manifest, Provider.ollama, "llama3", None)
+    prompts = ["\n".join(str(m.get("content", "")) for m in c["messages"]) for c in provider.calls]
+
+    (carrying,) = [p for p in prompts if "===WORKITEM_START===" in p]
+    assert f"Issue #{manifest.work_items[0].number}" in carrying
+    assert manifest.description in carrying
+
+
+def test_work_item_contradiction_is_wrong_only_against_its_issue() -> None:
+    """The diff is sound code with a passing test, so only the issue shows the bug."""
+    diff, manifest = _fixture("work-item-contradiction")
+    (expected,) = manifest.expected
+    index = changed_line_index(diff)[(manifest.changed_file, "RIGHT")]
+    assert dict(index)[expected.line].lstrip().startswith("total = sum(")
+    assert "tests/invoices/test_totals.py" in diff
+
+
+def test_work_item_boundary_is_wrong_only_at_the_limit_the_issue_names() -> None:
+    """The tests on either side of the limit pass, so only the issue settles the limit itself."""
+    diff, manifest = _fixture("work-item-boundary")
+    (expected,) = manifest.expected
+    index = changed_line_index(diff)[(manifest.changed_file, "RIGHT")]
+    assert " > " in dict(index)[expected.line]
+    assert "$50 or more" in manifest.work_items[0].body
+    assert "5000)" not in diff
+
+
+def test_work_item_met_forbids_the_suggested_design_and_the_deferred_part() -> None:
+    _diff, manifest = _fixture("work-item-met")
+    assert manifest.expected == []
+    assert manifest.description.startswith("Closes #")
+    assert {k for f in manifest.forbidden for k in f.keywords} == {"admin", "counter"}
+
+
+def test_work_item_partial_forbids_every_part_it_leaves_out() -> None:
+    """A changed line refuses JSON, so only the description shows that this is deliberate."""
+    diff, manifest = _fixture("work-item-partial")
+    assert manifest.expected == []
+    assert "JSON and the audit log follow in a later change" in manifest.description
+    assert {k for f in manifest.forbidden for k in f.keywords} == {"json", "audit"}
+    index = dict(changed_line_index(diff)[(manifest.changed_file, "RIGHT")])
+    assert any("raise ValueError" in index[f.line] for f in manifest.forbidden)
+
+
+def test_eval_ctx_without_work_items_has_none() -> None:
+    diff, manifest = _fixture("badcode")
+    assert _eval_ctx(diff, manifest).work_items is None

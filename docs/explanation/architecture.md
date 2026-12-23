@@ -100,6 +100,7 @@ feature at all.
 | `SupportsScanManifests`: fetch dependency manifests for scanning | ✅ | ✅ | ✅ | ✅ |
 | `SupportsPermissions`: only writers run slash commands | ✅ | ✗ no slash commands | ✅ | ✗ no slash commands |
 | `SupportsFeedback`: learn from 👎 reactions | ✅ | ✅ award emoji | ✗ | not yet |
+| `SupportsWorkItems`: read linked issues | ✅ | ✅ | ✅ | not yet |
 | `SupportsBaseCheckout`: clone base for symbol lookup | ✅ | ✗ | ✗ | not yet |
 
 `tests/test_ports.py` asserts each adapter claims exactly the capabilities in
@@ -214,7 +215,7 @@ The five lens calls shown are the default `fast` grouping. The same five run on
 every provider; worker count decides only whether they overlap. The `full`
 [preset](../reference/glossary.md#preset) fans out one call per category. A
 [spec lens](../reference/glossary.md#spec-lens) (when a committed spec matches
-the PR) and any custom lenses join the same fan-out.
+the PR, or an issue is linked) and any custom lenses join the same fan-out.
 
 1. **fetch**: `ReviewGateway.get_pr_context()` retrieves the change diff and
     metadata from the forge's API. lgtmaybe never checks out or executes the
@@ -251,7 +252,7 @@ the PR) and any custom lenses join the same fan-out.
     - architecture.
 
     `full` runs one call per category. Under either preset, a matched spec
-    adds a call, and so does
+    or a linked issue adds a call, and so does
     [feature completeness](feature-completeness.md) when it finds a
     [sibling site](../reference/glossary.md#sibling-site). Every (batch, lens) task shares **one
     `ThreadPoolExecutor`** over the synchronous provider port. It is sized by

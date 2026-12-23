@@ -19,7 +19,7 @@ calls yield partial results with a notice and hidden incomplete marker. This
 includes calls past soft limits (`max_review_seconds` or billable
 `max_review_tokens`, off by default). Surface stage failures and reviewable
 code no configured lens can review (e.g. `categories: [spec]` without a
-matching spec).
+matching spec or linked issue).
 <!-- anchor: engine.review -->
 
 #### Scenario: a lens call fails

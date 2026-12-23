@@ -99,6 +99,8 @@ The review itself works in full:
 - the [`fail_on`](../reference/glossary.md#fail-on) merge gate (as a commit
   status);
 - the `/review`, `/improve`, `/ask`, `/describe` and `/diagram` slash commands;
+- the check against [linked issues](./configure-lgtmaybe-yml.md#spec_review),
+  which are read from the description (`Closes #12`);
 - resolve-on-fix, on Gitea 1.26 or later (see below).
 
 A slash command runs only for a commenter with write access to the repository.

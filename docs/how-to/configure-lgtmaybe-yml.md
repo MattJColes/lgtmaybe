@@ -36,6 +36,7 @@ your CI secrets.
   - [mid_review_retrieval](#mid_review_retrieval)
   - [related_tests](#related_tests)
   - [feature_completeness](#feature_completeness)
+  - [spec_review](#spec_review)
   - [incremental](#incremental)
   - [static_analysis](#static_analysis)
   - [triage_model](#triage_model)
@@ -288,16 +289,18 @@ Default: all twelve. Three of them only run when there is something to check:
   no stated intent (for example, no commits beyond the base branch yet) it is
   skipped and costs nothing. Under `fast` it shares the correctness call.
 - [`spec`](../reference/glossary.md#spec-lens) checks the diff against a committed specification
-  (OpenSpec, GitHub Spec Kit or Kiro). With no matching spec it is skipped. Turn it off with
-  `spec_review: false`, `--no-spec`, or the Action input `spec_review`.
+  (OpenSpec, GitHub Spec Kit or Kiro) and against linked issues. With no matching spec and no
+  linked issue it is skipped. Turn it off with `spec_review: false` (see
+  [spec_review](#spec_review)).
 - `feature-completeness` checks the files a new set member should reach. With
   no [sibling site](../reference/glossary.md#sibling-site) it is skipped. Turn
   it off with `feature_completeness: false` (see
   [feature_completeness](#feature_completeness)).
 
-The PR title, description and commit names reach the provider only through the
-`intent` lens and the [change overview](../reference/glossary.md#change-overview) (`auto_diagram`). To keep that text from
-being sent at all, drop `intent` from `categories` and set `auto_diagram: false`.
+The PR title, description and commit names reach the provider through the
+`intent` lens and the [change overview](../reference/glossary.md#change-overview) (`auto_diagram`). When an issue is
+linked, the `spec` lens also sends the title and description. To keep that text from
+being sent at all, drop `intent` and `spec` from `categories` and set `auto_diagram: false`.
 
 [`ponytail`](../reference/glossary.md#ponytail) is the "lazy senior dev" check: *the best code is the code you never
 wrote*. It flags code that needn't exist (YAGNI, reinventing the standard
@@ -563,6 +566,66 @@ review. Listing `categories` without `feature-completeness` turns it off too.
 GitLab, Gitea and Azure DevOps have no base clone, so they skip it. See
 [Feature completeness](../explanation/feature-completeness.md). CLI:
 `--no-feature-completeness`; Action input: `feature_completeness`.
+
+### spec_review
+
+Checks the change against what it is meant to deliver. The
+[spec lens](../reference/glossary.md#spec-lens) reads two sources:
+
+- a committed specification that matches the pull request (see
+  [Spec](../explanation/what-gets-reviewed.md#spec-does-the-pr-deliver-the-specification-it-commits-to));
+- up to three issues that the pull request closes or is part of.
+
+```yaml
+spec_review: false   # on by default; turns off both
+```
+
+For a linked issue, the lens takes the results and examples the issue gives and
+follows them through the changed code. Say the issue asks for "free delivery on
+orders of $50 or more" and the code checks `total > 50`. The finding points at
+that line and says that a $50 order is still charged. Another way of getting the
+expected result is fine. If the pull request's title or description leaves part of
+the issue for later, that part is not reported as missing.
+
+An issue is read when the pull request closes it. GitHub and GitLab say which
+issues those are. On Gitea, lgtmaybe reads them from the description, for example
+`Closes #12`, `Fixes #12` or `Resolves #12`. On all three hosts, an issue is also
+read when the description names it with one of these phrases:
+
+- `Part of #12`
+- `Partially fixes #12`
+- `Towards #12`
+- `Contributes to #12`
+
+Only issues in the pull request's own repository are read, so a link to another
+host is skipped. A phrase inside backticks or an HTML comment does not count. Comments,
+parent issues and other links are not read. The issues share a limit of 2,000 tokens or one
+eighth of `max_input_tokens`, whichever is smaller. The title and description get
+up to half as much again. Longer text is cut.
+
+The model is told to rate these findings `medium` at most. That is an
+instruction, not a hard limit. To enforce a ceiling, use
+[finding_rules](#finding_rules).
+
+Default: `true`. With no matching spec and no linked issue, it costs nothing
+beyond the lookup. Otherwise it adds one review call per
+[batch](../reference/glossary.md#batch). Long issues also leave less room for the
+diff in each batch, so a large change can need more batches.
+
+An issue that does not exist, or that the token may not see, is skipped. So is a
+GitLab issue marked confidential. If a lookup fails for another reason, the other
+lenses still run and the summary says so.
+
+Two limits to know:
+
+- Editing an issue does not start a review. To check the same commit again on
+  GitHub, comment `/review full`. On GitLab, see
+  [Incremental Re-review](./review-on-gitlab.md#incremental-re-review).
+- Azure DevOps and local reviews read no issues.
+
+On GitHub, a private repository needs `issues: read` in the workflow
+`permissions:` block. Without it, linked issues are skipped. CLI: `--no-spec`;
+Action input: `spec_review`.
 
 ### incremental
 

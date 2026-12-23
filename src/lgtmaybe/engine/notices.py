@@ -97,6 +97,10 @@ class _NoticeState:
     # the spec lens ran at all (against the specs that did fit).
     spec_unfit: list[str] = field(default_factory=list)
     spec_reviewed: bool = False
+    # The spec lens ran on linked issues.
+    work_items_reviewed: bool = False
+    # A linked issue could not be read (``LinkedWorkItems.incomplete``).
+    work_items_incomplete: bool = False
     # The reflection audit's diff had to be trimmed to fit max_input_tokens.
     reflection_trimmed: bool = False
     # The sites of feature-completeness findings past the per-review cap.
@@ -148,8 +152,8 @@ def _build_notices(state: _NoticeState) -> list[str]:
         outcome = (
             "the spec lens judged the diff against the rest only"
             if state.spec_reviewed
-            else "the spec lens was skipped, so the diff was not judged against "
-            + _plural(count, "it", "them")
+            else ("" if state.work_items_reviewed else "the spec lens was skipped, so ")
+            + f"the diff was not judged against {_plural(count, 'it', 'them')}"
         )
         notices.append(
             f"📐 {listed} match{_plural(count, 'es', '')} this PR but none of "
@@ -164,6 +168,10 @@ def _build_notices(state: _NoticeState) -> list[str]:
             f"🧩 {count} more feature-completeness finding{_plural(count)} not posted "
             f"({listed}): a review posts at most {MAX_FEATURE_COMPLETENESS_FINDINGS}, "
             "most severe first. Fix those and re-run to see the rest."
+        )
+    if state.work_items_incomplete:
+        notices.append(
+            "🔗 Some linked issues could not be read, so the diff was not judged against them."
         )
     budget_skips = state.errors.count(_BUDGET_SKIP_REASON)
     if budget_skips:

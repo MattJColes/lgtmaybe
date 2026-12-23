@@ -34,6 +34,12 @@ hardening.wrap-sibling-sites:
     has: { field: name, regex: '^wrap_sibling_sites$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+hardening.wrap-work-items:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^wrap_work_items$' }
+  files: [src/lgtmaybe/engine/**/*.py]
+
 hardening.wrap-earlier:
   rule:
     kind: function_definition

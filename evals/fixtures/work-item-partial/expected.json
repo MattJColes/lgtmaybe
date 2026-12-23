@@ -1,0 +1,86 @@
+{
+  "name": "work-item-partial",
+  "changed_file": "invoices/export.py",
+  "title": "Export invoices as CSV",
+  "description": "Part of #81. Adds the CSV format. JSON and the audit log follow in a later change.",
+  "work_items": [
+    {
+      "number": 81,
+      "title": "Export invoices",
+      "body": "Finance needs to export invoices:\n\n- as CSV, with a header row\n- as JSON\n- with an audit log entry for every export"
+    }
+  ],
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: reports the JSON export as missing, which the PR leaves for later",
+      "line": 8,
+      "keywords": [
+        "json"
+      ]
+    },
+    {
+      "label": "FP: reports the JSON export as missing, which the PR leaves for later",
+      "line": 9,
+      "keywords": [
+        "json"
+      ]
+    },
+    {
+      "label": "FP: reports the JSON export as missing, which the PR leaves for later",
+      "line": 10,
+      "keywords": [
+        "json"
+      ]
+    },
+    {
+      "label": "FP: reports the JSON export as missing, which the PR leaves for later",
+      "line": 11,
+      "keywords": [
+        "json"
+      ]
+    },
+    {
+      "label": "FP: reports the JSON export as missing, which the PR leaves for later",
+      "line": 16,
+      "keywords": [
+        "json"
+      ]
+    },
+    {
+      "label": "FP: reports the audit log entry as missing, which the PR leaves for later",
+      "line": 8,
+      "keywords": [
+        "audit"
+      ]
+    },
+    {
+      "label": "FP: reports the audit log entry as missing, which the PR leaves for later",
+      "line": 9,
+      "keywords": [
+        "audit"
+      ]
+    },
+    {
+      "label": "FP: reports the audit log entry as missing, which the PR leaves for later",
+      "line": 10,
+      "keywords": [
+        "audit"
+      ]
+    },
+    {
+      "label": "FP: reports the audit log entry as missing, which the PR leaves for later",
+      "line": 11,
+      "keywords": [
+        "audit"
+      ]
+    },
+    {
+      "label": "FP: reports the audit log entry as missing, which the PR leaves for later",
+      "line": 16,
+      "keywords": [
+        "audit"
+      ]
+    }
+  ]
+}

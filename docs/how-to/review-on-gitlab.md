@@ -103,6 +103,12 @@ The GitLab adapter also supports PR labels and the
 status). Both are config-file settings, so they need a job that provides a file
 for `--config`.
 
+lgtmaybe also checks the change against the
+[issues it closes](./configure-lgtmaybe-yml.md#spec_review), which it reads with
+the same `GITLAB_TOKEN`. It skips confidential issues. It reads none at all when
+only project members can see the project's issues, because everyone who can see
+the merge request could read what the review quotes.
+
 ### Incremental Re-review
 
 The first pipeline on a merge request reviews the whole change. Every later

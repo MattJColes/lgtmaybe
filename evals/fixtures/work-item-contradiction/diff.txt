@@ -1,0 +1,34 @@
+diff --git a/invoices/totals.py b/invoices/totals.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/invoices/totals.py
+@@ -0,0 +1,11 @@
++"""Invoice totals."""
++
++from decimal import ROUND_HALF_UP, Decimal
++
++CENT = Decimal("0.01")
++
++
++def invoice_total(lines: list[tuple[int, Decimal]]) -> Decimal:
++    """Return the total of (quantity, unit price) lines in whole cents."""
++    total = sum((quantity * price for quantity, price in lines), Decimal("0"))
++    return total.quantize(CENT, rounding=ROUND_HALF_UP)
+diff --git a/tests/invoices/test_totals.py b/tests/invoices/test_totals.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/tests/invoices/test_totals.py
+@@ -0,0 +1,11 @@
++from decimal import Decimal
++
++from invoices.totals import invoice_total
++
++
++def test_no_lines_total_zero() -> None:
++    assert invoice_total([]) == Decimal("0.00")
++
++
++def test_total_is_in_whole_cents() -> None:
++    assert invoice_total([(2, Decimal("1.25")), (1, Decimal("0.105"))]) == Decimal("2.61")

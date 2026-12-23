@@ -27,9 +27,10 @@ different block's markers.
 
 PR title/body/commit text SHALL be wrapped in its own untrusted block
 (`INTENT_START`/`INTENT_END`, both marker families neutralised) and sent only
-on the intent call — author-controlled text never rides along unmarked. Any
-not-visible file list riding that block SHALL be neutralised with it: filenames
-are author-controlled too.
+on the intent call. With a linked issue, title and body also open the WORKITEM
+block. Author-controlled text never rides along unmarked. Any not-visible file
+list in the intent block SHALL be neutralised with it: filenames are
+author-controlled too.
 <!-- anchor: hardening.wrap-intent -->
 
 #### Scenario: intent text tries to steer the reviewer
@@ -79,6 +80,22 @@ markers. Excerpts SHALL be redacted before they are wrapped.
 #### Scenario: a site holds a secret
 - **WHEN** a site excerpt contains an AWS access key
 - **THEN** the key is redacted before the block is sent
+
+### Requirement: Linked issues are their own untrusted block
+
+Linked issues, and the PR title and body sent with them, SHALL enter a lens or
+audit call only redacted, inside a wrapped WORKITEM block with its own neutralised
+marker family: anyone who can open an issue can write this text, so it may not
+close the block early or forge another family's markers.
+<!-- anchor: hardening.wrap-work-items -->
+
+#### Scenario: an issue forges a closer
+- **WHEN** an issue's text contains `===WORKITEM_END===` or a `DIFF_START`
+- **THEN** both are neutralised, and the block still closes exactly once
+
+#### Scenario: a secret crosses the cut
+- **WHEN** an issue is cut to its share of the limit in the middle of an access key
+- **THEN** the key was redacted first, so no part of it is sent
 
 ### Requirement: A retrieval re-run's earlier findings are their own untrusted block
 

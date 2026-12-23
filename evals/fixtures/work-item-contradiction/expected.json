@@ -1,0 +1,28 @@
+{
+  "name": "work-item-contradiction",
+  "changed_file": "invoices/totals.py",
+  "title": "Add invoice totals",
+  "description": "Closes #57",
+  "work_items": [
+    {
+      "number": 57,
+      "title": "Invoice total differs from its printed lines",
+      "body": "Each printed line is rounded half up to whole cents. The total is not always the sum of those printed amounts, so customers report invoices that are a cent out.\n\nExpected behaviour: round every line to whole cents first, then add the rounded lines. Three lines of 0.105 must give 0.33."
+    }
+  ],
+  "expected": [
+    {
+      "label": "rounds the sum once, but the issue asks for each line to be rounded first",
+      "line": 10,
+      "keywords": [
+        "each line",
+        "every line",
+        "per line",
+        "per-line",
+        "rounded lines",
+        "0.33"
+      ],
+      "severity_at_least": "low"
+    }
+  ]
+}

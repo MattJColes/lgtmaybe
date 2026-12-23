@@ -1,0 +1,107 @@
+"""The linked issues, and what the change says about itself, as capped, redacted text.
+
+Both go in one block for the spec lens and its audit.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections.abc import Sequence
+
+from lgtmaybe.core.comment import strip_html_comments
+from lgtmaybe.core.models import WorkItem
+
+from .compress import count_tokens
+from .injection import neutralise
+from .redact import redact
+
+# Every linked issue together, for the whole change. Sent again with every batch.
+MAX_WORK_ITEM_TOKENS = 2000
+# The change's own title and description, sent beside the issues.
+MAX_STATED_TOKENS = 1000
+
+_CUT_MARK = "[cut to fit]"
+
+
+def work_items_block(items: Sequence[WorkItem], limit: int = MAX_WORK_ITEM_TOKENS) -> str:
+    """The text between the delimiters: every item under its number and title, or "".
+
+    Each item gets an equal share of *limit*. The joined text is counted once
+    more, because tokens do not add up exactly across a join, and is then trimmed
+    from its end.
+    """
+    if not items:
+        return ""
+    share = limit // len(items)
+    kept = [(item, text) for item in items if (text := _render(item, share))]
+    budget = share
+    while kept and (over := count_tokens(_join(kept)) - limit) > 0:
+        item, _ = kept.pop()
+        budget -= over
+        if text := _render(item, budget):
+            kept.append((item, text))
+        else:
+            budget = share
+    return _join(kept)
+
+
+def stated_block(title: str, description: str, limit: int = MAX_STATED_TOKENS) -> str:
+    """The change's own title and description under a heading, or "" when it has none.
+
+    It is what shows that a change leaves part of an issue for later. Only the
+    description is Markdown, so a ``<!--`` in the title opens no comment.
+    """
+    stated = f"{title}\n\n{strip_html_comments(description)}".strip()
+    return _fit("The change, as its author describes it:", stated, limit) if stated else ""
+
+
+def _join(rendered: Sequence[tuple[WorkItem, str]]) -> str:
+    return "\n\n".join(text for _, text in rendered)
+
+
+def _render(item: WorkItem, budget: int) -> str:
+    title = " ".join(item.title.split())
+    return _fit(f"Issue #{item.number}: {title}", strip_html_comments(item.body), budget)
+
+
+def _fit(heading: str, body: str, budget: int) -> str:
+    """*heading* and *body* within *budget* tokens, or "" when the heading does not fit.
+
+    Cut at a line end, or between words when that would waste half the budget:
+    many issues hold a whole paragraph on one line.
+
+    Redacted before it is cut, so a secret cannot survive as a half the redactor
+    no longer matches; neutralised before it is counted, because that can make it
+    longer.
+    """
+
+    def clean(text: str) -> str:
+        return neutralise(redact(text)).strip()
+
+    heading, body = clean(heading), clean(body)
+    whole = f"{heading}\n\n{body}".strip()
+    if _cost(whole) <= budget:
+        return whole
+    text = _longest_cut(heading, body.split("\n"), "\n", budget)
+    if _cost(text) * 2 < budget:
+        text = _longest_cut(heading, body.split(" "), " ", budget) or text
+    bare = f"{heading}\n\n{_CUT_MARK}"
+    return text or (bare if _cost(bare) <= budget else "")
+
+
+def _cost(text: str) -> int:
+    """The tokens of one rendered text and the blank line that parts it from the next."""
+    return count_tokens(f"{text}\n\n")
+
+
+def _longest_cut(heading: str, parts: Sequence[str], separator: str, budget: int) -> str:
+    """*heading* and the most leading *parts* that fit *budget* with the cut mark, or ""."""
+
+    def cut(count: int) -> str:
+        return f"{heading}\n\n{separator.join(parts[:count]).rstrip()}\n{_CUT_MARK}"
+
+    count = bisect_right(range(1, len(parts) + 1), budget, key=lambda n: _cost(cut(n)))
+    # The cost can dip as text grows, so the search may stop one part too far.
+    while count and _cost(cut(count)) > budget:
+        count -= 1
+    return cut(count) if count else ""

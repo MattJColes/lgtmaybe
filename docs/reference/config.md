@@ -193,6 +193,7 @@ Everything the engine needs about a pull request. Fetched via the GitHub REST AP
 | `scan_contents` | object | No | — | Scan Contents |
 | `stack` | PRStack / null | No | `null` |  |
 | `title` | string | No | `` | Title |
+| `work_items` | LinkedWorkItems / null | No | `null` |  |
 
 ## Raw JSON schemas
 
@@ -1570,6 +1571,27 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "title": "CoChangeRule",
       "type": "object"
     },
+    "LinkedWorkItems": {
+      "additionalProperties": false,
+      "description": "The issues read for one change, and whether any lookup failed.",
+      "properties": {
+        "incomplete": {
+          "default": false,
+          "title": "Incomplete",
+          "type": "boolean"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "title": "LinkedWorkItems",
+      "type": "object"
+    },
     "PRStack": {
       "additionalProperties": false,
       "description": "Where a pull request sits in a stack of pull requests, each built on the last.\n\n``position`` counts from the bottom (1 is the layer that targets\n``base_ref``, the branch the whole stack lands on). ``below`` and ``above``\nare the other open layers, each ordered bottom to top. A layer's diff shows\nonly its own changes, so what the other layers change is not shown to it.",
@@ -1741,6 +1763,32 @@ The canonical machine-readable schemas. These are the source of truth for provid
       ],
       "title": "StackLayer",
       "type": "object"
+    },
+    "WorkItem": {
+      "additionalProperties": false,
+      "description": "One issue the change closes or is part of. Untrusted text, like the description.",
+      "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "body"
+      ],
+      "title": "WorkItem",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -1860,6 +1908,17 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "default": "",
       "title": "Title",
       "type": "string"
+    },
+    "work_items": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LinkedWorkItems"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

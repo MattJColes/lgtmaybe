@@ -1,0 +1,27 @@
+{
+  "name": "work-item-boundary",
+  "changed_file": "checkout/delivery.py",
+  "title": "Add free delivery for larger orders",
+  "description": "Closes #212",
+  "work_items": [
+    {
+      "number": 212,
+      "title": "Free delivery for larger orders",
+      "body": "Customers ask why large orders still pay for delivery.\n\nExpected behaviour: free delivery on orders of $50 or more. Every other order keeps the standard $4.95 charge."
+    }
+  ],
+  "expected": [
+    {
+      "label": "an order of exactly $50 is charged, but the issue makes it free",
+      "line": 9,
+      "keywords": [
+        "$50",
+        "50 or more",
+        "exactly 50",
+        "5000",
+        ">="
+      ],
+      "severity_at_least": "low"
+    }
+  ]
+}
