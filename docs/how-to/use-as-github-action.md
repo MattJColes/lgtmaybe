@@ -377,7 +377,7 @@ review question for the model, such as security or correctness. The
 | `max_files` | `50` | Changed files reviewed per run. Beyond it, the review covers the top N and posts a "reviewed top N of M" notice |
 | `max_tokens` | 16384 on ollama, openai-compatible and openrouter; the model's own ceiling elsewhere | Cap on the tokens each call may generate. `0` sends no cap. OpenRouter reserves prompt plus `max_tokens` against a prepaid balance, so the finite default keeps that bounded; raise it when a long answer is being cut off |
 | `max_findings_per_lens` | `50` | Ceiling on findings from one (batch, lens) call, a backstop against a degenerate reply. When it fires, the highest-severity findings are kept and the review names the lens and the count dropped. `0` disables |
-| `reasoning_effort` | route default | Bound how much a reasoning model thinks per call: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `default`. Use it when lens calls truncate or run long |
+| `reasoning_effort` | route default | Bound how much a reasoning model thinks per call: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `default`. Use it when lens calls truncate or run long |
 | `temperature` | `0.0` | Sampling temperature (`0.0` is deterministic) |
 | `num_ctx` | `32768` | ollama context window (ignored for hosted providers) |
 | `structured_output` | `true` | Constrain output to the findings JSON schema via `response_format` (JSON mode). Set `false` for an `openai-compatible` gateway that rejects it |

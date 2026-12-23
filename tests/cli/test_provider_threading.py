@@ -356,6 +356,30 @@ def test_reasoning_effort_flag_reaches_litellm(captured_completion: list[dict[st
     assert captured_completion[0].get("reasoning_effort") == "low"
 
 
+def test_max_reasoning_effort_reaches_an_openai_compatible_endpoint(
+    captured_completion: list[dict[str, Any]],
+) -> None:
+    """`max` is sent as written: a model that takes it may refuse `xhigh`."""
+    result = CliRunner().invoke(
+        main,
+        [
+            "review",
+            "--provider",
+            "openai-compatible",
+            "--model",
+            "vendor/m",
+            "--api-base",
+            "http://localhost:8000/v1",
+            "--no-reflect",
+            "--reasoning-effort",
+            "max",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured_completion[0].get("reasoning_effort") == "max"
+
+
 def test_reasoning_effort_reaches_openrouter_as_its_native_field(
     captured_completion: list[dict[str, Any]],
 ) -> None:

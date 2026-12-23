@@ -444,7 +444,7 @@ local_diff_options = _stack(
 @click.option(
     "--reasoning-effort",
     default=None,
-    type=click.Choice(["none", "minimal", "low", "medium", "high", "xhigh", "default"]),
+    type=click.Choice(["none", "minimal", "low", "medium", "high", "xhigh", "max", "default"]),
     help="Bound what a reasoning model spends THINKING per call (unset = the "
     "route's own default). Use it when lens calls truncate or run long: "
     "max_tokens caps thinking and findings together, and the model spends the "
