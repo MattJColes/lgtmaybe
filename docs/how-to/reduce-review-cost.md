@@ -380,7 +380,7 @@ thinking instead, with
 [reasoning effort](../reference/glossary.md#reasoning-effort):
 
 ```yaml
-reasoning_effort: low   # none | minimal | low | medium | high | xhigh | default
+reasoning_effort: low   # none | minimal | low | medium | high | xhigh | max | default
 ```
 
 This is measured. On lgtmaybe's own dogfood review, 5 of 9 lens calls spent
@@ -391,6 +391,13 @@ the cap from 16k to 32k had not helped. It only gave the model more room to
 think.
 
 Unset sends nothing, so a route without a reasoning channel is unaffected.
+
+On ollama, most models can only turn thinking on or off. There, `low`, `medium`
+and `high` turn it on, and every other level, including `xhigh` and `max`,
+turns it off.
+
+Gemini models on vertex do not take `max`. The review still runs, but at the
+model's own default effort. Use `high` there instead.
 
 Some models treat effort as a switch rather than a dial. GLM 5.3 through
 OpenRouter spent a 12,288-token ceiling on thought at `low`, and again at
@@ -444,7 +451,7 @@ Pick a different model or drop the setting.
 
 `reasoning_effort: default` on OpenRouter is one real case. It is in litellm's
 vocabulary but not in OpenRouter's `reasoning.effort` enum (`none`, `minimal`,
-`low`, `medium`, `high`, `xhigh`). So it is reported, not quietly mapped to a
+`low`, `medium`, `high`, `xhigh`, `max`). So it is reported, not quietly mapped to a
 nearby level.
 
 ## If One Lens Floods the Review

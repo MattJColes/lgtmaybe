@@ -1279,7 +1279,7 @@ review question for the model, such as security or correctness. The
 | `max_tokens` | 16384 on ollama, openai-compatible and openrouter; the model's own ceiling elsewhere | Cap on the tokens each call may generate. `0` sends no cap. OpenRouter reserves prompt plus `max_tokens` against a prepaid balance, so the finite default keeps that bounded; raise it when a long answer is being cut off. |
 | `retry_raised_ceiling` | `false` | Retry once at 49,152 tokens if thinking fills the default cap on openai-compatible or openrouter. A cap you set always wins |
 | `max_findings_per_lens` | `50` | Ceiling on findings from one (batch, lens) call, a backstop against a degenerate reply. When it fires, the highest-severity findings are kept and the review names the lens and the count dropped. `0` disables |
-| `reasoning_effort` | route default | Bound how much a reasoning model thinks per call: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `default`. Use it when lens calls truncate or run long |
+| `reasoning_effort` | route default | Bound how much a reasoning model thinks per call: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `default`. Use it when lens calls truncate or run long |
 | `temperature` | `0.0` | Sampling temperature (`0.0` is deterministic) |
 | `num_ctx` | `32768` | ollama context window (ignored for hosted providers) |
 | `structured_output` | `true` | Constrain output to the findings JSON schema via `response_format` (JSON mode). Set `false` for an `openai-compatible` gateway that rejects it |
@@ -7750,7 +7750,7 @@ thinking instead, with
 [reasoning effort](../reference/glossary.md#reasoning-effort):
 
 ```yaml
-reasoning_effort: low   # none | minimal | low | medium | high | xhigh | default
+reasoning_effort: low   # none | minimal | low | medium | high | xhigh | max | default
 ```
 
 This is measured. On lgtmaybe's own dogfood review, 5 of 9 lens calls spent
@@ -7761,6 +7761,13 @@ the cap from 16k to 32k had not helped. It only gave the model more room to
 think.
 
 Unset sends nothing, so a route without a reasoning channel is unaffected.
+
+On ollama, most models can only turn thinking on or off. There, `low`, `medium`
+and `high` turn it on, and every other level, including `xhigh` and `max`,
+turns it off.
+
+Gemini models on vertex do not take `max`. The review still runs, but at the
+model's own default effort. Use `high` there instead.
 
 Some models treat effort as a switch rather than a dial. GLM 5.3 through
 OpenRouter spent a 12,288-token ceiling on thought at `low`, and again at
@@ -7814,7 +7821,7 @@ Pick a different model or drop the setting.
 
 `reasoning_effort: default` on OpenRouter is one real case. It is in litellm's
 vocabulary but not in OpenRouter's `reasoning.effort` enum (`none`, `minimal`,
-`low`, `medium`, `high`, `xhigh`). So it is reported, not quietly mapped to a
+`low`, `medium`, `high`, `xhigh`, `max`). So it is reported, not quietly mapped to a
 nearby level.
 
 ## If One Lens Floods the Review
@@ -8924,6 +8931,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
                 "medium",
                 "high",
                 "xhigh",
+                "max",
                 "default"
               ],
               "type": "string"

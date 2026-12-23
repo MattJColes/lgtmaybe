@@ -1652,8 +1652,11 @@ class LiteLLMProvider:
         # would claim — dropping the wrong param and re-sending a request that
         # fails identically, with structured output disabled as collateral.
         if "reasoning_effort" in kwargs and _rejects_reasoning_effort(exc):
-            kwargs.pop("reasoning_effort")
-            self._rejected_params.setdefault(model, set()).add("reasoning_effort")
+            refused = kwargs.pop("reasoning_effort")
+            # A step-down retry sends its own level. Refusing that one says nothing
+            # about the configured level, which later calls must still carry.
+            if self.default_opts.get("reasoning_effort") in (None, refused):
+                self._rejected_params.setdefault(model, set()).add("reasoning_effort")
             return True
         # Both branches remember the outcome for this model's later calls, not
         # just this one: the lens fan-out sends the same shape N times, and
@@ -1865,7 +1868,7 @@ class LiteLLMProvider:
 # The reasoning ladder, lowest first. litellm's normalised set minus `default`,
 # which is a "let the route decide" sentinel rather than a rung — there is no
 # telling what it is one level below.
-_EFFORT_LADDER = ("none", "minimal", "low", "medium", "high", "xhigh")
+_EFFORT_LADDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 # Where a step-down lands when NOTHING was configured to step down from — the
 # case that produces this failure most often, since a model reasoning at its own

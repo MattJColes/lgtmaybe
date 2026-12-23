@@ -19,7 +19,8 @@ banner. These refusals surface in errors because `drop_params` strips none of th
 #### Scenario: Matching refusal fields
 - **WHEN** the model accepts only default temperature or rejects `prompt_cache_key`
 - **THEN** drop the refused parameter. Match `reasoning_effort` refusals before the
-  schema so `output_config.effort` cannot be misclassified.
+  schema so `output_config.effort` cannot be misclassified. When a different
+  effort is configured, a refused per-call effort is dropped for that call only.
 
 #### Scenario: Schema translation
 - **WHEN** the route rejects Anthropic `output_config.format` or Converse
@@ -31,8 +32,7 @@ banner. These refusals surface in errors because `drop_params` strips none of th
 #### Scenario: litellm converted the schema into its own forced tool
 - **WHEN** a Bedrock model with no native structured-output support 400s on
   `toolConfig`, the tool having been built by litellm rather than the adapter
-- **THEN** the review degrades to prompt-instructed JSON rather than dying on a
-  permanent 400 no recovery could see
+- **THEN** the review degrades to prompt-instructed JSON, not a permanent 400
 
 #### Scenario: another model shares the provider
 - **WHEN** one model rejects the schema while a second model — a fallback, or
@@ -231,7 +231,8 @@ from one that did not help.
   `num_ctx` are outside its control.
 
 #### Scenario: OpenRouter exception
-- **WHEN** litellm cannot forward the reasoning budget
+- **WHEN** litellm cannot forward the reasoning budget, or the budget is `max`,
+  which litellm rewrites to `xhigh`
 - **THEN** send OpenRouter's native top-level `reasoning` object alone.
   OpenRouter rejects it alongside the flat param.
 
