@@ -1276,7 +1276,7 @@ review question for the model, such as security or correctness. The
 | `max_concurrency` | `6` | Concurrent model calls across the whole review. Set `1` for a serial local run |
 | `max_input_tokens` | `100000` | Token budget per model call before the diff is split into batches. Left unset, it is lowered to fit the model's context window when that is known |
 | `max_files` | `50` | Changed files reviewed per run. Beyond it, the review covers the top N and posts a "reviewed top N of M" notice |
-| `max_tokens` | 16384 on ollama, openai-compatible and openrouter; the model's own ceiling elsewhere | Cap on the tokens each call may generate. `0` sends no cap. OpenRouter reserves prompt plus `max_tokens` against a prepaid balance, so the finite default keeps that bounded; raise it when a long answer is being cut off. Left unset on openai-compatible and openrouter, a call that spends the whole default on thinking is retried once at 49152 |
+| `max_tokens` | 16384 on ollama, openai-compatible and openrouter; the model's own ceiling elsewhere | Cap on the tokens each call may generate. `0` sends no cap. OpenRouter reserves prompt plus `max_tokens` against a prepaid balance, so the finite default keeps that bounded; raise it when a long answer is being cut off. On openai-compatible and openrouter, set `retry_raised_ceiling: true` in `.lgtmaybe.yml` to retry once at 49152 if thinking fills the default cap |
 | `max_findings_per_lens` | `50` | Ceiling on findings from one (batch, lens) call, a backstop against a degenerate reply. When it fires, the highest-severity findings are kept and the review names the lens and the count dropped. `0` disables |
 | `reasoning_effort` | route default | Bound how much a reasoning model thinks per call: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `default`. Use it when lens calls truncate or run long |
 | `temperature` | `0.0` | Sampling temperature (`0.0` is deterministic) |
@@ -2880,7 +2880,8 @@ You requested up to 65536 tokens, but can only afford 25905.
 
 To keep that reservation realistic, OpenRouter reviews send a default cap of
 16384 tokens per call. One retry can reserve 49152: it runs when a call spent the
-whole default cap on thinking and you left `max_tokens` unset. If your balance
+whole default cap on thinking, `retry_raised_ceiling` is on and `max_tokens` is unset.
+If your balance
 cannot cover it, lgtmaybe carries on with a lower reasoning effort instead.
 
 If a refusal names any other larger number, something has overridden the default.
@@ -4087,9 +4088,9 @@ The first-party APIs (openai, anthropic, zai, bedrock, vertex, azure) get no
 default ceiling. They have not shown this failure, and a cap could truncate long
 findings payloads.
 
-On `openai-compatible` and `openrouter`, a call that spends the whole default
-ceiling on thinking is retried once at 49152 tokens. Set `max_tokens` to prevent
-that. `ollama` never does it, because its answer shares the window with the prompt.
+On `openai-compatible` and `openrouter`, set `retry_raised_ceiling: true` in
+`.lgtmaybe.yml` to retry once at 49,152 tokens if thinking fills the default cap.
+It is off by default and never raises a cap you set.
 
 The ceiling is a fixed number, not a fraction of your window. Raising the
 window for a big diff adds room for the prompt, not for a longer answer. Use
@@ -4449,8 +4450,8 @@ defaults as ollama:
   [Slow models and timeouts](run-locally.md#slow-models-and-timeouts));
 - the same default output ceiling of 16384 tokens per call.
 
-Unlike ollama, a call that spends that whole ceiling on thinking is retried once
-at 49152 tokens. Set `max_tokens` to keep every call under a ceiling you choose.
+Set `retry_raised_ceiling: true` to retry once at 49,152 tokens when thinking
+fills the default cap. It is off by default and never raises a cap you set.
 
 For a fast hosted endpoint like DeepSeek, you can lower the timeout with
 `--timeout` (or `timeout:` in config).
@@ -4712,7 +4713,7 @@ When the fallback runs depends on the failure:
 |---|---|
 | Transient provider failure, such as a connection error, capacity rate limit, or 5xx | Exhausts the primary model's bounded retries, then tries the fallback. |
 | Permanent provider failure, such as an unknown model, rejected request, or exhausted quota | Skips further primary attempts and tries the fallback. A shared credential, quota or endpoint failure usually rejects both. |
-| Output hits the `max_tokens` ceiling, or the reply stops mid-JSON | First retries on the primary with a smaller payload, a higher default ceiling or a lower `reasoning_effort`, as the token counts suggest. Tries the fallback only if that also fails. |
+| Output hits the `max_tokens` ceiling, or the reply stops mid-JSON | First retries on the primary with a smaller payload, a higher ceiling (opt in with `retry_raised_ceiling: true`) or a lower `reasoning_effort`, as the token counts suggest. Tries the fallback only if that also fails. |
 
 The fallback does not judge the primary's answer. A clean review, a weak
 [finding](../reference/glossary.md#finding) or zero findings never trigger it. Unparseable output has its own
@@ -7710,13 +7711,13 @@ pieces would each spend the same ceiling on thought. Instead, lgtmaybe re-runs
 the lens:
 
 1. once with a 49152-token ceiling, on `openai-compatible` and `openrouter`, if
-   you left `max_tokens` unset;
+   you set `retry_raised_ceiling: true` and left `max_tokens` unset;
 2. once at one lower `reasoning_effort` level;
 3. once with reasoning off, if that also truncates;
 4. only then on `fallback_model`.
 
-To rule out the first step and its cost, set `max_tokens` yourself. lgtmaybe never
-goes above a ceiling you chose.
+The first step is off by default. It can cost up to 49,152 extra output tokens
+per cut call. The summary names the lenses that answered at the higher limit.
 
 You do not have to wait for a truncation to see this coming. `--profile`
 reports the same split on calls that succeeded (`think_tok` and the
@@ -8372,6 +8373,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `repair_unparseable` | boolean | No | `True` | Repair Unparseable |
 | `request` | RequestConfig | No | `{'timeout': None, 'temperature': 0.0, 'max_tokens': None, 'reasoning_effort': None, 'num_ctx': None}` |  |
 | `resolve_fixed` | boolean | No | `True` | Resolve Fixed |
+| `retry_raised_ceiling` | boolean | No | `False` | Retry Raised Ceiling |
 | `retry_without_schema` | boolean | No | `True` | Retry Without Schema |
 | `risk` | RiskConfig | No | `{'enabled': True, 'core_paths': []}` |  |
 | `spec_paths` | list[string] | No | `[]` | Spec Paths |
@@ -9493,6 +9495,11 @@ The canonical machine-readable schemas. These are the source of truth for provid
     "resolve_fixed": {
       "default": true,
       "title": "Resolve Fixed",
+      "type": "boolean"
+    },
+    "retry_raised_ceiling": {
+      "default": false,
+      "title": "Retry Raised Ceiling",
       "type": "boolean"
     },
     "retry_without_schema": {
@@ -12637,7 +12644,7 @@ measurements behind these rules are in
 
     - shrink the payload (the split above) when the *answer* outgrew the
       output ceiling;
-    - when the *thinking* did, retry once with a higher ceiling, but only where
+    - when the *thinking* did and `retry_raised_ceiling` is on, retry once if
       the ceiling was lgtmaybe's own default (see
       [Raising our own ceiling](recovery-evidence.md#raising-our-own-ceiling));
     - then lower `reasoning_effort`. If the lower setting
@@ -12951,10 +12958,11 @@ rather than one answer stated as proven.
 
 ## Raising Our Own Ceiling
 
-When lgtmaybe chose the ceiling, it can do that re-run itself. On
-`openai-compatible` and `openrouter` with `max_tokens` unset, a call whose
-thinking filled the default 16,384 tokens is retried once at 49,152, before any
-drop in effort.
+Set `retry_raised_ceiling: true` in `.lgtmaybe.yml` to try this on
+`openai-compatible` and `openrouter`. It is off by default. If thinking fills
+the default 16,384 tokens, lgtmaybe retries once at 49,152 before lowering
+effort. The summary names only lenses that answered on that larger retry.
+A failed retry can still cost tokens.
 
 We measured this on 29 public pull requests with DeepSeek V4.1 Flash: one
 correctness call each, no effort set. Thinking filled the default ceiling on 19 of them. Of those,

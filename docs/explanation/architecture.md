@@ -543,7 +543,7 @@ measurements behind these rules are in
 
     - shrink the payload (the split above) when the *answer* outgrew the
       output ceiling;
-    - when the *thinking* did, retry once with a higher ceiling, but only where
+    - when the *thinking* did and `retry_raised_ceiling` is on, retry once if
       the ceiling was lgtmaybe's own default (see
       [Raising our own ceiling](recovery-evidence.md#raising-our-own-ceiling));
     - then lower `reasoning_effort`. If the lower setting

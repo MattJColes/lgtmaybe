@@ -125,10 +125,11 @@ rather than one answer stated as proven.
 
 ## Raising Our Own Ceiling
 
-When lgtmaybe chose the ceiling, it can do that re-run itself. On
-`openai-compatible` and `openrouter` with `max_tokens` unset, a call whose
-thinking filled the default 16,384 tokens is retried once at 49,152, before any
-drop in effort.
+Set `retry_raised_ceiling: true` in `.lgtmaybe.yml` to try this on
+`openai-compatible` and `openrouter`. It is off by default. If thinking fills
+the default 16,384 tokens, lgtmaybe retries once at 49,152 before lowering
+effort. The summary names only lenses that answered on that larger retry.
+A failed retry can still cost tokens.
 
 We measured this on 29 public pull requests with DeepSeek V4.1 Flash: one
 correctness call each, no effort set. Thinking filled the default ceiling on 19 of them. Of those,

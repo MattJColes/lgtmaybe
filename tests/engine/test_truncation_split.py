@@ -1270,7 +1270,7 @@ class _ThinksPastTheDefaultCeiling(RecoveringFakeProvider):
         )
         self.sent: list[tuple[int, str | None]] = []
 
-    def raise_output_ceiling(self) -> dict[str, Any] | None:
+    def raise_output_ceiling(self) -> tuple[int, dict[str, Any]] | None:
         return self._adapter.raise_output_ceiling()
 
     def lower_reasoning_effort(self) -> dict[str, Any] | None:
@@ -1289,9 +1289,17 @@ class _ThinksPastTheDefaultCeiling(RecoveringFakeProvider):
         raise ProviderTruncated(_CEILING, text="", reasoning_tokens=ceiling, output_tokens=ceiling)
 
 
+def test_the_default_skips_the_cost_of_a_larger_retry() -> None:
+    provider = _ThinksPastTheDefaultCeiling(30_000, Provider.openrouter)
+
+    LLMReviewEngine(provider).review(_ctx(_ONE_FILE_ONE_HUNK, ["one.py"]), _cfg())
+
+    assert provider.sent == [(16384, None), (16384, "low")]
+
+
 def _review_thinker(provider: _ThinksPastTheDefaultCeiling) -> tuple[list[str], str]:
     findings, summary = LLMReviewEngine(provider).review(
-        _ctx(_ONE_FILE_ONE_HUNK, ["one.py"]), _cfg()
+        _ctx(_ONE_FILE_ONE_HUNK, ["one.py"]), _cfg(retry_raised_ceiling=True)
     )
     return [f.title for f in findings], summary
 

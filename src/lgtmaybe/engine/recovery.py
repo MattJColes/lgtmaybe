@@ -40,6 +40,7 @@ from lgtmaybe.core.ports import (
     ProviderInputTooLarge,
     ProviderTruncated,
     ProviderWallTimeout,
+    SupportsRaisedCeiling,
     SupportsRecovery,
 )
 
@@ -427,7 +428,7 @@ class _Ladder:
                 # the primary has already failed at. The caller that
                 # offered the step-down decides what follows it.
                 return completed, exhausted
-            if recover:
+            if recover and run.cfg.retry_raised_ceiling:
                 raised, raised_reason = self._retry_raised_ceiling(
                     messages, response_format, batch_num, lens, exhausted, run, elapsed
                 )
@@ -676,9 +677,12 @@ class _Ladder:
         deadline or the token budget could not also hold that step-down.
         """
         recovery = self.recovery
-        raised = recovery.raise_output_ceiling() if recovery is not None else None
-        if not raised or _skip_reason(run, lens) is not None:
+        if not isinstance(recovery, SupportsRaisedCeiling) or _skip_reason(run, lens) is not None:
             return [], reason
+        offer = recovery.raise_output_ceiling()
+        if offer is None:
+            return [], reason
+        default_ceiling, raised = offer
         if (
             run.deadline_at is not None
             and time.perf_counter() + elapsed * _RAISED_RETRY_TIME > run.deadline_at
@@ -686,7 +690,8 @@ class _Ladder:
             return [], reason
         if run.budget_at is not None:
             prompt = sum(count_tokens(message["content"]) for message in messages)
-            if run.state.tokens_spent() + prompt + raised["max_tokens"] >= run.budget_at:
+            both_calls = 2 * prompt + raised["max_tokens"] + default_ceiling
+            if run.state.tokens_spent() + both_calls > run.budget_at:
                 return [], reason
         _log.warning(
             "retrying the lens once above the default output ceiling",

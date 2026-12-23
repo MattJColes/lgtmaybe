@@ -404,9 +404,9 @@ The first-party APIs (openai, anthropic, zai, bedrock, vertex, azure) get no
 default ceiling. They have not shown this failure, and a cap could truncate long
 findings payloads.
 
-On `openai-compatible` and `openrouter`, a call that spends the whole default
-ceiling on thinking is retried once at 49152 tokens. Set `max_tokens` to prevent
-that. `ollama` never does it, because its answer shares the window with the prompt.
+On `openai-compatible` and `openrouter`, set `retry_raised_ceiling: true` in
+`.lgtmaybe.yml` to retry once at 49,152 tokens if thinking fills the default cap.
+It is off by default and never raises a cap you set.
 
 The ceiling is a fixed number, not a fraction of your window. Raising the
 window for a big diff adds room for the prompt, not for a longer answer. Use

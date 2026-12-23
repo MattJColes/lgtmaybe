@@ -1204,8 +1204,8 @@ class LiteLLMProvider:
             extra={"model": model, "reason": why},
         )
 
-    def raise_output_ceiling(self) -> dict[str, Any] | None:
-        """Per-call opts for one retry above lgtmaybe's default output ceiling.
+    def raise_output_ceiling(self) -> tuple[int, dict[str, Any]] | None:
+        """Default output ceiling and per-call opts for one retry above it.
 
         ``None`` when the user configured ``max_tokens`` (including ``0``), or the
         route has no default ceiling to raise. Consulted only after a
@@ -1218,7 +1218,10 @@ class LiteLLMProvider:
         """
         if self._raised_ceiling is None:
             return None
-        return {"max_tokens": self._raised_ceiling, "model_override": self.model}
+        return self.default_opts["max_tokens"], {
+            "max_tokens": self._raised_ceiling,
+            "model_override": self.model,
+        }
 
     def lower_reasoning_effort(self) -> dict[str, Any] | None:
         """Per-call opts that step this provider's reasoning effort down one level.

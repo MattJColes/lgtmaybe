@@ -1013,10 +1013,12 @@ class TestRaisedOutputCeiling:
     def test_the_default_ceiling_can_be_raised_once(self, provider: Provider) -> None:
         built = build_provider(provider, "m", api_key="k", api_base="http://x/v1")
 
-        raised = built.raise_output_ceiling()
+        offer = built.raise_output_ceiling()
 
-        assert raised is not None
-        assert raised["max_tokens"] == 3 * built.default_opts["max_tokens"]
+        assert offer is not None
+        default, raised = offer
+        assert default == built.default_opts["max_tokens"]
+        assert raised["max_tokens"] == 3 * default
 
     @pytest.mark.parametrize("configured", [0, 8192, 16384])
     def test_a_configured_ceiling_is_left_alone(self, configured: int) -> None:
@@ -1046,8 +1048,8 @@ class TestRaisedOutputCeiling:
             patch("litellm.completion", side_effect=refuse),
             pytest.raises(litellm.BadRequestError),
         ):
-            built.complete(
-                [{"role": "user", "content": "hi"}], "m", **(built.raise_output_ceiling() or {})
-            )
+            offer = built.raise_output_ceiling()
+            assert offer is not None
+            built.complete([{"role": "user", "content": "hi"}], "m", **offer[1])
 
         assert sent == [("openrouter/m", 49152)]

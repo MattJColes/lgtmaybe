@@ -342,13 +342,13 @@ pieces would each spend the same ceiling on thought. Instead, lgtmaybe re-runs
 the lens:
 
 1. once with a 49152-token ceiling, on `openai-compatible` and `openrouter`, if
-   you left `max_tokens` unset;
+   you set `retry_raised_ceiling: true` and left `max_tokens` unset;
 2. once at one lower `reasoning_effort` level;
 3. once with reasoning off, if that also truncates;
 4. only then on `fallback_model`.
 
-To rule out the first step and its cost, set `max_tokens` yourself. lgtmaybe never
-goes above a ceiling you chose.
+The first step is off by default. It can cost up to 49,152 extra output tokens
+per cut call. The summary names the lenses that answered at the higher limit.
 
 You do not have to wait for a truncation to see this coming. `--profile`
 reports the same split on calls that succeeded (`think_tok` and the

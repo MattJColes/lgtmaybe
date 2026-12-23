@@ -92,8 +92,8 @@ class _StepsDown(RecoveringFakeProvider):
 class _Raises(_StepsDown):
     """The ceiling is lgtmaybe's own default, so the adapter offers a higher one."""
 
-    def raise_output_ceiling(self) -> dict[str, Any] | None:
-        return {"max_tokens": 49152}
+    def raise_output_ceiling(self) -> tuple[int, dict[str, Any]] | None:
+        return 16384, {"max_tokens": 49152}
 
 
 class TestRaisedCeiling:
@@ -114,6 +114,7 @@ class TestRaisedCeiling:
             "elapsed": 100.0,
         }
         fields.update(overrides)
+        run.cfg.retry_raised_ceiling = True
         return recorder.ladder(_Raises())._remedy_oversized(
             [_finding("salvaged")], "cut", "thought too long", **fields
         )
@@ -170,6 +171,20 @@ class TestRaisedCeiling:
         self._remedy(recorder, run)
 
         assert [call["effort"] for call in recorder.reissued] == [{"reasoning_effort": "low"}]
+
+    def test_a_budget_that_only_fits_the_larger_retry_keeps_the_step_down(self) -> None:
+        recorder = _Recorder(([_finding()], None))
+
+        self._remedy(recorder, _run(budget_at=60_000))
+
+        assert [call["effort"] for call in recorder.reissued] == [{"reasoning_effort": "low"}]
+
+    def test_a_budget_that_fits_both_calls_allows_the_raised_retry(self) -> None:
+        recorder = _Recorder(([_finding()], None))
+
+        self._remedy(recorder, _run(budget_at=66_000))
+
+        assert [call["effort"] for call in recorder.reissued] == [{"max_tokens": 49152}]
 
     def test_a_deadline_with_room_allows_the_raised_retry(self) -> None:
         recorder = _Recorder(([_finding()], None))

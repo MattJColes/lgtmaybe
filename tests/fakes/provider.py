@@ -58,7 +58,7 @@ class RecoveringFakeProvider(FakeProvider):
     The engine probes the recovery steps as one protocol, so a fake that wants
     to take one step (a step-down, an escalation) inherits the neutral answer
     for the rest: no budget opinion, the schema still sent, nothing remembered,
-    no higher ceiling, no lower effort, no off switch, no second model. Each neutral answer is the
+    no lower effort, no off switch, no second model. Each neutral answer is the
     one the engine treats exactly like a provider that offers no recovery.
     """
 
@@ -71,9 +71,6 @@ class RecoveringFakeProvider(FakeProvider):
         return True
 
     def drop_response_format(self, model: str, why: str) -> None:
-        return None
-
-    def raise_output_ceiling(self) -> dict[str, Any] | None:
         return None
 
     def lower_reasoning_effort(self) -> dict[str, Any] | None:

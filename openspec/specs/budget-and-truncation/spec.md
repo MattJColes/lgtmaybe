@@ -161,13 +161,13 @@ outgrew this one.
 - **WHEN** a lens call fails for any other reason (quota, bad key, unparseable)
 - **THEN** no split happens, because nothing suggests the payload was the problem
 
-### Requirement: A reasoning-bound cut at the default ceiling is first retried higher
+### Requirement: An optional retry gives reasoning more room
 
-The engine SHALL retry a lens once at a higher ceiling and the same effort when
-reasoning filled an output ceiling that is lgtmaybe's own default, before lowering
-the effort. It SHALL NOT raise a ceiling the user configured, or ollama's, whose
-answer shares its window with the prompt. The retry SHALL NOT switch model. Recheck
-deadline, token budget and interrupt first.
+With `retry_raised_ceiling` enabled (default off) and a supporting adapter,
+the engine SHALL retry a lens once at a higher ceiling before lowering effort
+when reasoning filled the default output cap. It SHALL NOT raise a configured
+cap or ollama's, change model or effort, or skip the deadline, token budget
+and interrupt checks. Other adapters keep their existing recovery steps.
 <!-- anchor: engine.raised-ceiling -->
 
 #### Scenario: the higher ceiling fits
@@ -185,8 +185,8 @@ deadline, token budget and interrupt first.
 - **THEN** no call goes above it, and the step-down is the first remedy
 
 #### Scenario: the review is near a limit
-- **WHEN** four times the cut call's duration would pass the deadline, or a full
-  answer would spend the token budget
+- **WHEN** four times the cut call's duration would pass the deadline, or the
+  remaining budget cannot cover both prompts and both output ceilings
 - **THEN** the higher ceiling is skipped, so the step-down keeps its turn
 
 ### Requirement: A reasoning-bound truncation is retried once at a lower effort

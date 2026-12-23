@@ -1213,6 +1213,8 @@ class ReviewConfig(_Strict):
     batching: BatchingConfig = Field(default=BatchingConfig())
     limits: LimitsConfig = Field(default=LimitsConfig())
     request: RequestConfig = Field(default=RequestConfig())
+    # Extra output can cost up to 49,152 tokens per truncated lens call.
+    retry_raised_ceiling: bool = False
     # Mid-review retrieval: let a review LENS defer once for bounded, read-only
     # codebase context. The shared rules tell every lens to hedge or omit a claim
     # that hinges on code outside the diff; with this on it may instead answer

@@ -15,11 +15,9 @@ from lgtmaybe.providers.litellm_provider import LiteLLMProvider
 from tests.fakes import RecoveringFakeProvider
 
 # Optional capabilities the ENGINE probes on the provider adapter, by name.
-# One protocol: the adapter-side halves of the engine's recovery steps, kept
-# together so the engine's whole dependency on the adapter is in one place.
 # Kept explicit so a new protocol added to either side without a conformance
 # test fails loudly against the other.
-PROVIDER_CAPABILITIES = ("SupportsRecovery",)
+PROVIDER_CAPABILITIES = ("SupportsRecovery", "SupportsRaisedCeiling")
 
 # Every optional capability a gateway may declare, by name, so the conformance
 # test below fails loudly when one is added without being wired up.
@@ -89,6 +87,7 @@ class TestProviderCapabilities:
         A member renamed or dropped here would silently switch those steps off
         across the suite, so it is held to the protocol like the adapter."""
         assert isinstance(RecoveringFakeProvider(), ports.SupportsRecovery)
+        assert not isinstance(RecoveringFakeProvider(), ports.SupportsRaisedCeiling)
 
     def test_the_recovery_protocol_names_the_primary_model(self) -> None:
         """The engine discloses a second answering model by comparing it with
