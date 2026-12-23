@@ -254,9 +254,8 @@ read-only base tree. Never execute source. Leave unsupported requests unresolved
 
 #### Scenario: auditor names a symbol outside the diff
 - **WHEN** a verdict needs an unshown definition
-- **THEN** the auditor rechecks against the resolved code. Past the candidate cap,
-  `Class.method` starts with the files that define that class. When none define
-  the method, reserve a slot for a base method or the nearest method match.
+- **THEN** recheck the definition. Past the cap, prefer the class but save
+  a slot for an inherited or nearby method if needed.
 
 #### Scenario: a new Python function
 - **WHEN** the only need misses path and base lookup with resolution enabled
