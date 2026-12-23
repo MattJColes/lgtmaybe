@@ -163,9 +163,9 @@ outgrew this one.
 
 ### Requirement: An optional retry gives reasoning more room
 
-With `retry_raised_ceiling` enabled (default off) and a supporting adapter,
-the engine SHALL retry a lens once at a higher ceiling before lowering effort
-when reasoning filled the default output cap. It SHALL NOT raise a configured
+The engine SHALL retry a lens once at a higher ceiling before lowering effort
+only if `retry_raised_ceiling` is enabled (default off), the adapter supports
+it and reasoning filled the default output cap. It SHALL NOT raise a configured
 cap or ollama's, change model or effort, or skip the deadline, token budget
 and interrupt checks. Other adapters keep their existing recovery steps.
 <!-- anchor: engine.raised-ceiling -->
