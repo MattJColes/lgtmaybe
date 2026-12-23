@@ -837,6 +837,18 @@
       "title": "High Impact",
       "type": "boolean"
     },
+    "high_impact_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "High Impact Model"
+    },
     "ignore_fingerprints": {
       "items": {
         "type": "string"

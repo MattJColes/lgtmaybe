@@ -80,6 +80,7 @@ from lgtmaybe.gitlab import GitLabGateway
 from lgtmaybe.local import (
     LocalGitError,
     default_base,
+    local_commit_file_reader,
     local_file_reader,
     local_pr_context,
     local_repo_root,
@@ -522,11 +523,8 @@ def run_local_review(
     for the caller to surface.
     """
     profiler.reset()
-    # Wire a read-only working-tree reader so reflection can resolve a deferred
-    # verdict against the user's own checkout (safe — their branch, not PR code).
-    fetch_file = local_file_reader()
-    # And let ast-grep resolve a deferred symbol to its defining file by searching
-    # that same worktree — the corpus is already on disk, so no clone is needed.
+    # Let ast-grep resolve a deferred symbol to its defining file by searching the
+    # user's own checkout — the corpus is already on disk, so no clone is needed.
     resolve_symbol = build_symbol_resolver(local_repo_root) if cfg.symbol_resolution else None
     # Related tests come from that same worktree: the user's own checkout.
     related_tests = build_reference_corpus(local_repo_root) if cfg.related_tests else None
@@ -535,7 +533,7 @@ def run_local_review(
     engine, _provider = build_provider_engine(
         cfg,
         runtime,
-        fetch_file=fetch_file,
+        fetch_file=lambda path: read_file(path),  # bound below, before the review starts
         resolve_symbol=resolve_symbol,
         related_tests=related_tests,
         sibling_sites=sibling_sites,
@@ -550,6 +548,11 @@ def run_local_review(
     # Checked after the provider is built so a config error still surfaces first.
     if (nothing := _no_local_changes(ctx, base=base, uncommitted=uncommitted)) is not None:
         return [], nothing
+    # A read-only reader so reflection can resolve a deferred verdict. It reads what
+    # the diff was taken from: the worktree, or for a branch review its commit.
+    read_file = (
+        local_file_reader() if working or uncommitted else local_commit_file_reader(ctx.head_sha)
+    )
     result = engine.review(ctx, cfg)
     if runtime.shadow_checks and INCOMPLETE_MARKER not in result[1]:
         run_shadow_checks(engine, _provider, ctx, cfg, runtime.shadow_checks, result[0])
