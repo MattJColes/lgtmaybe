@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.11.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.10.0...lgtmaybe-v4.11.0) (2026-12-23)
+
+
+### Features
+
+* **config:** choose the model for High Impact Areas ([#1117](https://github.com/MattJColes/lgtmaybe/issues/1117)) ([05d4844](https://github.com/MattJColes/lgtmaybe/commit/05d4844183a84ac02290a23a7d9d152375322d1c))
+
+
+### Bug Fixes
+
+* **local:** read requested files from the reviewed commit ([#1112](https://github.com/MattJColes/lgtmaybe/issues/1112)) ([bcf80eb](https://github.com/MattJColes/lgtmaybe/commit/bcf80ebb69b98da51da4f439a1a759b71695df2a))
+
+
+### Performance Improvements
+
+* **cli:** scan risk once with shadow checks ([#1110](https://github.com/MattJColes/lgtmaybe/issues/1110)) ([cd02024](https://github.com/MattJColes/lgtmaybe/commit/cd020248744c33024bbfe164895db8ae4da3b234))
+
 ## [4.10.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.9.3...lgtmaybe-v4.10.0) (2026-12-22)
 
 

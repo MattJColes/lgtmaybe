@@ -616,7 +616,7 @@ It tracks the newest release of that major version. To pin the action
 exactly, use a full version tag:
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.10.0 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.11.0 # x-release-please-version
 ```
 
 The action's default `image` is the floating `ghcr.io/mattjcoles/lgtmaybe:v4`. <!-- x-release-please-major -->
@@ -624,9 +624,9 @@ Pinning the tag alone therefore still runs the newest container of that major
 version. To pin the reviewer too, set the image to the matching version tag (no `v` prefix):
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.10.0 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.11.0 # x-release-please-version
 with:
-  image: ghcr.io/mattjcoles/lgtmaybe:4.10.0 # x-release-please-version
+  image: ghcr.io/mattjcoles/lgtmaybe:4.11.0 # x-release-please-version
   # ...provider, model, api_key as usual
 ```
 
