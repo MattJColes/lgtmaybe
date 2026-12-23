@@ -42,6 +42,7 @@ your CI secrets.
   - [auto_diagram](#auto_diagram)
   - [auto_describe](#auto_describe)
   - [high_impact](#high_impact)
+  - [high_impact_model](#high_impact_model)
   - [risk](#risk)
   - [pr_labels](#pr_labels)
   - [finding_rules](#finding_rules)
@@ -855,6 +856,20 @@ high_impact: false
 
 Default: `true`. Action input: `high_impact`. See
 [Generate a change overview](generate-a-change-diagram.md).
+
+### high_impact_model
+
+The model that writes the High Impact Areas section. The section is one call per
+overview, so you can use a stronger model here and keep a cheaper one for the
+review. It uses the same provider and credentials as `model`. It has no effect
+when `high_impact` is `false`.
+
+```yaml
+model: claude-haiku-4-5
+high_impact_model: claude-sonnet-5
+```
+
+Default: unset (uses `model`). Action input: `high_impact_model`.
 
 ### risk
 

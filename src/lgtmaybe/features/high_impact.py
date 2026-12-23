@@ -142,6 +142,7 @@ def build_high_impact(ctx: PRContext, cfg: ReviewConfig, provider: ProviderClien
             wanted=lambda data: isinstance(data.get("areas"), list),
             label="high-impact",
             extra_blocks=() if block is None else (block,),
+            model=cfg.high_impact_model,
         )
     except Exception:  # noqa: BLE001 — best-effort section; the floor still renders
         _log.warning("high-impact call failed — rendering path signals only", exc_info=True)

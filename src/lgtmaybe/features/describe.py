@@ -153,6 +153,7 @@ def structured_call(
     wanted: Callable[[dict[str, Any]], bool],
     label: str,
     extra_blocks: Sequence[str] = (),
+    model: str | None = None,
 ) -> tuple[_M | None, str, bool]:
     """One auxiliary model call over the PR: (parsed-or-None, raw text, intent sent).
 
@@ -180,7 +181,7 @@ def structured_call(
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        model=cfg.model,
+        model=model or cfg.model,
         **opts,
     )
     _log.debug("%s call returned", label)

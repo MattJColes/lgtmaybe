@@ -233,6 +233,18 @@ When nothing qualifies, the section says so and names what it checked:
 > migrations, backups and recovery, compatibility, observability, dependencies,
 > cost, compliance.
 
+### Using Another Model
+
+The section is one model call. To run it on a stronger model than the rest of
+the review, set `high_impact_model`:
+
+```yaml
+high_impact_model: claude-sonnet-5
+```
+
+It applies to the automatic comment, `/diagram` and `lgtmaybe diagram`. It uses
+the same provider and credentials as `model`.
+
 ### Turning It Off
 
 The section is on by default. To drop it and its model call:
