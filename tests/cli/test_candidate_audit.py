@@ -723,3 +723,19 @@ def test_shadow_keeps_delivered_profile_count(
         options=("--shadow-check", "edit-base", "--no-reflect", "--profile-json", str(profile)),
     )
     assert json.loads(profile.read_text(encoding="utf-8"))["returned_findings"] == 0
+
+
+def test_shadow_checks_do_not_repeat_the_risk_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Risk is only shown in the delivered summary, and a scan reads the whole workspace."""
+    profile = tmp_path / "profile.json"
+    checks = ("--shadow-check", "edit-base", "--shadow-check", "loop-scan")
+    _review(
+        tmp_path,
+        monkeypatch,
+        _ShadowOnly(),
+        options=(*checks, "--no-reflect", "--profile-json", str(profile)),
+    )
+    stages = json.loads(profile.read_text(encoding="utf-8"))["stages"]
+    assert [stage["name"] for stage in stages].count("risk") == 1
