@@ -716,6 +716,15 @@ class TestDeclaredEffortCapability:
 
 
 class TestBuildProviderStepsWithinTheDeclaredSet:
+    @pytest.mark.parametrize("model", ["mistralai/mistral-5-flash", "mistralai/mistral-5-nano"])
+    def test_mistral_max_steps_to_high_without_metadata(self, model: str) -> None:
+        with patch.dict("litellm.model_cost", clear=True):
+            provider = build_provider(Provider.openrouter, model, reasoning_effort="max")
+
+        assert provider.lower_reasoning_effort() == {
+            "extra_body": {"reasoning": {"effort": "high"}}
+        }
+
     def test_a_model_without_minimal_steps_from_low_to_off(self) -> None:
         provider = build_provider(Provider.openai, "gpt-5.5", api_key="k", reasoning_effort="low")
 

@@ -164,9 +164,10 @@ outgrew this one.
 ### Requirement: A reasoning-bound truncation is retried once at a lower effort
 
 Only reasoning-bound truncations SHALL retry once at the nearest lower
-`reasoning_effort` allowed by litellm's map (any rung if silent), merging
-salvage. Without configured effort, use a named floor below any mapped
-default. Report the original failure if the route would discard the override.
+`reasoning_effort` allowed by litellm's map, merging salvage. When silent,
+use low, high and max for OpenRouter Mistral 5 Flash and Nano, any rung otherwise.
+Without configured effort, use a named floor below any mapped default.
+Report the original failure if the route would discard the override.
 These judgments fail open. Recheck deadline, token budget and interrupt first.
 <!-- anchor: engine.reasoning-step-down -->
 

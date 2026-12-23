@@ -546,6 +546,13 @@ def build_provider(
     # Same place, same reason, same fail-open rule: which rungs the step-down
     # may land on, resolved once here rather than on every retry.
     effort_levels, default_effort = declared_effort_capability(provider, model)
+    # OpenRouter lists these levels before LiteLLM knows the models (#1115).
+    if (
+        effort_levels is None
+        and provider is Provider.openrouter
+        and model in {"mistralai/mistral-5-flash", "mistralai/mistral-5-nano"}
+    ):
+        effort_levels = frozenset({"low", "high", "max"})
 
     client = LiteLLMProvider(
         model=resolved_model,
