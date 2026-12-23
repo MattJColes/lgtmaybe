@@ -3,7 +3,8 @@
 Split out of ``engine.py`` so the orchestrator only decides *that* a call
 failed; what to try next lives here. A cut-off or oversized call works the
 truncation ladder (:meth:`_Ladder._remedy_oversized`): shrink the payload
-(:meth:`_Ladder._review_split`) or step the thinking down
+(:meth:`_Ladder._review_split`), or raise lgtmaybe's own default ceiling
+(:meth:`_Ladder._retry_raised_ceiling`) and step the thinking down
 (:meth:`_Ladder._retry_lower_effort`), and only then change the model
 (:meth:`_Ladder._escalate_model`). An unparseable reply gets the reformat
 re-ask and then one re-run without the schema
@@ -39,6 +40,7 @@ from lgtmaybe.core.ports import (
     ProviderInputTooLarge,
     ProviderTruncated,
     ProviderWallTimeout,
+    SupportsRaisedCeiling,
     SupportsRecovery,
 )
 
@@ -80,6 +82,12 @@ _log = get_logger("lgtmaybe.engine.engine")
 # Deliberately not configurable: it is a diagnosis, not a preference, and a knob
 # here would be one more thing to tune in the failure it exists to explain.
 _REASONING_DOMINANT_SHARE = 0.9
+
+# How many times the cut call's own duration must be left before the deadline to
+# retry above the default ceiling: three for the retry, whose ceiling is three
+# times higher, and one for the step-down that follows if it fails. A slow local
+# server would otherwise spend the step-down's time on the longer call.
+_RAISED_RETRY_TIME = 4
 
 
 class _RetryableReason(str):
@@ -280,13 +288,15 @@ class _Reissue(Protocol):
     The keyword flags each mark the rung that issued the call:
 
     ``effort`` carries the per-call reasoning override of a step-down retry
-    (see :meth:`_Ladder._retry_lower_effort`). Not None also MARKS this call as
-    that retry, which is what bounds it to one: the step-down is only ever
-    offered to a call that has not already taken it.
+    (see :meth:`_Ladder._retry_lower_effort`), or the higher output ceiling of
+    :meth:`_Ladder._retry_raised_ceiling`. Not None also MARKS this call as
+    that retry, which is what bounds it to one: both are only ever offered to a
+    call that carries neither.
 
     ``recover`` is the same idea for the unparseable path: False marks a call
-    that IS a recovery, so it may not start another. Set only by
-    :meth:`_Ladder._retry_without_schema`, which is the second and last level.
+    that IS a recovery, so it may not start another, nor be retried above the
+    default ceiling. Set by :meth:`_Ladder._retry_without_schema`, which is the
+    second and last level, and by the raised-ceiling and fallback-model calls.
 
     ``escalate_to`` names the fallback model this one call should run on. Set
     only by :meth:`_Ladder._escalate_model`; it reaches the adapter as
@@ -361,6 +371,8 @@ class _Ladder:
         effort: dict[str, Any] | None,
         escalate_to: str | None,
         slice_hunks: bool = False,
+        elapsed: float = 0.0,
+        recover: bool = True,
     ) -> _LensOutcome:
         """Work the truncation ladder for one cut-off lens call.
 
@@ -384,12 +396,17 @@ class _Ladder:
         None, decided by the caller because only it holds the right denominator.
 
         The rungs, in order: shrink the payload (:meth:`_review_split`) when the
-        answer outgrew the ceiling, step the thinking down
-        (:meth:`_retry_lower_effort`) when the reasoning did — and split at that
+        answer outgrew the ceiling; when the reasoning did, raise a ceiling that
+        was only lgtmaybe's default (:meth:`_retry_raised_ceiling`), then step the
+        thinking down (:meth:`_retry_lower_effort`) — and split at that
         lower effort if the step-down's answer then outgrew it — and only then
         change the model
         (:meth:`_escalate_model`) — which says nothing about the failure, so it
         goes last and is spent by the whole batch rather than by each piece.
+
+        *elapsed* is how long the cut call took, in seconds. *recover* False marks
+        a call that is itself a recovery, which is never raised: its lens may
+        already have spent that retry.
         """
         if exhausted is not None:
             # The ceiling went on thinking, not on findings: shrinking the
@@ -411,6 +428,13 @@ class _Ladder:
                 # the primary has already failed at. The caller that
                 # offered the step-down decides what follows it.
                 return completed, exhausted
+            if recover and run.cfg.retry_raised_ceiling:
+                raised, raised_reason = self._retry_raised_ceiling(
+                    messages, response_format, batch_num, lens, exhausted, run, elapsed
+                )
+                completed = completed + raised
+                if raised_reason is None:
+                    return completed, None
             retried, retry_reason = self._retry_lower_effort(
                 messages, response_format, batch_num, lens, exhausted, run, on_oversized
             )
@@ -626,6 +650,60 @@ class _Ladder:
         reason = _PiecesReason(last)
         reason.retry = retry
         return findings, reason
+
+    def _retry_raised_ceiling(
+        self,
+        messages: list[Message],
+        response_format: type[ReviewResult] | None,
+        batch_num: int,
+        lens: _Lens,
+        reason: str,
+        run: _Run,
+        elapsed: float,
+    ) -> _LensOutcome:
+        """Re-run one lens once above the default output ceiling, at its own effort.
+
+        The token counts cannot tell thinking that fills any ceiling from
+        thinking that outgrew this one. When lgtmaybe chose the ceiling, it tries
+        the second reading first: lowering the effort changes how the user asked
+        the model to review, more room does not. Measured:
+        docs/explanation/recovery-evidence.md, "Raising Our Own Ceiling".
+
+        The adapter answers None for a ceiling the user configured, so that one is
+        never exceeded. The retry carries ``effort``, which stops it from working
+        the ladder itself, and ``recover=False``, so an unparseable reply starts no
+        re-ask of its own. Any failure (cut again, refused, timed out) returns
+        *reason*, and the step-down follows. This rung is skipped when the
+        deadline or the token budget could not also hold that step-down.
+        """
+        recovery = self.recovery
+        if not isinstance(recovery, SupportsRaisedCeiling) or _skip_reason(run, lens) is not None:
+            return [], reason
+        offer = recovery.raise_output_ceiling()
+        if offer is None:
+            return [], reason
+        default_ceiling, raised = offer
+        if (
+            run.deadline_at is not None
+            and time.perf_counter() + elapsed * _RAISED_RETRY_TIME > run.deadline_at
+        ):
+            return [], reason
+        if run.budget_at is not None:
+            prompt = sum(count_tokens(message["content"]) for message in messages)
+            both_calls = 2 * prompt + raised["max_tokens"] + default_ceiling
+            if run.state.tokens_spent() + both_calls > run.budget_at:
+                return [], reason
+        _log.warning(
+            "retrying the lens once above the default output ceiling",
+            extra={"lens": lens.id, "batch": batch_num, "max_tokens": raised["max_tokens"]},
+        )
+        findings, error = self.reissue(
+            messages, response_format, batch_num, lens, effort=raised, recover=False, run=run
+        )
+        if error is not None:
+            return findings, reason
+        run.state.raised_ceiling.add(lens.id)
+        return findings, None
 
     def _retry_lower_effort(
         self,
@@ -945,6 +1023,7 @@ class _Ladder:
         on_oversized: _OnOversized | None,
         effort: dict[str, Any] | None,
         escalate_to: str | None,
+        recover: bool = True,
     ) -> _LensOutcome:
         """A lens call whose provider call raised: name it, record it, remedy it.
 
@@ -965,6 +1044,7 @@ class _Ladder:
         #   adapter already made that judgement to decide its own retries;
         #   re-deriving it here from the message text would be a second copy
         #   of the rule, drifting from the first.
+        elapsed = time.perf_counter() - started
         reason: str = _error_reason(exc)
         if not isinstance(exc, ProviderTruncated | ProviderInputTooLarge) and not is_unrecoverable(
             exc
@@ -973,7 +1053,7 @@ class _Ladder:
             # acts on, so it is marked as such — see _PayloadReason.
             mark = _PayloadReason if isinstance(exc, ProviderWallTimeout) else _RetryableReason
             reason = mark(reason)
-        profiler.record_error(lens.id, batch_num, time.perf_counter() - started, exc, reason)
+        profiler.record_error(lens.id, batch_num, elapsed, exc, reason)
         _log.warning(
             "review call failed",
             extra={"lens": lens.id, "reason": reason},
@@ -1015,6 +1095,8 @@ class _Ladder:
                 # smaller slice is guaranteed to help where for the other two
                 # it is a guess.
                 slice_hunks=isinstance(exc, ProviderInputTooLarge),
+                elapsed=elapsed,
+                recover=recover,
             )
         return [], reason
 
@@ -1093,6 +1175,7 @@ class _Ladder:
         on_oversized: _OnOversized | None,
         effort: dict[str, Any] | None,
         escalate_to: str | None,
+        recover: bool = True,
     ) -> _LensOutcome:
         """A reply whose body stopped mid-answer though the route called it finished.
 
@@ -1159,6 +1242,8 @@ class _Ladder:
             on_oversized=on_oversized,
             effort=effort,
             escalate_to=escalate_to,
+            elapsed=elapsed,
+            recover=recover,
         )
 
 

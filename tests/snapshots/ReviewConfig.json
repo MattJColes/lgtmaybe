@@ -972,6 +972,11 @@
       "title": "Resolve Fixed",
       "type": "boolean"
     },
+    "retry_raised_ceiling": {
+      "default": false,
+      "title": "Retry Raised Ceiling",
+      "type": "boolean"
+    },
     "retry_without_schema": {
       "default": true,
       "title": "Retry Without Schema",

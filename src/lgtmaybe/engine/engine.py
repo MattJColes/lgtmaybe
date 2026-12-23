@@ -1466,6 +1466,7 @@ class LLMReviewEngine:
                 on_oversized=on_oversized,
                 effort=effort,
                 escalate_to=escalate_to,
+                recover=recover,
             )
         elapsed = time.perf_counter() - started
         ladder._note_answering_model(result, lens, run)
@@ -1500,6 +1501,7 @@ class LLMReviewEngine:
                 on_oversized=on_oversized,
                 effort=effort,
                 escalate_to=escalate_to,
+                recover=recover,
             )
         findings = _stamp_and_bound(findings, lens, run)
         profiler.record_result(
@@ -1655,6 +1657,7 @@ def _summarise(
             failed_calls=failed_calls,
             failed_lenses=failed_lenses,
             split_batches=len(state.split_batches),
+            raised_ceiling=sorted(state.raised_ceiling),
             stepped_down=sorted(state.stepped_down),
             reasoning_off=sorted(state.reasoning_off),
             escalated=dict(state.escalated),

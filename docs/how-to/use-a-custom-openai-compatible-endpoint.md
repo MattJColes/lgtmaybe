@@ -68,6 +68,9 @@ defaults as ollama:
   [Slow models and timeouts](run-locally.md#slow-models-and-timeouts));
 - the same default output ceiling of 16384 tokens per call.
 
+Set `retry_raised_ceiling: true` to retry once at 49,152 tokens when thinking
+fills the default cap. It is off by default and never raises a cap you set.
+
 For a fast hosted endpoint like DeepSeek, you can lower the timeout with
 `--timeout` (or `timeout:` in config).
 

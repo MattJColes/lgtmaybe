@@ -39,6 +39,7 @@ from lgtmaybe.core.models import (
 from lgtmaybe.core.ports import Message, ProviderTruncated
 from lgtmaybe.engine import LLMReviewEngine, clear_interrupt, request_interrupt
 from lgtmaybe.engine.engine import ReviewIncompleteError
+from lgtmaybe.providers.factory import build_provider
 from lgtmaybe.providers.litellm_provider import _EFFORT_FLOOR, LiteLLMProvider
 from tests.fakes import FakeProvider, RecoveringFakeProvider
 
@@ -1253,3 +1254,130 @@ def test_split_pieces_carry_their_own_blocks_not_the_batchs(
     spec_piece = next(d for d in ones if "===SPEC_START===" in d)
     spec_block = spec_piece.split("===SPEC_START===")[1].split("===SPEC_END===")[0]
     assert "two.py" in spec_block
+
+
+class _ThinksPastTheDefaultCeiling(RecoveringFakeProvider):
+    """Needs more than the default 16,384 tokens, and answers when it gets them.
+
+    The recovery steps are the REAL adapter's, built by the factory with nothing
+    configured but the route, so the seam between the two is under test."""
+
+    def __init__(self, needs: int, provider: Provider, **configured: Any) -> None:
+        super().__init__()
+        self._needs = needs
+        self._adapter = build_provider(
+            provider, "some/thinker", api_base="http://x/v1", **configured
+        )
+        self.sent: list[tuple[int, str | None]] = []
+
+    def raise_output_ceiling(self) -> tuple[int, dict[str, Any]] | None:
+        return self._adapter.raise_output_ceiling()
+
+    def lower_reasoning_effort(self) -> dict[str, Any] | None:
+        return {"reasoning_effort": "low"}
+
+    def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+        ceiling = opts.get("max_tokens", self._adapter.default_opts["max_tokens"])
+        effort = opts.get("reasoning_effort")
+        self.sent.append((ceiling, effort))
+        if effort == "low" or ceiling >= self._needs:
+            return ProviderResult(
+                text=_finding_json("one.py", "first_change = os.getcwd()"),
+                input_tokens=10,
+                output_tokens=10,
+            )
+        raise ProviderTruncated(_CEILING, text="", reasoning_tokens=ceiling, output_tokens=ceiling)
+
+
+def test_the_default_skips_the_cost_of_a_larger_retry() -> None:
+    provider = _ThinksPastTheDefaultCeiling(30_000, Provider.openrouter)
+
+    LLMReviewEngine(provider).review(_ctx(_ONE_FILE_ONE_HUNK, ["one.py"]), _cfg())
+
+    assert provider.sent == [(16384, None), (16384, "low")]
+
+
+def _review_thinker(provider: _ThinksPastTheDefaultCeiling) -> tuple[list[str], str]:
+    findings, summary = LLMReviewEngine(provider).review(
+        _ctx(_ONE_FILE_ONE_HUNK, ["one.py"]), _cfg(retry_raised_ceiling=True)
+    )
+    return [f.title for f in findings], summary
+
+
+@pytest.mark.parametrize("route", [Provider.openai_compatible, Provider.openrouter])
+def test_a_cut_at_the_default_ceiling_is_retried_higher_at_the_same_effort(
+    route: Provider,
+) -> None:
+    provider = _ThinksPastTheDefaultCeiling(30_000, route)
+
+    titles, summary = _review_thinker(provider)
+
+    assert provider.sent == [(16384, None), (49152, None)]
+    assert titles == ["unchecked value in one.py"]
+    assert "higher `max_tokens`" in summary
+    assert "lower `reasoning_effort`" not in summary
+
+
+def test_thinking_that_fills_the_raised_ceiling_too_steps_down() -> None:
+    provider = _ThinksPastTheDefaultCeiling(200_000, Provider.openrouter)
+
+    titles, summary = _review_thinker(provider)
+
+    assert provider.sent == [(16384, None), (49152, None), (16384, "low")]
+    assert titles == ["unchecked value in one.py"]
+    assert "lower `reasoning_effort`" in summary
+    assert "higher `max_tokens`" not in summary
+
+
+def test_a_configured_ceiling_is_never_raised() -> None:
+    provider = _ThinksPastTheDefaultCeiling(30_000, Provider.openrouter, max_tokens=16384)
+
+    _review_thinker(provider)
+
+    assert provider.sent == [(16384, None), (16384, "low")]
+
+
+def test_ollama_is_never_raised_past_the_window_its_prompt_shares() -> None:
+    provider = _ThinksPastTheDefaultCeiling(30_000, Provider.ollama)
+
+    _review_thinker(provider)
+
+    assert provider.sent == [(16384, None), (16384, "low")]
+
+
+class _AnswersInProse(_ThinksPastTheDefaultCeiling):
+    """Cut at every default-ceiling call, and never finds the findings shape at
+    the step named by *prose_at*, a ``(max_tokens, effort)`` pair."""
+
+    def __init__(self, prose_at: tuple[int, str | None]) -> None:
+        super().__init__(10**6, Provider.openrouter)
+        self._prose_at = prose_at
+
+    def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+        if not opts.get("defer_truncation"):  # the reformat call, not a lens call
+            return ProviderResult(text="still prose", input_tokens=1, output_tokens=1)
+        ceiling = opts.get("max_tokens", 16384)
+        if (ceiling, opts.get("reasoning_effort")) == self._prose_at:
+            self.sent.append(self._prose_at)
+            return ProviderResult(text="Looks fine to me.", input_tokens=1, output_tokens=1)
+        return super().complete(messages, model, **opts)
+
+
+def test_an_unparseable_raised_reply_goes_straight_to_the_step_down() -> None:
+    provider = _AnswersInProse(prose_at=(49152, None))
+
+    titles, _ = _review_thinker(provider)
+
+    assert provider.sent == [(16384, None), (49152, None), (16384, "low")]
+    assert titles == ["unchecked value in one.py"]
+
+
+def test_the_schemaless_re_ask_after_a_step_down_is_not_raised_again() -> None:
+    """That re-ask carries no effort, so it looks like a first call. The lens
+    has already paid for its one raised retry."""
+    provider = _AnswersInProse(prose_at=(16384, "low"))
+
+    with pytest.raises(ReviewIncompleteError):
+        _review_thinker(provider)
+
+    assert provider.sent.count((49152, None)) == 1

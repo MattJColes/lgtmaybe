@@ -406,8 +406,10 @@ docstrings.
   ladder; `ProviderInputTooLarge` takes the same split. **Do not re-split
   them:** which fires is a fact about the route, not the failure. The rung
   depends on the cause, on the user's model: `_review_split` when the
-  **answer** outgrew the ceiling; `_retry_lower_effort` when the **thinking**
-  did (one graded step down, then one call with reasoning off; a step-down
+  **answer** outgrew the ceiling; when the **thinking** did,
+  `_retry_raised_ceiling` (opt-in via `retry_raised_ceiling`, one retry at 49,152 above our
+  default, never a configured `max_tokens` or ollama), then
+  `_retry_lower_effort` (one graded step down, then one call with reasoning off; a step-down
   whose answer then outgrows the ceiling splits at that lower effort). **Escalation
   is last:** only after those fail does `recovery._Ladder._escalate_model` re-run once on
   `fallback_model`, per batch never per split piece, because a new model

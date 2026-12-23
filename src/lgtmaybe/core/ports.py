@@ -397,6 +397,15 @@ class SupportsRecovery(Protocol):
         ...
 
 
+@runtime_checkable
+class SupportsRaisedCeiling(Protocol):
+    """Optional even for adapters that implement SupportsRecovery."""
+
+    def raise_output_ceiling(self) -> tuple[int, dict[str, Any]] | None:
+        """The usual output cap and the larger retry's options, if available."""
+        ...
+
+
 class ReviewEngine(Protocol):
     """Port: turn a PR context + config into findings and a summary."""
 

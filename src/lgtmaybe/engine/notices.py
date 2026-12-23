@@ -91,6 +91,8 @@ class _NoticeState:
     # Lenses that answered only once reasoning was switched off — the rung below
     # `stepped_down`, and a different claim about where the findings came from.
     reasoning_off: list[str] = field(default_factory=list)
+    # Lenses that answered only above lgtmaybe's default output ceiling.
+    raised_ceiling: list[str] = field(default_factory=list)
     # Matched spec roots none of whose files fit the spec budget, and whether
     # the spec lens ran at all (against the specs that did fit).
     spec_unfit: list[str] = field(default_factory=list)
@@ -220,6 +222,15 @@ def _build_notices(state: _NoticeState) -> list[str]:
             "(timed out, or ran past the `max_tokens` ceiling) and "
             f"{was} reviewed in smaller pieces instead. Consider a lower "
             "`max_input_tokens`, a higher `max_tokens`, or a faster model."
+        )
+    if state.raised_ceiling:
+        count = len(state.raised_ceiling)
+        listed = ", ".join(f"`{lens}`" for lens in state.raised_ceiling)
+        notices.append(
+            f"🧠 {count} lens{_plural(count, many='es')} spent the whole default "
+            f"`max_tokens` ceiling on reasoning and was re-run once with a higher "
+            f"`max_tokens` ({listed}). Set a higher `max_tokens` yourself to make that "
+            "the first attempt rather than the second."
         )
     if state.stepped_down:
         count = len(state.stepped_down)

@@ -161,6 +161,34 @@ outgrew this one.
 - **WHEN** a lens call fails for any other reason (quota, bad key, unparseable)
 - **THEN** no split happens, because nothing suggests the payload was the problem
 
+### Requirement: An optional retry gives reasoning more room
+
+The engine SHALL retry a lens once at a higher ceiling before lowering effort
+only if `retry_raised_ceiling` is enabled (default off), the adapter supports
+it and reasoning filled the default output cap. It SHALL NOT raise a configured
+cap or ollama's, change model or effort, or skip the deadline, token budget
+and interrupt checks. Other adapters keep their existing recovery steps.
+<!-- anchor: engine.raised-ceiling -->
+
+#### Scenario: the higher ceiling fits
+- **WHEN** the retry answers
+- **THEN** its findings join the review, no effort is lowered, and the summary
+  names the lens and suggests a higher `max_tokens`
+
+#### Scenario: the higher ceiling does not help
+- **WHEN** the retry is cut again, refused, unparseable or times out
+- **THEN** the step-down below runs. One attempt raises a call at most once and
+  never raises a recovery re-ask; a rescue re-run starts the ladder again
+
+#### Scenario: the user chose the ceiling
+- **WHEN** `max_tokens` is configured, `0` included
+- **THEN** no call goes above it, and the step-down is the first remedy
+
+#### Scenario: the review is near a limit
+- **WHEN** four times the cut call's duration would pass the deadline, or the
+  remaining budget cannot cover both prompts and both output ceilings
+- **THEN** the higher ceiling is skipped, so the step-down keeps its turn
+
 ### Requirement: A reasoning-bound truncation is retried once at a lower effort
 
 Only reasoning-bound truncations SHALL retry once at the nearest lower

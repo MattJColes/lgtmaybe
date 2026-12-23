@@ -42,6 +42,16 @@ engine.reasoning-ceiling:
     has: { field: name, regex: '^_reasoning_exhausted_reason$' }
   files: [src/lgtmaybe/engine/**/*.py]
 
+engine.raised-ceiling:
+  - rule:
+      kind: function_definition
+      has: { field: name, regex: '^_retry_raised_ceiling$' }
+    files: [src/lgtmaybe/engine/**/*.py]
+  - rule:
+      kind: function_definition
+      has: { field: name, regex: '^raise_output_ceiling$' }
+    files: [src/lgtmaybe/providers/**/*.py]
+
 engine.reasoning-step-down:
   - rule:
       kind: function_definition

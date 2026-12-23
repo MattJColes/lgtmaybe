@@ -119,6 +119,9 @@ class _RunState:
     # Batches an oversized-payload failure (wall timeout or output ceiling)
     # forced us to review in smaller pieces.
     split_batches: set[int] = field(default_factory=set)
+    # Lenses that answered only above lgtmaybe's default output ceiling (see
+    # _retry_raised_ceiling). Keyed by lens like `stepped_down` below.
+    raised_ceiling: set[str] = field(default_factory=set)
     # Lenses that only answered after their reasoning effort was stepped down
     # (see _retry_lower_effort). Keyed by lens so the notice counts lenses,
     # not calls — the same lens stepping down in two batches is one fact

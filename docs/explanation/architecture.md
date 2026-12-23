@@ -539,16 +539,19 @@ measurements behind these rules are in
 
 - **A second model is the last remedy for a
     [truncation](../reference/glossary.md#truncation), not the first.** A
-    truncated lens has two remedies that stay on the model you chose:
+    truncated lens has remedies that stay on the model you chose:
 
     - shrink the payload (the split above) when the *answer* outgrew the
       output ceiling;
-    - lower `reasoning_effort` when the *thinking* did. If the lower setting
+    - when the *thinking* did and `retry_raised_ceiling` is on, retry once if
+      the ceiling was lgtmaybe's own default (see
+      [Raising our own ceiling](recovery-evidence.md#raising-our-own-ceiling));
+    - then lower `reasoning_effort`. If the lower setting
       also spends the ceiling on thinking, one more call runs with reasoning
       switched off (`disable_reasoning`). Some models treat effort as an on or
       off switch, so a lower setting alone changes nothing.
 
-    Both are cheap, and both act on what the token counts say went wrong.
+    All of them act on what the token counts say went wrong.
     Switching to `fallback_model` says nothing about the failure. It re-sends
     the same request at the same ceiling and hopes a second model finishes it.
     So it runs only after the targeted remedy has failed. It runs once for the

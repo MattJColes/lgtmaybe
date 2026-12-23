@@ -50,6 +50,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `repair_unparseable` | boolean | No | `True` | Repair Unparseable |
 | `request` | RequestConfig | No | `{'timeout': None, 'temperature': 0.0, 'max_tokens': None, 'reasoning_effort': None, 'num_ctx': None}` |  |
 | `resolve_fixed` | boolean | No | `True` | Resolve Fixed |
+| `retry_raised_ceiling` | boolean | No | `False` | Retry Raised Ceiling |
 | `retry_without_schema` | boolean | No | `True` | Retry Without Schema |
 | `risk` | RiskConfig | No | `{'enabled': True, 'core_paths': []}` |  |
 | `spec_paths` | list[string] | No | `[]` | Spec Paths |
@@ -1172,6 +1173,11 @@ The canonical machine-readable schemas. These are the source of truth for provid
     "resolve_fixed": {
       "default": true,
       "title": "Resolve Fixed",
+      "type": "boolean"
+    },
+    "retry_raised_ceiling": {
+      "default": false,
+      "title": "Retry Raised Ceiling",
       "type": "boolean"
     },
     "retry_without_schema": {
