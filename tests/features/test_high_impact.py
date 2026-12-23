@@ -69,6 +69,27 @@ def _provider(**overrides: object) -> FakeProvider:
     )
 
 
+class TestModelChoice:
+    """The section can run on its own model without moving the rest of the review."""
+
+    def test_uses_high_impact_model_when_set(self) -> None:
+        cfg = ReviewConfig(
+            provider=Provider.ollama, model="llama3", high_impact_model="bigger-reasoner"
+        )
+        provider = _provider()
+
+        build_high_impact(_CTX, cfg, provider)
+
+        assert [call["model"] for call in provider.calls] == ["bigger-reasoner"]
+
+    def test_falls_back_to_the_review_model(self) -> None:
+        provider = _provider()
+
+        build_high_impact(_CTX, _CFG, provider)
+
+        assert [call["model"] for call in provider.calls] == ["llama3"]
+
+
 class TestPathSignals:
     """The deterministic floor: what a reviewer is told regardless of the model."""
 

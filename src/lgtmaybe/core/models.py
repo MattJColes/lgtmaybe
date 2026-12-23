@@ -1357,6 +1357,10 @@ class ReviewConfig(_Strict):
     # file is named even when the model says nothing about it. Best-effort.
     # Default on; set false to drop the section and its call.
     high_impact: bool = True
+    # Model used for the High Impact Areas call. None falls back to `model`. The
+    # section is one call per overview, so a stronger model here costs far less
+    # than moving the whole review to it. Same provider/credentials as `model`.
+    high_impact_model: str | None = None
     # Risk of change: a deterministic low/medium/high/critical verdict with its
     # reasons, on the summary line, in the change overview and (with
     # `pr_labels`) as a `risk/<level>` label. See `RiskConfig`.

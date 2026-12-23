@@ -30,6 +30,7 @@ The user-facing configuration model. Fields map directly to `.lgtmaybe.yml` keys
 | `feature_completeness` | boolean | No | `True` | Feature Completeness |
 | `finding_rules` | list[FindingRule] | No | `[]` | Finding Rules |
 | `high_impact` | boolean | No | `True` | High Impact |
+| `high_impact_model` | string / null | No | `null` | High Impact Model |
 | `ignore_fingerprints` | list[string] | No | `[]` | Ignore Fingerprints |
 | `incremental` | boolean / null | No | `null` | Incremental |
 | `language` | string / null | No | `null` | Language |
@@ -1038,6 +1039,18 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "default": true,
       "title": "High Impact",
       "type": "boolean"
+    },
+    "high_impact_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "High Impact Model"
     },
     "ignore_fingerprints": {
       "items": {
