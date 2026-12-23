@@ -205,6 +205,18 @@ class TestToggles:
         assert "### **High Impact Areas**" not in body
         assert _schemas(provider) == Counter([DescribeResult, DiagramResult])
 
+    def test_high_impact_model_moves_only_its_own_call(self) -> None:
+        provider = _provider()
+        cfg = _CFG.model_copy(update={"high_impact_model": "bigger-reasoner"})
+
+        build_overview(_CTX, cfg, provider)
+
+        assert {c["opts"]["response_format"]: c["model"] for c in provider.calls} == {
+            DescribeResult: "llama3",
+            HighImpactResult: "bigger-reasoner",
+            DiagramResult: "llama3",
+        }
+
 
 class TestDegradedSections:
     def test_an_unparseable_description_leaves_a_visible_line(self) -> None:

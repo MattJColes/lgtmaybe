@@ -146,6 +146,10 @@ inputs:
     description: "Include the High Impact Areas section in the change overview: the changes a reviewer must not miss — infrastructure, security posture, production-outage risk, data migrations, backups and recovery, compatibility, observability, dependencies, cost, and compliance. Deterministic path signals ground the model and also floor the output, so a sensitive file is named even when the model says nothing about it. On by default; set to false to drop the section and its model call."
     required: false
     default: ""
+  high_impact_model:
+    description: "Model for the High Impact Areas section of the change overview. Defaults to model; point it at a stronger model to assess impact without moving the whole review to it."
+    required: false
+    default: ""
   risk:
     description: "Assess each PR's risk of change — low, medium, high or critical — from how many files import each changed file, the High Impact path signals, change size, and code changed without tests. Deterministic, no model call: the level and its top reason ride the review summary line, a hidden lgtmaybe-risk marker a workflow can read, the change overview, and (with pr_labels) a risk/<level> label. On by default; set to false to turn it off."
     required: false
@@ -310,6 +314,7 @@ runs:
         INPUT_PRESET: ${{ inputs.preset }}
         INPUT_FALLBACK_MODEL: ${{ inputs.fallback_model }}
         INPUT_REFLECT_MODEL: ${{ inputs.reflect_model }}
+        INPUT_HIGH_IMPACT_MODEL: ${{ inputs.high_impact_model }}
         INPUT_LANGUAGE: ${{ inputs.language }}
         INPUT_TRIAGE_MODEL: ${{ inputs.triage_model }}
         INPUT_API_KEY: ${{ inputs.api_key }}

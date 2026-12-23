@@ -359,6 +359,7 @@ review question for the model, such as security or correctness. The
 | `auto_diagram` | `true` | On an opened, reopened, pushed-to or retargeted PR, post or refresh the change overview comment. Set `false` to opt out of the whole comment |
 | `auto_describe` | `true` | Head the change overview with a structured description (title, change type, summary, per-file walkthrough, intent check). Set `false` to drop the section; `/describe` still works |
 | `high_impact` | `true` | Include the High Impact Areas section: infrastructure, security posture, outage risk, data migrations, backups and recovery, compatibility, observability, dependencies, cost, and compliance. Set `false` to drop the section and its model call |
+| `high_impact_model` | `model` | Model for the High Impact Areas section. Point it at a stronger model without moving the whole review to it |
 | `risk` | `true` | Rate the PR's risk of change (low/medium/high/critical) from importer counts, sensitive paths, size, and untested code. Deterministic, no model call. Shown on the summary line, in the overview, as a hidden `lgtmaybe-risk` marker, and (with `pr_labels`) as a `risk/<level>` label |
 | `pr_labels` | `false` | Attach derived labels: `review-effort/1-5`, `possible-security-issue`, `consider-splitting`, and `risk/<level>`. Best-effort, no extra model calls |
 | `fail_on` | off | Merge-gate threshold (`info`/`low`/`medium`/`high`/`critical`). Creates a `lgtmaybe` Check Run that **fails** when any finding is at or above this severity, or when the review is incomplete. Every review then covers the whole PR. See [Gate merges on findings](#gate-merges-on-findings) |
@@ -615,7 +616,7 @@ It tracks the newest release of that major version. To pin the action
 exactly, use a full version tag:
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.10.0 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.11.0 # x-release-please-version
 ```
 
 The action's default `image` is the floating `ghcr.io/mattjcoles/lgtmaybe:v4`. <!-- x-release-please-major -->
@@ -623,9 +624,9 @@ Pinning the tag alone therefore still runs the newest container of that major
 version. To pin the reviewer too, set the image to the matching version tag (no `v` prefix):
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.10.0 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.11.0 # x-release-please-version
 with:
-  image: ghcr.io/mattjcoles/lgtmaybe:4.10.0 # x-release-please-version
+  image: ghcr.io/mattjcoles/lgtmaybe:4.11.0 # x-release-please-version
   # ...provider, model, api_key as usual
 ```
 

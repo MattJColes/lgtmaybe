@@ -85,6 +85,8 @@ def run_shadow_checks(
                 "categories": [],
                 "extra_lenses": [lens],
                 "co_change": [],
+                # Only the delivered summary shows risk, and each scan reads the workspace.
+                "risk": cfg.risk.model_copy(update={"enabled": False}),
                 "static_analysis": cfg.static_analysis.model_copy(update={"enabled": False}),
             }
         )
