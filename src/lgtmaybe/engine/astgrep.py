@@ -595,9 +595,7 @@ def build_symbol_resolver(
                 inherited = [path for path in found if path in parents]
                 folders = {Path(path).parent for path in classes}
                 nearest = sorted(found, key=lambda path: Path(path).parent not in folders)
-                known = (
-                    classes[: _MAX_CANDIDATES - 1] + inherited if inherited else classes + nearest
-                )
+                known = classes[: _MAX_CANDIDATES - 1] + (inherited or nearest)
             found = known
         found = found[:_MAX_CANDIDATES]
         if found:

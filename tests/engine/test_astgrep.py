@@ -448,23 +448,33 @@ class TestClassQualifiedLookup:
         assert resolve is not None
         assert ("z_base.py" in resolve("Row.run")) is found
 
-    def test_a_method_declared_beside_its_type_is_found(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("packages", "expected"),
+        [
+            ("z", ["z/types.go", "z/run.go", "a0/job.go"]),
+            ("xyz", ["x/types.go", "y/types.go", "z/run.go"]),
+        ],
+    )
+    def test_a_method_declared_beside_its_type_is_found(
+        self, tmp_path: Path, packages: str, expected: list[str]
+    ) -> None:
         # Go declares a method outside its type, often in another file of the package.
         for i in range(5):
             (tmp_path / f"a{i}").mkdir()
             (tmp_path / f"a{i}" / "job.go").write_text(
                 f"package a{i}\nfunc (j *Job{i}) Run() {{}}\n", encoding="utf-8"
             )
-        (tmp_path / "z").mkdir()
-        (tmp_path / "z" / "types.go").write_text(
-            "package z\ntype Server struct { size int }\n", encoding="utf-8"
-        )
+        for package in packages:
+            (tmp_path / package).mkdir()
+            (tmp_path / package / "types.go").write_text(
+                f"package {package}\ntype Server struct {{ size int }}\n", encoding="utf-8"
+            )
         (tmp_path / "z" / "run.go").write_text(
             "package z\nfunc (s *Server) Run() {}\n", encoding="utf-8"
         )
         resolve = build_symbol_resolver(lambda: tmp_path)
         assert resolve is not None
-        assert resolve("Server.Run") == ["z/types.go", "z/run.go", "a0/job.go"]
+        assert resolve("Server.Run") == expected
 
 
 def test_a_class_is_searched_for_only_past_the_cap(tmp_path: Path) -> None:
