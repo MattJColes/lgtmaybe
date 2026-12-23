@@ -79,7 +79,7 @@ inputs:
     required: false
     default: ""
   reasoning_effort:
-    description: "Bound what a reasoning model spends thinking per call: none, minimal, low, medium, high, xhigh, or default. Leave empty to send nothing, so the route's own default applies. Use it when lens calls truncate or run long — max_tokens caps thinking and findings together and the model spends the thinking first, so raising the cap grows the reasoning rather than the answer."
+    description: "Bound what a reasoning model spends thinking per call: none, minimal, low, medium, high, xhigh, max, or default. Leave empty to send nothing, so the route's own default applies. Use it when lens calls truncate or run long — max_tokens caps thinking and findings together and the model spends the thinking first, so raising the cap grows the reasoning rather than the answer."
     required: false
     default: ""
   max_concurrency:

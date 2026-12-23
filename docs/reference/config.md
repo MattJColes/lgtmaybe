@@ -599,6 +599,7 @@ The canonical machine-readable schemas. These are the source of truth for provid
                 "medium",
                 "high",
                 "xhigh",
+                "max",
                 "default"
               ],
               "type": "string"

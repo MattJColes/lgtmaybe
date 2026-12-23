@@ -212,7 +212,9 @@ def litellm_model_string(provider: Provider, model: str) -> str:
 
 # The values OpenRouter's own `reasoning.effort` field accepts. Anything else
 # (litellm's `default`) is withheld and named, never translated to a nearby level.
-_OPENROUTER_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh"})
+_OPENROUTER_REASONING_EFFORTS = frozenset(
+    {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+)
 
 
 def dropped_params(provider: Provider, model: str, params: Iterable[str]) -> list[str]:
@@ -350,11 +352,13 @@ def _honour_param_support(
     so that is what gets sent, via ``extra_body``.
 
     Never both: OpenRouter 400s on ``reasoning`` beside ``reasoning_effort``, so
-    the object replaces the flat param where litellm drops it. An effort outside
-    OpenRouter's enum is withheld either way (litellm 1.105+ forwards it as-is).
+    the object replaces the flat param where litellm drops it, and always for
+    ``max``, which litellm rewrites to ``xhigh`` when it forwards the flat param.
+    An effort outside OpenRouter's enum is withheld either way (litellm 1.105+
+    forwards it as-is).
     """
     effort = opts.get("reasoning_effort") if provider is Provider.openrouter else None
-    if effort is not None and effort not in _OPENROUTER_REASONING_EFFORTS:
+    if effort is not None and (effort == "max" or effort not in _OPENROUTER_REASONING_EFFORTS):
         dropped = sorted({*dropped, "reasoning_effort"})
     configured = [name for name in dropped if name in opts]
     if effort is not None and "reasoning_effort" in configured:
@@ -542,6 +546,13 @@ def build_provider(
     # Same place, same reason, same fail-open rule: which rungs the step-down
     # may land on, resolved once here rather than on every retry.
     effort_levels, default_effort = declared_effort_capability(provider, model)
+    # OpenRouter lists these levels before LiteLLM knows the models (#1115).
+    if (
+        effort_levels is None
+        and provider is Provider.openrouter
+        and model in {"mistralai/mistral-5-flash", "mistralai/mistral-5-nano"}
+    ):
+        effort_levels = frozenset({"low", "high", "max"})
 
     client = LiteLLMProvider(
         model=resolved_model,
