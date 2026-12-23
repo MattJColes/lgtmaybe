@@ -102,7 +102,7 @@ against the worktree's top level, not the caller's directory.
 #### Scenario: Untracked files
 - **WHEN** either worktree mode sees untracked files
 - **THEN** include them as new-file patches respecting `.gitignore`, even though `git
-  diff` omits them. Branch mode sees committed history only.
+  diff` omits them. Branch mode reads its commit only, also for files requested later.
 
 #### Scenario: Empty comparison
 - **WHEN** the diff is empty
