@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.12.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.11.0...lgtmaybe-v4.12.0) (2026-12-23)
+
+
+### Features
+
+* **engine:** opt in to a larger retry before reducing thinking ([#1120](https://github.com/MattJColes/lgtmaybe/issues/1120)) ([1c7d017](https://github.com/MattJColes/lgtmaybe/commit/1c7d017de76e9632b8e737c1ec82b6096b72e29e))
+* **provider:** accept max reasoning effort ([#1118](https://github.com/MattJColes/lgtmaybe/issues/1118)) ([c8dbe35](https://github.com/MattJColes/lgtmaybe/commit/c8dbe3557fe792ec6b4145a643e218e96db0aa6f))
+
+
+### Bug Fixes
+
+* **reflect:** find a common method name in its own class ([#1114](https://github.com/MattJColes/lgtmaybe/issues/1114)) ([2c9e748](https://github.com/MattJColes/lgtmaybe/commit/2c9e748bc3a1903652629d9271749105d744a8ad))
+
 ## [4.11.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.10.0...lgtmaybe-v4.11.0) (2026-12-23)
 
 
