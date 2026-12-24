@@ -71,8 +71,17 @@ lgtmaybe 4.1.1 runs, which counts as a tie. DeepSeek v4.1 Flash gained 7
 points, from 62.0% to 69.2%, because it raised 17 fewer false positives.
 Swift-Qwen4 lost about 3 points, and Haiku left fewer clean changes alone.
 
-Swift-Qwen4 has since been rerun on lgtmaybe 4.12.0, so the local tables show
-that newer run.
+Swift-Qwen4 and DeepSeek v4.1 Flash have since been rerun on lgtmaybe 4.12.0, so
+the tables show those newer runs.
+
+**DeepSeek got much worse on large PRs.** It fell from 59.8% on 20 December to
+27.1% on 24 December. Many calls spent their whole output limit on reasoning.
+lgtmaybe retries those with reasoning off, and the retries return many weak
+findings.
+
+lgtmaybe 4.8.1 showed the same problem when we reran the largest case on
+24 December, so the new release is not the cause. OpenRouter may be sending
+requests to different hosts, but our results do not record the host.
 
 The newer long-horizon suite has different cases, so its scores do not compare
 with the older one.
@@ -122,23 +131,27 @@ well on that suite for less. The benchmark repository explains
 A model is listed here if its weights are closed, or if it is too big to run on a
 machine with 128 GB of memory.
 
-### Small Changes: Breadth v3.1 on lgtmaybe 4.8.1
+### Small Changes: Breadth v3.1
+
+DeepSeek ran on lgtmaybe 4.12.0, and the other models on 4.8.1.
 
 | Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass |
 |---|---:|---:|---:|---:|---:|---:|
 | `anthropic/claude-sonnet-5.5` | 77.1% | $0.10 † | 80.7% | 75.2% | 27 | 63.3% |
-| `anthropic/claude-haiku-5.5` | 68.3% | $0.0063 † | 75.9% | 66.7% | 38 | 46.7% |
-| `deepseek/deepseek-v4.1-flash-1214` | 67.2% | $0.0052 | 89.2% | 63.3% | 51 | 43.3% |
+| `deepseek/deepseek-v4.1-flash-1214` | 68.8% | $0.0015 † | 90.4% | 65.2% | 48 | 43.3% |
+| `anthropic/claude-haiku-5.5` | 68.3% | $0.0063 | 75.9% | 66.7% | 38 | 46.7% |
 | `openai/gpt-6-luna` | 63.1% | $0.0035 | 63.3% | 63.1% | 37 | 70.0% |
 
-### Larger Diffs: Long Horizon v4.1 on lgtmaybe 4.8.1
+### Larger Diffs: Long Horizon v4.1
+
+DeepSeek ran on lgtmaybe 4.12.0, and the other models on 4.8.1.
 
 | Model | Score | Handles large PRs | Test gaps caught | Est. cost / 1k lines | Recall | Precision | False positives |
 |---|---:|---|---:|---:|---:|---:|---:|
 | `anthropic/claude-sonnet-5.5` | 90.1% | Yes | 8/8 | $0.75 † | 85.0% | 91.9% | 3 |
 | `anthropic/claude-haiku-5.5` | 71.8% | No | 8/8 | $0.046 † | 67.5% | 73.0% | 10 |
-| `deepseek/deepseek-v4.1-flash-1214` | 59.8% | No | 8/8 | $0.065 | 82.5% | 55.9% | 26 |
 | `openai/gpt-6-luna` | 56.5% | No | 8/8 | $0.030 | 70.0% | 53.8% | 24 |
+| `deepseek/deepseek-v4.1-flash-1214` | 27.1% | No | 8/8 | $0.018 | 77.5% | 24.2% | 97 |
 
 Recall here covers the 32 implementation bugs and the 8 test gaps.
 
@@ -224,7 +237,7 @@ Small changes, on breadth v3.1:
 | Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass |
 |---|---:|---:|---:|---:|---:|---:|
 | Muse Glimmer 1.5 30B NVFP4 | 72.5% | $0.011 † | 80.1% | 70.8% | 33 | 63.3% |
-| `ukisai/Swift-Qwen4-35B-A3B` | 67.5% | $0.0015 † | 83.7% | 64.3% | 46 | 43.3% |
+| `ukisai/Swift-Qwen4-35B-A3B` | 67.5% | $0.0015 | 83.7% | 64.3% | 46 | 43.3% |
 
 Larger diffs, on long horizon v4.1:
 
@@ -324,7 +337,8 @@ The benchmark shows this pattern but not why the models behave this way.
 
 These results come from lgtmaybe 4.1.0 and 4.1.1 runs on 15 to 19 December 2026,
 and lgtmaybe 4.8.1 runs on 20 December 2026. The newer local runs used lgtmaybe
-4.9.3 on 22 December and 4.12.0 on 23 December 2026.
+4.9.3 on 22 December and 4.12.0 on 23 December 2026. DeepSeek v4.1 Flash was
+rerun on 4.12.0 on 24 December 2026.
 
 The
 [benchmark repository][bench] holds the live leaderboard,

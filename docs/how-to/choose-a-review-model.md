@@ -16,7 +16,8 @@ Pick something else when one thing matters more:
 | You want | Use | Trade-off |
 |---|---|---|
 | The most bugs found | Gemini 4 Neon | About ten times slower than Sonnet, and dearer |
-| The lowest cost | Claude Haiku 5.5 | Misses more bugs, so avoid it on large PRs |
+| A low cost | Claude Haiku 5.5 | Misses more bugs, so avoid it on large PRs |
+| The lowest cost, small PRs only | DeepSeek v4.1 Flash | Raises more false alarms, and floods large PRs with them |
 | Code kept on your machine | [Swift-Qwen4](#local-models) | Needs a GPU, and misses more bugs |
 
 Then try your choice on a few recent pull requests. Benchmarks cannot tell you how
@@ -30,6 +31,10 @@ a model performs on your codebase.
 | `anthropic/claude-sonnet-5.5` | 77.0% | 93.8% | $0.11 | Yes |
 | `anthropic/claude-haiku-5.5` | 67.2% | 88.8% | $0.0064 | No |
 | `deepseek/deepseek-v4.1-flash-1214` | 62.0% | 85.3% | $0.0040 | No |
+
+**Keep DeepSeek v4.1 Flash to small PRs.** The scores above are from older test
+suites. In our latest runs it tied Haiku on small changes, for about a quarter of
+the cost. On our largest test PR it left 60 to 94 comments per review.
 
 These model IDs are for [OpenRouter](review-with-openrouter.md). You can also run
 Gemini through [Vertex AI](review-with-vertex-wif.md):
