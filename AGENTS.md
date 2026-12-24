@@ -575,6 +575,10 @@ Maintainer setup: `docs/how-to/releasing.md`.
   regenerate after any docs edit.
 - **Benchmark scores in docs:** one score per model per suite, the median of
   its latest canonical run. Never show min–max ranges or spreads across runs.
+- **Never name a private computer.** Keep machine names, private network
+  hostnames and private IP addresses out of code, docs, OpenSpec files, commits
+  and PRs. Describe the hardware instead ("one 48 GB NVIDIA card") and use
+  `localhost` in example URLs.
 - **Local versus cloud models:** a model is local only when its weights are
   open source and a quantisation of 2 bits per weight or more fits in 128 GB of
   RAM (roughly 500B total parameters or fewer). Every other model is a cloud
@@ -583,6 +587,8 @@ Maintainer setup: `docs/how-to/releasing.md`.
   so a small open model measured through OpenRouter is still local. Docs that
   recommend models, such as `docs/how-to/choose-a-review-model.md`, group them
   this way.
+- **Model guide stays short:** `docs/how-to/choose-a-review-model.md` holds only
+  recommendations. Full results go in `docs/reference/model-benchmarks.md`.
 - **Docs prose** follows `docs/how-to/write-docs.md`: written for an engineer
   new to the project, short sentences, project terms linked to
   `docs/reference/glossary.md` (acronym tooltips in
