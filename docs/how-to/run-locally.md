@@ -83,7 +83,7 @@ compares them.
 
 Muse Glimmer 1.5 30B scores higher than Swift-Qwen4, but takes almost four times
 as long on large PRs. Consider it if most of your PRs are small. See the
-[local results](choose-a-review-model.md#local-models-on-lgtmaybe-4120).
+[local results](../reference/model-benchmarks.md#local-models-on-lgtmaybe-4120).
 
 **Set `reasoning_effort: high` for large diffs.** We ran the long-horizon
 v4.1 suite three times per setting on lgtmaybe 4.9.3. `high` scored best

@@ -5,7 +5,7 @@ description: Archived lgtmaybe 3.x and 2.8.5 model benchmark results, kept for h
 # Model Benchmark Archive
 
 These results are archived. Current guidance uses lgtmaybe 4.x and lives in
-[Choose a review model](../how-to/choose-a-review-model.md).
+[Model benchmark results](model-benchmarks.md).
 
 Do not compare scores between lgtmaybe 4.x, 3.x and 2.8.5. The suites, the
 scoring and the lgtmaybe version all differ.
