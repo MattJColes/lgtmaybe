@@ -3,7 +3,7 @@ Unchanged tests let reviewers verify missing coverage. Large files can double in
 
 ## What Changes
 - Enable discovery by default and cap each related-test block at 4,000 tokens.
-- Keep explicit opt-outs and compare the same Exodus cases.
+- Keep explicit opt-outs and compare the same benchmark cases.
 
 ## Capabilities
 ### Modified Capabilities

@@ -142,6 +142,7 @@ nav:
       - Configuration: reference/config.md
       - Profile output: reference/profile.md
       - Glossary: reference/glossary.md
+      - Model benchmark results: reference/model-benchmarks.md
       - Model benchmark archive: reference/model-benchmark-archive.md
       - Changelog: changelog.md
   - Explanation:
