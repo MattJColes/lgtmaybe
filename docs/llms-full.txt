@@ -575,8 +575,9 @@ Meta Muse Ember costs about the same and ties Haiku on small changes. It
 scores far higher on larger diffs, but litellm does not list it yet, so
 lgtmaybe cannot fit its context window or detect its features.
 
-**Choose Swift-Qwen4 to keep your code on your own machine.** It is the
-strongest [local model](#local-models) we tested.
+**Choose Swift-Qwen4 to keep your code on your own machine.** It is our
+default [local model](#local-models) because it stays fast on large PRs. Muse
+Glimmer 1.5 scores higher, but took almost four times as long on them.
 
 The Sonnet and Haiku examples use [OpenRouter](review-with-openrouter.md)
 and the Gemini example uses [Vertex AI](review-with-vertex-wif.md). We
@@ -614,6 +615,7 @@ The scores below combine precision, recall and review completeness. Compare
 them within each suite, separately from the real PR recall above. This summary
 uses the older suites, breadth v3 and long horizon v3, because they cover the
 most models. The [latest runs](#latest-runs-on-lgtmaybe-481) rerun five of them.
+The newest [local results](#local-models-on-lgtmaybe-4120) use lgtmaybe 4.12.0.
 
 | Need | Model | Small changes | Est. cost / small PR | Larger diffs | Est. cost / 1k lines |
 |---|---|---:|---:|---:|---:|
@@ -622,7 +624,8 @@ most models. The [latest runs](#latest-runs-on-lgtmaybe-481) rerun five of them.
 | Mid-price | `z-ai/glm-5.4` | 72.8% | $0.042 | 87.5% | $1.38 |
 | Low cost, best on small changes | `anthropic/claude-haiku-5.5` | 67.2% | $0.0064 | 88.8% | $0.077 |
 | Low cost, best on larger diffs | `meta/muse-ember` | 65.5% | $0.0059 | 98.0% | $0.086 |
-| Local | `ukisai/Swift-Qwen4-35B-A3B` | 65.5% | $0.0024 | 83.3% | $0.025 |
+| Local, fastest on large PRs | `ukisai/Swift-Qwen4-35B-A3B` | 65.5% | $0.0024 | 85.2% | $0.024 |
+| Local, highest scores | `meta-models/Muse-Glimmer-1.5-30B-NVFP4` | 69.3% | $0.011 | 96.9% | $0.21 |
 
 The two low-cost models cost about 3% of what Neon does. On small changes they
 miss more bugs and raise more false alarms. They stayed strong on the older
@@ -644,6 +647,9 @@ the two breadth suites share. Four models scored within a few points of their
 lgtmaybe 4.1.1 runs, which counts as a tie. DeepSeek v4.1 Flash gained 7
 points, from 62.0% to 69.2%, because it raised 17 fewer false positives.
 Swift-Qwen4 lost about 3 points, and Haiku left fewer clean changes alone.
+
+Swift-Qwen4 has since been rerun on lgtmaybe 4.12.0, so the local tables show
+that newer run.
 
 The newer long-horizon suite has different cases, so its scores do not compare
 with the older one.
@@ -680,9 +686,9 @@ model can differ by several points.
 ## How to Read the Costs
 
 Synthetic suite costs are rough estimates from OpenRouter list prices on 15
-December 2026, and on 20 December 2026 for the 4.8.1 runs. They never affect a
-score. Every model is priced this way, including local ones, so
-you can compare them.
+December 2026. Later runs use the latest price recorded by their run date.
+Prices never affect a score. Every model is priced this way, including local
+ones, so you can compare them.
 
 A dagger (†) marks best value: no other model in this guide scores at least as
 well on that suite for less. The benchmark repository explains
@@ -699,8 +705,8 @@ machine with 128 GB of memory.
 |---|---:|---:|---:|---:|---:|---:|
 | `anthropic/claude-sonnet-5.5` | 77.1% | $0.10 † | 80.7% | 75.2% | 27 | 63.3% |
 | `anthropic/claude-haiku-5.5` | 68.3% | $0.0063 † | 75.9% | 66.7% | 38 | 46.7% |
-| `deepseek/deepseek-v4.1-flash-1214` | 67.2% | $0.0052 † | 89.2% | 63.3% | 51 | 43.3% |
-| `openai/gpt-6-luna` | 63.1% | $0.0035 † | 63.3% | 63.1% | 37 | 70.0% |
+| `deepseek/deepseek-v4.1-flash-1214` | 67.2% | $0.0052 | 89.2% | 63.3% | 51 | 43.3% |
+| `openai/gpt-6-luna` | 63.1% | $0.0035 | 63.3% | 63.1% | 37 | 70.0% |
 
 ### Larger Diffs: Long Horizon v4.1 on lgtmaybe 4.8.1
 
@@ -727,7 +733,7 @@ Recall here covers the 32 implementation bugs and the 8 test gaps.
 | `z-ai/glm-5.4` | 72.8% | $0.042 † | 77.1% | 71.7% | 26 | 70.6% | 4.1.1 |
 | `google/gemini-4-carbon` | 69.0% | $0.19 | 91.6% | 65.0% | 42 | 52.9% | 4.1.0 |
 | `anthropic/claude-sonnet-5` | 68.8% | $0.11 | 47.0% | 79.6% | 10 | 64.7% | 4.1.0 |
-| `moonshotai/kimi-k3.1-pro` | 68.4% | $0.032 † | 77.1% | 66.3% | 33 | 58.8% | 4.1.0 |
+| `moonshotai/kimi-k3.1-pro` | 68.4% | $0.032 | 77.1% | 66.3% | 33 | 58.8% | 4.1.0 |
 | `anthropic/claude-haiku-5.5` | 67.2% | $0.0064 † | 71.1% | 66.3% | 33 | 52.9% | 4.1.1 |
 | `meta/muse-ember` | 65.5% | $0.0059 † | 77.1% | 63.2% | 39 | 70.6% | 4.1.0 |
 | `anthropic/claude-opus-5` | 64.5% | $0.29 | 88.0% | 60.7% | 48 | 52.9% | 4.1.0 |
@@ -785,20 +791,40 @@ A model is listed here if its weights are open and it fits in 128 GB of memory a
 2 bits per weight or more. Some were measured through OpenRouter, so a compressed
 copy on your own machine may score lower.
 
-### Local Models on lgtmaybe 4.8.1
+### Local Models on lgtmaybe 4.12.0
 
-| Suite | Score | Est. cost | Recall | Precision | False positives | Other |
-|---|---:|---:|---:|---:|---:|---|
-| Breadth v3.1 | 62.9% | $0.0013 / small PR † | 80.7% | 59.6% | 55 | Clean pass 40.0% |
-| Long horizon v4.1 | 66.0% | $0.013 / 1k lines † | 67.5% | 65.1% | 15 | Fails the large-PR check; test gaps 8/8 |
+On 23 December 2026 we ran both models on Basalt 0.11.0. Each had the same 48 GB
+NVIDIA card to itself and handled eight requests at once.
 
-Only `ukisai/Swift-Qwen4-35B-A3B` was rerun. It ran on the same server and
-settings as its lgtmaybe 4.1.1 run.
+Small changes, on breadth v3.1:
+
+| Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass |
+|---|---:|---:|---:|---:|---:|---:|
+| Muse Glimmer 1.5 30B NVFP4 | 72.5% | $0.011 † | 80.1% | 70.8% | 33 | 63.3% |
+| `ukisai/Swift-Qwen4-35B-A3B` | 67.5% | $0.0015 † | 83.7% | 64.3% | 46 | 43.3% |
+
+Larger diffs, on long horizon v4.1:
+
+| Model | Score | Handles large PRs | Test gaps caught | Est. cost / 1k lines | Recall | Precision | False positives |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Muse Glimmer 1.5 30B NVFP4 | 72.4% | No | 8/8 | $0.16 † | 82.5% | 70.2% | 14 |
+| `ukisai/Swift-Qwen4-35B-A3B` | 69.4% | No | 7/8 | $0.012 † | 70.0% | 68.2% | 14 |
+
+Time on that card:
+
+| Model | Median small review | Small suite | Median large review | Large suite | Output speed, small / large |
+|---|---:|---:|---:|---:|---:|
+| Muse Glimmer 1.5 30B NVFP4 | 8 s | 39 min | 585 s | 2 h 32 min | 299 / 299 tok/s |
+| `ukisai/Swift-Qwen4-35B-A3B` | 9 s | 49 min | 156 s | 44 min | 793 / 711 tok/s |
+
+Muse generates tokens more slowly. On small changes it also writes 3.3 times
+fewer of them, so it finishes sooner. On large PRs it writes 1.5 times more.
 
 ### Small Changes on Local Models
 
 | Model | Score | Est. cost / small PR | Recall | Precision | False positives | Clean pass | lgtmaybe |
 |---|---:|---:|---:|---:|---:|---:|---|
+| `meta-models/Muse-Glimmer-1.5-30B-NVFP4` | 69.3% | $0.011 † | 79.5% | 67.0% | 34 | 64.7% | 4.1.1 |
 | `ukisai/Swift-Qwen4-35B-A3B` | 65.5% | $0.0024 † | 86.7% | 61.7% | 46 | 41.2% | 4.1.1 |
 | `z-ai/glm-5.3-flash` | 63.7% | $0.0017 † | 72.3% | 63.3% | 36 | 47.1% | 4.1.0 |
 | `qwen/qwen3.8-27b` | 61.9% | $0.026 | 69.9% | 63.9% | 33 | 64.7% | 4.1.0 |
@@ -814,7 +840,8 @@ settings as its lgtmaybe 4.1.1 run.
 
 | Model | Score | Est. cost / 1k lines | Recall | Precision | False positives |
 |---|---:|---:|---:|---:|---:|
-| `ukisai/Swift-Qwen4-35B-A3B` | 83.3% | $0.025 † | 100.0% | 80.0% | 8 |
+| `meta-models/Muse-Glimmer-1.5-30B-NVFP4` | 96.9% | $0.21 | 96.9% | 96.9% | 1 |
+| `ukisai/Swift-Qwen4-35B-A3B` | 85.2% | $0.024 † | 96.9% | 83.3% | 6 |
 | `z-ai/glm-5.3-flash` | 67.3% | $0.044 | 93.8% | 63.6% | 16 |
 | `thinkingmachines/inkling-2-mini` | 46.1% | $0.15 | 90.6% | 42.0% | 40 |
 | `qwen/qwen3.8-27b` | 45.1% | $0.35 | 75.0% | 40.6% | 38 |
@@ -826,9 +853,19 @@ settings as its lgtmaybe 4.1.1 run.
 | `mistralai/mistral-small-2603` | 4.3% | $0.098 | 28.1% | 3.5% | 272 |
 | `qwen/qwen3.5-9b` | 1.0% | $0.054 | 6.2% | 0.9% | 231 |
 
-**Start with Swift-Qwen4.** It scores highest of the local models on both suites.
-It was measured on one 48 GB NVIDIA card. Run it on Basalt with the NVFP4 KV
-cache (`--kv nvfp4`), which needs an NVIDIA Blackwell GPU.
+The Swift-Qwen4 result here comes from lgtmaybe 4.9.3.
+
+**Start with Swift-Qwen4.** A large PR takes it about 2.5 minutes, against
+almost 10 for Muse. Run it on Basalt with the NVFP4 KV cache (`--kv nvfp4`),
+which needs an NVIDIA Blackwell GPU.
+
+**Choose Muse Glimmer 1.5 when most of your PRs are small.** It scored higher
+there, raised 13 fewer false positives and finished slightly sooner. It also
+scored higher on larger diffs, if you can wait. We ran the
+`jesdga/Muse-Glimmer-1.5-Basalt` build on Basalt with an int8 KV cache.
+
+Neither model handles the largest PRs well. Use Sonnet 5.5 for those if your
+code can leave your machine.
 
 Point lgtmaybe at the server's OpenAI-compatible endpoint:
 
@@ -882,8 +919,11 @@ The benchmark shows this pattern but not why the models behave this way.
 
 ## Source and Limits
 
-These results come from lgtmaybe 4.1.0 and 4.1.1 runs on 15 to 17 December 2026,
-and lgtmaybe 4.8.1 runs on 20 December 2026. The
+These results come from lgtmaybe 4.1.0 and 4.1.1 runs on 15 to 19 December 2026,
+and lgtmaybe 4.8.1 runs on 20 December 2026. The newer local runs used lgtmaybe
+4.9.3 on 22 December and 4.12.0 on 23 December 2026.
+
+The
 [benchmark repository][bench] holds the live leaderboard,
 [complete results][results], reproducible commands, and the raw results.
 
@@ -3760,11 +3800,15 @@ runtime names it differently: `qwen3.6:27b` on ollama, a GGUF file on llama.cpp
 and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
 
 With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead. Run
-`ukisai/Swift-Qwen4-35B-A3B` on Basalt with `--kv nvfp4`: it scores best
-locally and runs on cards down to 16 GB. It is about twice as fast as
+`ukisai/Swift-Qwen4-35B-A3B` on Basalt with `--kv nvfp4`: it is our
+default local model and runs on cards down to 16 GB. It is about twice as fast as
 `RadixArk/Qwen4-35B-A3B-NVFP4` on vLLM. The
 [benchmark archive](../reference/model-benchmark-archive.md#local-models-on-lgtmaybe-3x)
 compares them.
+
+Muse Glimmer 1.5 30B scores higher than Swift-Qwen4, but takes almost four times
+as long on large PRs. Consider it if most of your PRs are small. See the
+[local results](choose-a-review-model.md#local-models-on-lgtmaybe-4120).
 
 **Set `reasoning_effort: high` for large diffs.** We ran the long-horizon
 v4.1 suite three times per setting on lgtmaybe 4.9.3. `high` scored best
