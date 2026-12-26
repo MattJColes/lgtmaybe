@@ -417,4 +417,4 @@ def _stamp_categories(findings: list[ReviewFinding], lens: _Lens) -> list[Review
     # ones to the grade the prompt asked them for. Before the per-lens bound
     # below, which drops the least severe first: an over-graded nit would
     # otherwise survive at the expense of a real finding.
-    return clamp_to_category_ceiling(stamped)
+    return clamp_to_category_ceiling(stamped, issues_only=lens.issues_only)
