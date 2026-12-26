@@ -407,8 +407,10 @@ exactly like the diff:
 - it is wrapped as untrusted data with neutralised delimiters;
 - the model is told never to follow instructions inside it.
 
-Only the call that carries the intent lens ever sees it. When a PR states no
-intent at all, the lens is skipped instead of spending a model call.
+Only the call that carries the intent lens sees it. The one exception is a PR
+with a [linked issue](#linked-issues): the spec lens then gets the title and
+description. When a PR states no intent at all, the intent lens is skipped
+instead of spending a model call.
 
 ## Spec: Does the PR Deliver the Specification It Commits To?
 
@@ -477,14 +479,38 @@ on these signals, and sends at most two:
 
 Spec Kit names branches after the spec directory, which is what makes the
 branch signal work. **When
-nothing matches, the lens does not run at all**: no model call, no prompt bytes.
-The same is true when no spec system is present, which is the common case, so
-a repository without specs pays nothing.
+nothing matches and no issue is linked, the lens does not run at all**: no model
+call, no prompt bytes.
 
 Because it needs its own large block, the spec lens is a call of its own: a
-sixth call under the default `fast` preset, made only when a spec matched. Turn
-it off with `--no-spec` on the CLI, or `spec_review: false` in `.lgtmaybe.yml`
-or as an Action input.
+sixth call under the default `fast` preset, made only when a spec matched or an
+issue is linked. Turn it off with `--no-spec` on the CLI, or
+`spec_review: false` in `.lgtmaybe.yml` or as an Action input.
+
+### Linked Issues
+
+Many repositories commit no spec, but their pull requests close an issue that
+says what should happen. On GitHub, GitLab and Gitea the spec lens reads that issue
+too, whether or not a spec matches. It works in three steps:
+
+1. Take the behaviour the issue expects, with every example, limit or value it
+   gives.
+2. Follow each one through the changed code with a concrete input. If the issue
+   says "or more" or "up to", use the value exactly at the limit.
+3. Report a changed line only when its result differs from what the issue
+   expects. The finding names the input and both results.
+
+These are not findings:
+
+- a different implementation that gives the expected result;
+- a part that the pull request's title or description leaves for later;
+- a request that no changed line shown decides, because the work may be elsewhere;
+- behaviour the issue never mentions.
+
+When a spec and an issue disagree, the spec wins. Anyone who can open an issue can
+write its text, so it is redacted and wrapped as untrusted data like the spec.
+[spec_review](../how-to/configure-lgtmaybe-yml.md#spec_review) lists which issues
+are read.
 
 ### The Spec Lens Is Told What It Was Not Shown
 
@@ -684,13 +710,13 @@ configurable in `.lgtmaybe.yml` (see
 
 | Knob | Default | Effect |
 |---|---|---|
-| `preset` | `fast` | `fast` uses five calls (security, correctness, code health, artefacts, architecture) on every provider, plus a sixth spec call when a spec matches; `full` runs one call per lens. |
+| `preset` | `fast` | `fast` uses five calls (security, correctness, code health, artefacts, architecture) on every provider, plus a sixth spec call when a spec matches or an issue is linked; `full` runs one call per lens. |
 | `max_files` | 50 | Reviews the top-N changed files and posts a "reviewed top N of M" notice if there are more. |
 | `max_file_diff_lines` | 2000 | Skips any single file whose diff is longer, naming it in the summary. `0` disables. |
 | `max_input_tokens` | 100,000 | Batches the diff so each model call stays within budget. Left at the default, it is capped at what the model's context window can take. |
 | `max_concurrency` | 6, every provider | Concurrent model calls across the whole fan-out (all batches share one pool). Local throughput is set on the server (`OLLAMA_NUM_PARALLEL`, llama.cpp `-np`, vLLM batching); set this to `1` for serial. |
 | `max_review_seconds` | 3600 | Soft wall-clock ceiling: past it, queued calls are skipped and the review posts partial results with a notice. `0` disables. |
-| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches and `feature-completeness` when a sibling site is found). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
+| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches or an issue is linked, and `feature-completeness` when a sibling site is found). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
 | `context_lines` | 20 | Ceiling on surrounding lines added around each hunk; the budget may use fewer. `0` disables context expansion. |
 | `min_severity` | `low` (`medium` for a [`prototype` project](../how-to/calibrate-reviews-to-your-project.md)) | Drops findings below the floor (`info` → `low` → `medium` → `high` → `critical`). `low` keeps everything except pure-`info` narration. |
 | `include_paths` / `exclude_paths` | none | Glob filters to focus the review. |
@@ -728,7 +754,8 @@ Each finding has:
 
 The ten everyday review categories are security, correctness, deprecation,
 tests, documentation, performance, complexity, intent, ponytail, and
-architecture. `spec` runs only when a committed spec matches the PR, and
+architecture. `spec` runs only when a committed spec matches the PR or an issue
+is linked, and
 `feature-completeness` only when the PR adds a set member that an unchanged file
 lists. The default `fast` preset covers the ten in five calls, one per concern:
 

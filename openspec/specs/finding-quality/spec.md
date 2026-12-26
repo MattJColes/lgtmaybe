@@ -50,8 +50,8 @@ about unshown code like any other. An unparseable audit keeps everything.
 ### Requirement: A spec finding is audited against the specification
 
 Spec findings SHALL be audited in their own call, which shows the committed
-specification, redacted and wrapped. No other audit carries it: the PR may
-change that text, and it must not sway the verdict on any other finding.
+specification and any linked issues, redacted and wrapped. No other audit
+carries them: others may write that text, and it must not sway other verdicts.
 <!-- anchor: quality.reflect-spec -->
 
 #### Scenario: a spec finding is audited

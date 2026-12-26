@@ -1,0 +1,32 @@
+diff --git a/checkout/delivery.py b/checkout/delivery.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/checkout/delivery.py
+@@ -0,0 +1,11 @@
++"""Delivery charges."""
++
++STANDARD_DELIVERY_CENTS = 495
++FREE_DELIVERY_THRESHOLD_CENTS = 5000
++
++
++def delivery_charge(order_total_cents: int) -> int:
++    """Return the delivery charge for an order, in cents."""
++    if order_total_cents > FREE_DELIVERY_THRESHOLD_CENTS:
++        return 0
++    return STANDARD_DELIVERY_CENTS
+diff --git a/tests/checkout/test_delivery.py b/tests/checkout/test_delivery.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/tests/checkout/test_delivery.py
+@@ -0,0 +1,9 @@
++from checkout.delivery import STANDARD_DELIVERY_CENTS, delivery_charge
++
++
++def test_a_large_order_is_delivered_free() -> None:
++    assert delivery_charge(6000) == 0
++
++
++def test_a_small_order_pays_the_standard_charge() -> None:
++    assert delivery_charge(2000) == STANDARD_DELIVERY_CENTS

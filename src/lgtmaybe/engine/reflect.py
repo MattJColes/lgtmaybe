@@ -51,7 +51,7 @@ from .grounding import (
     shrinking_radii,
     window_ranges,
 )
-from .injection import neutralise, wrap_hints
+from .injection import WORK_ITEMS_PREAMBLE, WORKITEM_START, neutralise, wrap_hints
 from .parse import coerce_needs, iter_json_values
 from .profiling import timed_complete
 from .prompt import (
@@ -395,10 +395,12 @@ def reflect_findings(
     against (``engine/specs.py``), or "". A spec finding quotes a requirement the
     auditor cannot otherwise see. Spec findings are audited in their own call, the
     only one that carries the block: the PR can change that text, and beside it
-    weaker models dropped unrelated security findings.
+    weaker models dropped unrelated security findings. The wrapped linked issues
+    (``engine/work_items.py``) follow the specification in it, or stand alone.
 
     ``focused_diff`` pairs changed tests with their implementation. Audit test
-    and spec findings on these paths separately from the rest of a large PR.
+    and spec findings on these paths separately from the rest of a large PR. With
+    a linked issue, spec findings stay in their one ordinary audit.
 
     ``notices``, when supplied, collects one entry per pass whose diff had to
     be trimmed to fit the input budget. Callers read only whether it grew (the
@@ -423,8 +425,11 @@ def reflect_findings(
         groups: dict[tuple[bool, bool], list[ReviewFinding]] = {}
         for finding in findings:
             spec = bool(spec_block) and finding.category == ReviewCategory.spec
+            # Linked issues never enter a focused audit, so with them every spec
+            # finding goes to the one ordinary spec audit.
             focused = finding.path in focus_paths and (
-                spec or finding.category == ReviewCategory.tests
+                (spec and WORKITEM_START not in spec_block)
+                or finding.category == ReviewCategory.tests
             )
             groups.setdefault((focused, spec), []).append(finding)
         if len(groups) > 1:
@@ -1012,15 +1017,40 @@ _SPEC_EVIDENCE_LEAD = (
     "finding about it is not a claim about unseen code: the reviewer read this text. Keep "
     "it when the specification states the requirement and the diff falls short of it; drop "
     "it when the specification does not say what the finding claims or the diff meets it. "
+)
+_REAL_DEFECT_EXCEPTION = (
     "One exception: a finding that shows a real defect in the changed code, such as a "
     "missing authorization check, needs no requirement behind it. Judge that one on the "
     "diff and the file text, and keep it when the code supports it.\n"
 )
 
 
+_WORK_ITEM_EVIDENCE_LEAD = (
+    "The linked issues the spec findings were judged against follow. A finding about them is "
+    "not a claim about unseen code: the reviewer read this text. Check it by following its "
+    "input through the changed code yourself. Keep it when an issue asks for the behaviour "
+    "and the code gives a different result. Drop it when no issue asks for that, when the "
+    "code gives the expected result in another way, or when the change's own description "
+    "leaves that part for later. "
+)
+_BOTH_SOURCES_RULE = "Each introduction applies only to findings that rest on its own source.\n"
+
+
 def _spec_evidence_block(spec_block: str) -> str:
-    """The committed specification with its lead, or "" when there is none."""
-    return f"{_SPEC_EVIDENCE_LEAD}{spec_block}\n\n" if spec_block else ""
+    """The specification and the linked issues, each behind its lead, or "" for neither."""
+    if not spec_block:
+        return ""
+    # Neutralised text cannot hold the start marker, so this finds the real block.
+    before, found, items = spec_block.partition(f"{WORK_ITEMS_PREAMBLE}{WORKITEM_START}")
+    items = f"{found}{items}"
+    if not items:
+        return f"{_SPEC_EVIDENCE_LEAD}{_REAL_DEFECT_EXCEPTION}{spec_block}\n\n"
+    if not before:
+        return f"{_WORK_ITEM_EVIDENCE_LEAD}{_REAL_DEFECT_EXCEPTION}{items}\n\n"
+    return (
+        f"{_SPEC_EVIDENCE_LEAD}{_REAL_DEFECT_EXCEPTION}{before}"
+        f"{_WORK_ITEM_EVIDENCE_LEAD}{_BOTH_SOURCES_RULE}{items}\n\n"
+    )
 
 
 def _grounding_block(

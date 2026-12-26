@@ -59,7 +59,7 @@ from .compress import (
 from .contract_diff import contract_bases, run_contract_analysis, wanted_contracts
 from .directory import build_directory_block, load_context_files, rules_for
 from .feature_completeness import SiteCorpus, SiteEvidence, discover_sibling_sites
-from .injection import wrap_hints, wrap_intent, wrap_spec
+from .injection import wrap_hints, wrap_intent, wrap_spec, wrap_work_items
 from .lenses import _Lens, feature_completeness_lens, feature_completeness_wanted
 from .profiling import profiler
 from .prompt import build_lens_block, build_shared_preamble, project_context
@@ -81,6 +81,7 @@ from .static_analysis import (
     tool_review_findings,
 )
 from .triage import triage_files
+from .work_items import MAX_STATED_TOKENS, MAX_WORK_ITEM_TOKENS, stated_block, work_items_block
 
 # The engine's logger; see the note in run.py.
 _log = get_logger("lgtmaybe.engine.engine")
@@ -763,6 +764,38 @@ def focused_test_review(
     ):
         return [], []
     return focus, [replace(call, only_paths=frozenset(paths)) for call in calls]
+
+
+# The linked issues' share of the input budget, as related tests and spec.
+_WORK_ITEMS_BUDGET_DIVISOR = 8
+
+
+def linked_issues(ctx: PRContext, cfg: ReviewConfig) -> str:
+    """The wrapped linked issues, after what the change says about itself, or "".
+
+    A small input budget shrinks both, so that it keeps its diff.
+    """
+    if not cfg.spec_review or ctx.work_items is None:
+        return ""
+    share = cfg.batching.max_input_tokens // _WORK_ITEMS_BUDGET_DIVISOR
+    items = work_items_block(ctx.work_items.items, min(MAX_WORK_ITEM_TOKENS, share))
+    if not items:
+        return ""
+    stated = stated_block(ctx.title, ctx.description, min(MAX_STATED_TOKENS, share // 2))
+    return wrap_work_items(f"{stated}\n\n{items}" if stated else items)
+
+
+def work_items_context(lenses: list[_Lens], block: str) -> list[_Lens]:
+    """Stage 3g: the spec lens carries the wrapped linked issues, on its own block.
+
+    Run before batching, so the batch budget reserves room for the block.
+    """
+    if not block:
+        return lenses
+    return [
+        replace(lens, user_block=f"{block}\n\n{lens.user_block}") if lens.carries_spec else lens
+        for lens in lenses
+    ]
 
 
 # The sibling-site evidence's share of the input budget, as related tests and spec.

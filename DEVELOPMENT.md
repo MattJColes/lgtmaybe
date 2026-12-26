@@ -66,7 +66,7 @@ deprecation, tests, documentation, performance, complexity, intent, ponytail,
 architecture) into **five** calls: security, correctness (with intent folded
 in), code health, artefacts, and architecture. `--preset full` (or `--full`)
 runs one call per category. The spec lens adds a sixth call only when a
-committed spec matches the change.
+committed spec matches the change or an issue is linked.
 [Architecture](docs/explanation/architecture.md) walks through every stage.
 
 `ReviewConfig.categories` selects which lenses run. It is a `.lgtmaybe.yml`

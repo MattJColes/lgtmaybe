@@ -968,7 +968,7 @@ review question for the model, such as security or correctness. The
 | `preset` | `fast` | `fast` runs five calls (security, correctness, code health, artefacts for tests and documentation, and architecture) on every provider; `full` runs one call per lens. An explicit `categories` list in `.lgtmaybe.yml` overrides it |
 | `incremental` | auto | Review only the commits added since the last completed review on `synchronize` pushes, and the whole PR elsewhere. `true`/`false` forces it. Falls back to a full review after a force-push or when there is no earlier review. A push that only moves the PR onto a new base, leaving its diff unchanged, is skipped. A retargeted PR gets a full review. `/review full` forces a full re-review on demand. Has no effect on what is reviewed when `fail_on` is set: every review then covers the whole PR |
 | `recursive` | `true` | Review a file whose diff exceeds `max_input_tokens` [hunk](../reference/glossary.md#hunk) by hunk instead of sending it whole. Set `false` to disable |
-| `spec_review` | `true` | Check the diff against a committed spec (OpenSpec, GitHub Spec Kit, Kiro). Runs only when a spec is detected and matches the PR, so a repository without specs pays nothing |
+| `spec_review` | `true` | Check the diff against a committed spec (OpenSpec, GitHub Spec Kit, Kiro) and against up to three issues the PR closes or is part of. Runs only when a spec matches the PR or an issue is linked, so any other PR pays nothing. To read issues in a private repository, add `issues: read` to `permissions:`. See [spec_review](./configure-lgtmaybe-yml.md#spec_review) |
 | `static_analysis` | `true` | Run deterministic tools (ruff, bandit, mypy, gitleaks, zizmor, ast-grep, osv-scanner, semgrep, oasdiff, buf) in a sandbox with no network over the changed files. Every tool feeds the model untrusted hints to confirm or discard; set `static_analysis.tool_mode` in `.lgtmaybe.yml` to make a tool post directly. Set `false` to turn it off. The image bundles every tool and an offline vulnerability database |
 | `mid_review_retrieval` | `false` | Let a lens ask once for read-only files outside the diff, then re-run with them, instead of hedging a cross-file finding. Costs at most one extra call per batch and lens |
 | `related_tests` | `true` | Show the tests lens and [reflection](../reference/glossary.md#reflection) up to three existing test files that use the functions the PR changes, found with ast-grep in a read-only shallow clone of the base branch. Each block uses up to 4,000 tokens. Set to `false` to disable discovery |
@@ -1982,6 +1982,8 @@ The review itself works in full:
 - the [`fail_on`](../reference/glossary.md#fail-on) merge gate (as a commit
   status);
 - the `/review`, `/improve`, `/ask`, `/describe` and `/diagram` slash commands;
+- the check against [linked issues](./configure-lgtmaybe-yml.md#spec_review),
+  which are read from the description (`Closes #12`);
 - resolve-on-fix, on Gitea 1.26 or later (see below).
 
 A slash command runs only for a commenter with write access to the repository.
@@ -2164,6 +2166,12 @@ The GitLab adapter also supports PR labels and the
 [`fail_on`](../reference/glossary.md#fail-on) merge gate (reported as a commit
 status). Both are config-file settings, so they need a job that provides a file
 for `--config`.
+
+lgtmaybe also checks the change against the
+[issues it closes](./configure-lgtmaybe-yml.md#spec_review), which it reads with
+the same `GITLAB_TOKEN`. It skips confidential issues. It reads none at all when
+only project members can see the project's issues, because everyone who can see
+the merge request could read what the review quotes.
 
 ### Incremental Re-review
 
@@ -4333,6 +4341,7 @@ your CI secrets.
   - [mid_review_retrieval](#mid_review_retrieval)
   - [related_tests](#related_tests)
   - [feature_completeness](#feature_completeness)
+  - [spec_review](#spec_review)
   - [incremental](#incremental)
   - [static_analysis](#static_analysis)
   - [triage_model](#triage_model)
@@ -4585,16 +4594,18 @@ Default: all twelve. Three of them only run when there is something to check:
   no stated intent (for example, no commits beyond the base branch yet) it is
   skipped and costs nothing. Under `fast` it shares the correctness call.
 - [`spec`](../reference/glossary.md#spec-lens) checks the diff against a committed specification
-  (OpenSpec, GitHub Spec Kit or Kiro). With no matching spec it is skipped. Turn it off with
-  `spec_review: false`, `--no-spec`, or the Action input `spec_review`.
+  (OpenSpec, GitHub Spec Kit or Kiro) and against linked issues. With no matching spec and no
+  linked issue it is skipped. Turn it off with `spec_review: false` (see
+  [spec_review](#spec_review)).
 - `feature-completeness` checks the files a new set member should reach. With
   no [sibling site](../reference/glossary.md#sibling-site) it is skipped. Turn
   it off with `feature_completeness: false` (see
   [feature_completeness](#feature_completeness)).
 
-The PR title, description and commit names reach the provider only through the
-`intent` lens and the [change overview](../reference/glossary.md#change-overview) (`auto_diagram`). To keep that text from
-being sent at all, drop `intent` from `categories` and set `auto_diagram: false`.
+The PR title, description and commit names reach the provider through the
+`intent` lens and the [change overview](../reference/glossary.md#change-overview) (`auto_diagram`). When an issue is
+linked, the `spec` lens also sends the title and description. To keep that text from
+being sent at all, drop `intent` and `spec` from `categories` and set `auto_diagram: false`.
 
 [`ponytail`](../reference/glossary.md#ponytail) is the "lazy senior dev" check: *the best code is the code you never
 wrote*. It flags code that needn't exist (YAGNI, reinventing the standard
@@ -4860,6 +4871,66 @@ review. Listing `categories` without `feature-completeness` turns it off too.
 GitLab, Gitea and Azure DevOps have no base clone, so they skip it. See
 [Feature completeness](../explanation/feature-completeness.md). CLI:
 `--no-feature-completeness`; Action input: `feature_completeness`.
+
+### spec_review
+
+Checks the change against what it is meant to deliver. The
+[spec lens](../reference/glossary.md#spec-lens) reads two sources:
+
+- a committed specification that matches the pull request (see
+  [Spec](../explanation/what-gets-reviewed.md#spec-does-the-pr-deliver-the-specification-it-commits-to));
+- up to three issues that the pull request closes or is part of.
+
+```yaml
+spec_review: false   # on by default; turns off both
+```
+
+For a linked issue, the lens takes the results and examples the issue gives and
+follows them through the changed code. Say the issue asks for "free delivery on
+orders of $50 or more" and the code checks `total > 50`. The finding points at
+that line and says that a $50 order is still charged. Another way of getting the
+expected result is fine. If the pull request's title or description leaves part of
+the issue for later, that part is not reported as missing.
+
+An issue is read when the pull request closes it. GitHub and GitLab say which
+issues those are. On Gitea, lgtmaybe reads them from the description, for example
+`Closes #12`, `Fixes #12` or `Resolves #12`. On all three hosts, an issue is also
+read when the description names it with one of these phrases:
+
+- `Part of #12`
+- `Partially fixes #12`
+- `Towards #12`
+- `Contributes to #12`
+
+Only issues in the pull request's own repository are read, so a link to another
+host is skipped. A phrase inside backticks or an HTML comment does not count. Comments,
+parent issues and other links are not read. The issues share a limit of 2,000 tokens or one
+eighth of `max_input_tokens`, whichever is smaller. The title and description get
+up to half as much again. Longer text is cut.
+
+The model is told to rate these findings `medium` at most. That is an
+instruction, not a hard limit. To enforce a ceiling, use
+[finding_rules](#finding_rules).
+
+Default: `true`. With no matching spec and no linked issue, it costs nothing
+beyond the lookup. Otherwise it adds one review call per
+[batch](../reference/glossary.md#batch). Long issues also leave less room for the
+diff in each batch, so a large change can need more batches.
+
+An issue that does not exist, or that the token may not see, is skipped. So is a
+GitLab issue marked confidential. If a lookup fails for another reason, the other
+lenses still run and the summary says so.
+
+Two limits to know:
+
+- Editing an issue does not start a review. To check the same commit again on
+  GitHub, comment `/review full`. On GitLab, see
+  [Incremental Re-review](./review-on-gitlab.md#incremental-re-review).
+- Azure DevOps and local reviews read no issues.
+
+On GitHub, a private repository needs `issues: read` in the workflow
+`permissions:` block. Without it, linked issues are skipped. CLI: `--no-spec`;
+Action input: `spec_review`.
 
 ### incremental
 
@@ -5592,7 +5663,7 @@ Every lens, built-in or custom, has the same shape: a focused set of
 instructions and one worked example. Each custom lens is sent as its own model
 call, so the model concentrates on a single concern. (Under the default `fast`
 [preset](../reference/glossary.md#preset), the built-in lenses share five calls,
-plus a sixth when a committed spec matches.
+plus a sixth when a committed spec matches or an issue is linked.
 Under `full`, each built-in gets its own call.) A custom lens has these
 fields:
 
@@ -7190,7 +7261,8 @@ input tokens  ≈  batches × calls per batch × (diff + context padding + hints
   (the default) makes five core calls per batch: security, correctness, code
   health, artefacts (tests and documentation) and architecture. Under `fast`,
   the intent check folds into the correctness call. `full` makes one call per
-  built-in category, up to ten. A matching committed spec adds its own call.
+  built-in category, up to ten. A matching committed spec or a linked issue
+  adds one more call (`spec_review: false` turns it off).
   This is the biggest multiplier in the formula.
 - **Batches.** A diff larger than `max_input_tokens` is split, and each batch
   pays for the full lens [fan-out](../reference/glossary.md#fan-out) again.
@@ -8252,6 +8324,7 @@ Everything the engine needs about a pull request. Fetched via the GitHub REST AP
 | `scan_contents` | object | No | — | Scan Contents |
 | `stack` | PRStack / null | No | `null` |  |
 | `title` | string | No | `` | Title |
+| `work_items` | LinkedWorkItems / null | No | `null` |  |
 
 ## Raw JSON schemas
 
@@ -9629,6 +9702,27 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "title": "CoChangeRule",
       "type": "object"
     },
+    "LinkedWorkItems": {
+      "additionalProperties": false,
+      "description": "The issues read for one change, and whether any lookup failed.",
+      "properties": {
+        "incomplete": {
+          "default": false,
+          "title": "Incomplete",
+          "type": "boolean"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "title": "LinkedWorkItems",
+      "type": "object"
+    },
     "PRStack": {
       "additionalProperties": false,
       "description": "Where a pull request sits in a stack of pull requests, each built on the last.\n\n``position`` counts from the bottom (1 is the layer that targets\n``base_ref``, the branch the whole stack lands on). ``below`` and ``above``\nare the other open layers, each ordered bottom to top. A layer's diff shows\nonly its own changes, so what the other layers change is not shown to it.",
@@ -9800,6 +9894,32 @@ The canonical machine-readable schemas. These are the source of truth for provid
       ],
       "title": "StackLayer",
       "type": "object"
+    },
+    "WorkItem": {
+      "additionalProperties": false,
+      "description": "One issue the change closes or is part of. Untrusted text, like the description.",
+      "properties": {
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "body"
+      ],
+      "title": "WorkItem",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -9919,6 +10039,17 @@ The canonical machine-readable schemas. These are the source of truth for provid
       "default": "",
       "title": "Title",
       "type": "string"
+    },
+    "work_items": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LinkedWorkItems"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [
@@ -10362,9 +10493,10 @@ often show only the first 7 characters.
 
 ## Spec Lens
 
-The [lens](#lens) that checks a change against a written specification the
-repository keeps, such as an OpenSpec, Spec Kit or Kiro spec. It only runs when
-it finds a spec that matches the pull request.
+The [lens](#lens) that checks a change against what it is meant to deliver. It
+reads a written specification the repository keeps, such as an OpenSpec, Spec Kit
+or Kiro spec, and the issues the pull request closes or is part of. It only runs
+when a spec matches the pull request or an issue is linked.
 
 ## Stacked Pull Requests
 
@@ -11402,8 +11534,10 @@ exactly like the diff:
 - it is wrapped as untrusted data with neutralised delimiters;
 - the model is told never to follow instructions inside it.
 
-Only the call that carries the intent lens ever sees it. When a PR states no
-intent at all, the lens is skipped instead of spending a model call.
+Only the call that carries the intent lens sees it. The one exception is a PR
+with a [linked issue](#linked-issues): the spec lens then gets the title and
+description. When a PR states no intent at all, the intent lens is skipped
+instead of spending a model call.
 
 ## Spec: Does the PR Deliver the Specification It Commits To?
 
@@ -11472,14 +11606,38 @@ on these signals, and sends at most two:
 
 Spec Kit names branches after the spec directory, which is what makes the
 branch signal work. **When
-nothing matches, the lens does not run at all**: no model call, no prompt bytes.
-The same is true when no spec system is present, which is the common case, so
-a repository without specs pays nothing.
+nothing matches and no issue is linked, the lens does not run at all**: no model
+call, no prompt bytes.
 
 Because it needs its own large block, the spec lens is a call of its own: a
-sixth call under the default `fast` preset, made only when a spec matched. Turn
-it off with `--no-spec` on the CLI, or `spec_review: false` in `.lgtmaybe.yml`
-or as an Action input.
+sixth call under the default `fast` preset, made only when a spec matched or an
+issue is linked. Turn it off with `--no-spec` on the CLI, or
+`spec_review: false` in `.lgtmaybe.yml` or as an Action input.
+
+### Linked Issues
+
+Many repositories commit no spec, but their pull requests close an issue that
+says what should happen. On GitHub, GitLab and Gitea the spec lens reads that issue
+too, whether or not a spec matches. It works in three steps:
+
+1. Take the behaviour the issue expects, with every example, limit or value it
+   gives.
+2. Follow each one through the changed code with a concrete input. If the issue
+   says "or more" or "up to", use the value exactly at the limit.
+3. Report a changed line only when its result differs from what the issue
+   expects. The finding names the input and both results.
+
+These are not findings:
+
+- a different implementation that gives the expected result;
+- a part that the pull request's title or description leaves for later;
+- a request that no changed line shown decides, because the work may be elsewhere;
+- behaviour the issue never mentions.
+
+When a spec and an issue disagree, the spec wins. Anyone who can open an issue can
+write its text, so it is redacted and wrapped as untrusted data like the spec.
+[spec_review](../how-to/configure-lgtmaybe-yml.md#spec_review) lists which issues
+are read.
 
 ### The Spec Lens Is Told What It Was Not Shown
 
@@ -11679,13 +11837,13 @@ configurable in `.lgtmaybe.yml` (see
 
 | Knob | Default | Effect |
 |---|---|---|
-| `preset` | `fast` | `fast` uses five calls (security, correctness, code health, artefacts, architecture) on every provider, plus a sixth spec call when a spec matches; `full` runs one call per lens. |
+| `preset` | `fast` | `fast` uses five calls (security, correctness, code health, artefacts, architecture) on every provider, plus a sixth spec call when a spec matches or an issue is linked; `full` runs one call per lens. |
 | `max_files` | 50 | Reviews the top-N changed files and posts a "reviewed top N of M" notice if there are more. |
 | `max_file_diff_lines` | 2000 | Skips any single file whose diff is longer, naming it in the summary. `0` disables. |
 | `max_input_tokens` | 100,000 | Batches the diff so each model call stays within budget. Left at the default, it is capped at what the model's context window can take. |
 | `max_concurrency` | 6, every provider | Concurrent model calls across the whole fan-out (all batches share one pool). Local throughput is set on the server (`OLLAMA_NUM_PARALLEL`, llama.cpp `-np`, vLLM batching); set this to `1` for serial. |
 | `max_review_seconds` | 3600 | Soft wall-clock ceiling: past it, queued calls are skipped and the review posts partial results with a notice. `0` disables. |
-| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches and `feature-completeness` when a sibling site is found). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
+| `categories` | all | Which review lenses run (the ten everyday lenses, plus `spec` when a spec matches or an issue is linked, and `feature-completeness` when a sibling site is found). An explicit list overrides the preset grouping and runs each listed lens as its own call. |
 | `context_lines` | 20 | Ceiling on surrounding lines added around each hunk; the budget may use fewer. `0` disables context expansion. |
 | `min_severity` | `low` (`medium` for a [`prototype` project](../how-to/calibrate-reviews-to-your-project.md)) | Drops findings below the floor (`info` → `low` → `medium` → `high` → `critical`). `low` keeps everything except pure-`info` narration. |
 | `include_paths` / `exclude_paths` | none | Glob filters to focus the review. |
@@ -11723,7 +11881,8 @@ Each finding has:
 
 The ten everyday review categories are security, correctness, deprecation,
 tests, documentation, performance, complexity, intent, ponytail, and
-architecture. `spec` runs only when a committed spec matches the PR, and
+architecture. `spec` runs only when a committed spec matches the PR or an issue
+is linked, and
 `feature-completeness` only when the PR adds a set member that an unchanged file
 lists. The default `fast` preset covers the ten in five calls, one per concern:
 
@@ -12296,6 +12455,7 @@ feature at all.
 | `SupportsScanManifests`: fetch dependency manifests for scanning | ✅ | ✅ | ✅ | ✅ |
 | `SupportsPermissions`: only writers run slash commands | ✅ | ✗ no slash commands | ✅ | ✗ no slash commands |
 | `SupportsFeedback`: learn from 👎 reactions | ✅ | ✅ award emoji | ✗ | not yet |
+| `SupportsWorkItems`: read linked issues | ✅ | ✅ | ✅ | not yet |
 | `SupportsBaseCheckout`: clone base for symbol lookup | ✅ | ✗ | ✗ | not yet |
 
 `tests/test_ports.py` asserts each adapter claims exactly the capabilities in
@@ -12410,7 +12570,7 @@ The five lens calls shown are the default `fast` grouping. The same five run on
 every provider; worker count decides only whether they overlap. The `full`
 [preset](../reference/glossary.md#preset) fans out one call per category. A
 [spec lens](../reference/glossary.md#spec-lens) (when a committed spec matches
-the PR) and any custom lenses join the same fan-out.
+the PR, or an issue is linked) and any custom lenses join the same fan-out.
 
 1. **fetch**: `ReviewGateway.get_pr_context()` retrieves the change diff and
     metadata from the forge's API. lgtmaybe never checks out or executes the
@@ -12447,7 +12607,7 @@ the PR) and any custom lenses join the same fan-out.
     - architecture.
 
     `full` runs one call per category. Under either preset, a matched spec
-    adds a call, and so does
+    or a linked issue adds a call, and so does
     [feature completeness](feature-completeness.md) when it finds a
     [sibling site](../reference/glossary.md#sibling-site). Every (batch, lens) task shares **one
     `ThreadPoolExecutor`** over the synchronous provider port. It is sized by
@@ -13337,7 +13497,7 @@ how credentials are handled.
 
 Under the default `fast` [preset](../reference/glossary.md#preset), lgtmaybe
 makes five core review calls per diff [batch](../reference/glossary.md#batch).
-Under `full`, it makes one per built-in category. A matching committed spec adds
+Under `full`, it makes one per built-in category. A matching committed spec or a linked issue adds
 a separate spec-review call, and a [reflection](../reference/glossary.md#reflection)
 pass follows. These calls can contain:
 
@@ -13363,7 +13523,8 @@ pass follows. These calls can contain:
   redacted like the diff and wrapped as untrusted data. It is sent on only one
   review call: the correctness call under `fast`, or the dedicated intent
   [lens](../reference/glossary.md#lens) under `full`. The change overview's
-  calls also send it (see below).
+  calls also send it (see below). When an issue is linked, the title and
+  description go with that issue too.
 - **A system prompt**: the fixed instructions that tell the model to return
   structured JSON findings.
 - **A project paragraph**, if the `project` block is set: its stage guidance,
@@ -13385,6 +13546,13 @@ pass follows. These calls can contain:
   workflow and the change matches a committed spec. The
   [spec lens](../reference/glossary.md#spec-lens) sends a bounded, redacted
   selection from that spec.
+- **Linked issues**, unless `spec_review` is turned off. The number, title and
+  description of up to three issues that the change closes or is part of. They
+  come from the same repository. The change's own title and description go with
+  them. The text is redacted, limited to 3,000 tokens in total
+  and wrapped as untrusted data. It goes to the spec lens and to the reflection
+  call that checks that lens's findings. A finding can quote the issue in the
+  posted review.
 - **Additional file context**, when a review or reflection needs to check a
   finding against another file. Retrieval is read-only, bounded, and redacted.
   `mid_review_retrieval` is opt-in.
@@ -13446,6 +13614,7 @@ scrub applies to:
 - the stated-intent text (PR title, description, commit subjects);
 - static-analysis hints;
 - spec text;
+- linked issues;
 - any fetched file context.
 
 Recognised formats include:
@@ -13539,7 +13708,7 @@ depth (OWASP LLM01):
 1. The diff is wrapped in explicit `DIFF_START`/`DIFF_END` delimiters and
    labelled as untrusted data. The stated-intent text gets its own
    `INTENT_START`/`INTENT_END` block with the same labelling. Every other
-   untrusted block (static-analysis hints, spec text, path signals, fetched
+   untrusted block (static-analysis hints, spec text, linked issues, path signals, fetched
    context, related tests, sibling sites) has its own delimiter family.
 2. lgtmaybe **neutralises** forged delimiter markers smuggled into the diff or
    the intent text before wrapping. It does this for both marker families in
@@ -13594,9 +13763,11 @@ lgtmaybe uses `GITHUB_TOKEN` to:
 
 1. Read the PR diff and metadata through the GitHub REST API.
 2. Post the review (inline comments and summary) back to the PR.
+3. Read the linked issues, unless `spec_review` is turned off.
 
 The token is never sent to an LLM provider. It needs only `contents: read` and
-`pull-requests: write`. GitLab and Gitea use their own tokens, listed in
+`pull-requests: write`. In a private repository, reading linked issues also needs
+`issues: read`. GitLab and Gitea use their own tokens, listed in
 [Code-Host Auth](./auth-model.md#code-host-auth).
 
 ## Fork Pull Requests

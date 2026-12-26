@@ -92,7 +92,8 @@ input tokens  ≈  batches × calls per batch × (diff + context padding + hints
   (the default) makes five core calls per batch: security, correctness, code
   health, artefacts (tests and documentation) and architecture. Under `fast`,
   the intent check folds into the correctness call. `full` makes one call per
-  built-in category, up to ten. A matching committed spec adds its own call.
+  built-in category, up to ten. A matching committed spec or a linked issue
+  adds one more call (`spec_review: false` turns it off).
   This is the biggest multiplier in the formula.
 - **Batches.** A diff larger than `max_input_tokens` is split, and each batch
   pays for the full lens [fan-out](../reference/glossary.md#fan-out) again.

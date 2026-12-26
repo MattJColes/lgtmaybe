@@ -15,9 +15,23 @@ model).
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 from urllib.parse import unquote, urlsplit
+
+import httpx
+from pydantic import ValidationError
+
+from .comment import strip_code_and_comments
+from .logging import get_logger
+from .models import LinkedWorkItems, WorkItem
+
+_log = get_logger(__name__)
+
+# How many linked issues one review reads.
+MAX_WORK_ITEMS = 3
 
 
 class Forge(StrEnum):
@@ -174,3 +188,104 @@ def token_env_var(forge: Forge) -> str:
 def token_env_vars(forge: Forge) -> tuple[str, ...]:
     """Every variable ``forge``'s token may arrive in, in the order they are tried."""
     return _TOKEN_ENV_VARS[forge]
+
+
+def part_of_numbers(description: str, repo: str, host: str) -> list[int]:
+    """The issues of *repo* a description says it partly delivers, first three, in order."""
+    keywords = "part of|partially fixes|towards|contributes to"
+    return _issue_numbers(keywords, description, repo, host)
+
+
+def closing_numbers(description: str, repo: str, host: str) -> list[int]:
+    """The issues of *repo* a description closes, first three, in order.
+
+    For a host with no endpoint that lists them. These are Gitea's default
+    keywords, and as there, one keyword closes one issue.
+    """
+    return _issue_numbers("close[sd]?|fix(?:e[sd])?|resolve[sd]?", description, repo, host)
+
+
+def _issue_numbers(keywords: str, description: str, repo: str, host: str) -> list[int]:
+    """The numbers of *repo*'s issues on *host* that directly follow one of *keywords*.
+
+    References to other repositories are not read, nor is the same path on another
+    host: a mirror numbers its issues on its own. Nothing ever fetches the URL itself.
+    """
+    path = re.escape(repo)
+    pattern = re.compile(
+        rf"\b(?:{keywords})\b:?[ \t]*"
+        rf"(?:(?:{path})?#|https?://{re.escape(host)}/{path}/(?:-/)?(?:issues|work_items)/)"
+        r"(\d{1,12})\b",
+        re.IGNORECASE,
+    )
+    found = pattern.findall(strip_code_and_comments(description))
+    return list(dict.fromkeys(int(number) for number in found))[:MAX_WORK_ITEMS]
+
+
+def work_item(number: object, title: object, body: object) -> WorkItem | None:
+    """A host's issue as a ``WorkItem``, or None (logged) when a field is not what it should be.
+
+    Hosts report an empty issue body as null.
+    """
+    try:
+        return WorkItem.model_validate({"number": number, "title": title, "body": body or ""})
+    except ValidationError:
+        _log.info("linked issue dropped: missing or unexpected fields")
+        return None
+
+
+def github_style_work_item(issue: dict[str, Any]) -> WorkItem | None:
+    """An issue as GitHub and Gitea report it, or None for one that is a pull request.
+
+    Both number issues and pull requests together and serve either from the issues
+    endpoint. GitHub leaves ``pull_request`` out of an issue; Gitea sends null.
+    """
+    if issue.get("pull_request") is not None:
+        _log.info("linked issue #%s dropped: it is a pull request", issue.get("number"))
+        return None
+    return work_item(issue.get("number"), issue.get("title"), issue.get("body"))
+
+
+def is_inaccessible(exc: Exception) -> bool:
+    """Whether the host answered that the thing is not there or not ours to read.
+
+    GitHub also answers 403 when it limits the rate, which says neither. Its
+    secondary limit may name itself only in the message.
+    """
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    status, headers = exc.response.status_code, exc.response.headers
+    limited = (
+        "Retry-After" in headers
+        or headers.get("X-RateLimit-Remaining") == "0"
+        or "rate limit" in exc.response.text.lower()
+    )
+    return status in (404, 410) or (status == 403 and not limited)
+
+
+def linked_work_items(
+    closing: Iterable[WorkItem | None],
+    numbers: Iterable[int],
+    read: Callable[[int], WorkItem | None],
+) -> LinkedWorkItems:
+    """The first three issues: the *closing* ones, then each of *numbers* via *read*.
+
+    An issue that does not exist, or that the token may not see, is dropped. Any
+    other failed read keeps the rest and marks the result incomplete.
+    """
+    items = {item.number: item for item in closing if item is not None}
+    incomplete = False
+    for number in dict.fromkeys(numbers):
+        if len(items) >= MAX_WORK_ITEMS:
+            break
+        if number in items:
+            continue
+        try:
+            item = read(number)
+        except (httpx.HTTPError, ValueError) as exc:
+            _log.warning("reading linked issue #%d failed: %s", number, exc)
+            incomplete = incomplete or not is_inaccessible(exc)
+            continue
+        if item is not None:
+            items[number] = item
+    return LinkedWorkItems(items=tuple(items.values())[:MAX_WORK_ITEMS], incomplete=incomplete)

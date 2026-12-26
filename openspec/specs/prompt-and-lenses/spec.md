@@ -237,8 +237,8 @@ from which binaries happen to be installed, so prompts stay reproducible.
 The spec lens SHALL report unmet requirements and uncovered behaviour for matching
 OpenSpec, Spec Kit, Kiro and `spec_paths` specs. Probe the root and, for OpenSpec,
 up to 128 ancestor directories of changed files, shallowest first. Rank edits and
-branch or intent mentions deterministically. Without a match, skip the call and
-prompt bytes.
+branch or intent mentions deterministically. Without a match
+or a linked issue, skip the call and prompt bytes.
 <!-- anchor: prompt.spec-lens -->
 
 #### Scenario: Evaluating a matched spec
@@ -248,12 +248,12 @@ prompt bytes.
   violation passes. Accept equivalent checks and skip incomplete evidence.
 
 #### Scenario: no spec system in the repository
-- **WHEN** the workspace holds no known spec layout
+- **WHEN** the workspace holds no known spec layout and no issue is linked
 - **THEN** the lens adds no call or prompt bytes
 
 #### Scenario: a spec directory unrelated to the PR
 - **WHEN** no spec is edited or named by the branch or stated intent
-- **THEN** no spec is selected and the lens is skipped — an un-archived change
+- **THEN** no spec is selected and, with no linked issue, the lens is skipped — an un-archived change
   proposal is not evidence on its own; being in flight only ranks it above a
   living spec the PR also names
 
@@ -268,9 +268,41 @@ prompt bytes.
 #### Scenario: a matched spec exceeds the spec budget
 - **WHEN** a selected spec has no file that fits `max_input_tokens // 8` on its own
 - **THEN** the summary names it and the budget — the lens was skipped, or ran
-  against the specs that did fit — rather than skipping silently like a no-match
+  against the specs that did fit or the linked issues — rather than skipping silently like a no-match
 - **AND** a selected spec that lost the shared budget to a higher-ranked one is
   logged, not reported: it could have fit, so the notice's advice would be wrong
+
+### Requirement: The spec lens judges the diff against linked issues
+
+The spec lens SHALL trace each behaviour and example that a linked issue expects
+through the changed code, and report a changed line whose result differs. It SHALL
+NOT report another way to the expected result, a part the PR leaves for later, a
+request no shown line decides, or behaviour the issue does not name. The committed
+specification wins a conflict.
+<!-- anchor: prompt.work-items -->
+
+#### Scenario: no committed specification matches
+- **WHEN** an issue is linked and no spec is selected
+- **THEN** the lens runs with its own section and example for issues, and no
+  other lens carries them; batching reserves room for the block
+
+#### Scenario: a committed specification also matches
+- **WHEN** a spec is selected and an issue is linked
+- **THEN** one spec call carries both blocks and keeps the specification's section
+
+#### Scenario: the PR leaves part of an issue for later
+- **WHEN** an issue is linked
+- **THEN** the lens and the audit of its findings get the same block, which opens
+  with the PR's own title and description
+
+#### Scenario: an issue the token may not read
+- **WHEN** a linked issue is confidential, missing or refused
+- **THEN** it is skipped; any other failed lookup is named in the summary, and the
+  review still completes
+
+#### Scenario: nothing linked, or `spec_review` is off
+- **WHEN** no issue is read
+- **THEN** every request is byte-identical to one without the feature
 
 ### Requirement: A project profile calibrates the review
 

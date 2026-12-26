@@ -62,9 +62,15 @@ from lgtmaybe.core.diff import (
 )
 from lgtmaybe.core.diffbuild import binary_file_patch, file_patch, has_unsafe_path_chars
 from lgtmaybe.core.diffparse import split_by_file
+from lgtmaybe.core.forge import (
+    closing_numbers,
+    github_style_work_item,
+    linked_work_items,
+    part_of_numbers,
+)
 from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
-from lgtmaybe.core.models import PRContext, ReviewFinding, ReviewSubmission
+from lgtmaybe.core.models import LinkedWorkItems, PRContext, ReviewFinding, ReviewSubmission
 from lgtmaybe.core.paginate import paginate_pages
 from lgtmaybe.core.stable_head import fetch_at_stable_head
 
@@ -114,6 +120,7 @@ class GiteaGateway:
         resolve_fixed: bool = True,
         scheme: str = "https",
     ) -> None:
+        self._host = host
         self._repo = repo
         self._pr_number = pr_number
         self._user_api = f"{scheme}://{host}/api/v1/user"
@@ -283,6 +290,21 @@ class GiteaGateway:
             ((comment.get("user") or {}).get("login") or "", comment.get("body") or "")
             for comment in self._list(f"{self._issue_api}/comments")
         ]
+
+    def list_work_items(self, description: str) -> LinkedWorkItems:
+        """The issues the *description* closes, then those it says it is part of.
+
+        Gitea has no endpoint that lists the issues a pull request closes, so they
+        are read from the description, as Gitea does when it merges.
+        """
+        return linked_work_items(
+            (),
+            [
+                *closing_numbers(description, self._repo, self._host),
+                *part_of_numbers(description, self._repo, self._host),
+            ],
+            lambda number: github_style_work_item(self._get_json(f"{self._api}/issues/{number}")),
+        )
 
     def set_scan_manifests(self, enabled: bool) -> None:
         """Also fetch dependency-manifest text on the next context fetch."""

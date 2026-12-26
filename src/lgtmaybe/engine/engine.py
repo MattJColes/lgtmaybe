@@ -127,6 +127,7 @@ from .stages import (
     filter_files,
     focused_test_review,
     lens_ceilings,
+    linked_issues,
     passes_path_filters,
     redact_inputs,
     related_tests_context,
@@ -134,6 +135,7 @@ from .stages import (
     scan_files,
     spec_context,
     triage_patches,
+    work_items_context,
 )
 from .static_analysis import MAX_SCAN_FINDINGS, UNANCHORABLE_SCAN_CATEGORIES, ToolFinding
 from .suggestions import check_changed_lines, checked_suggestion
@@ -288,6 +290,7 @@ class _PreparedReview:
     unbatched_hints_dropped: int
     spec_unfit: list[str]
     spec_reviewed: bool
+    work_items_reviewed: bool
     # The wrapped related-tests block the tests lens carried, reflection's
     # evidence for a tests finding; "" when the feature found nothing or is off.
     focused_patches: tuple[tuple[str, str], ...] = ()
@@ -296,8 +299,8 @@ class _PreparedReview:
     # gate's list of sites and lines, and reflection's evidence. None when the
     # lens did not run.
     sibling_sites: SiteEvidence | None = None
-    # The wrapped specification, reflection's evidence for a spec finding; ""
-    # when no committed spec matched.
+    # The wrapped specification, then the wrapped linked issues: reflection's
+    # evidence for a spec finding; "" when neither was found.
     spec_block: str = ""
 
 
@@ -848,11 +851,13 @@ class LLMReviewEngine:
         clean_diff, clean_intent = redact_inputs(ctx)
         spec = spec_context(cfg, ctx, self._workspace_root)
         clean_spec = spec.text
+        items_block = linked_issues(ctx, cfg)
         lenses = _build_lenses(
             cfg,
             has_intent=clean_intent is not None,
             diff=clean_diff,
             has_spec=clean_spec is not None,
+            has_work_items=bool(items_block),
         )
 
         file_patches, oversized, binary_only = filter_files(clean_diff, ctx, cfg)
@@ -864,11 +869,14 @@ class LLMReviewEngine:
         #     would otherwise slip past 5b's "every call failed" guard and post
         #     👍 LGTM over a diff nothing looked at.
         if file_patches and not lenses:
+            unread = ctx.work_items is not None and ctx.work_items.incomplete
             raise ReviewIncompleteError(
                 "review incomplete: no review lens could run for the configured "
                 "categories (intent needs a stated intent; spec needs a committed "
-                "specification matching this change). Add another category to "
-                "`categories`, or remove the override to run the default set."
+                "specification matching this change or a linked issue"
+                f"{'; a linked issue could not be read' if unread else ''}). "
+                "Add another category to `categories`, or remove the override to run the "
+                "default set."
             )
 
         scan = scan_files(file_patches, ctx, cfg, state)
@@ -884,6 +892,9 @@ class LLMReviewEngine:
         )
         file_patches = expand_context(capped, ctx, cfg)
         lenses = support_lenses(lenses, capped, ctx, cfg, self._related_tests, file_patches)
+        # The focused recheck below never carries the issues, so it keeps these.
+        focus_lenses = lenses
+        lenses = work_items_context(lenses, items_block)
         batches = batch_patches(file_patches, lenses, cfg)
         dir_contents = directory_context(cfg, self._workspace_root, local=ctx.is_local)
 
@@ -933,7 +944,7 @@ class LLMReviewEngine:
         )
 
         focus, checks = focused_test_review(
-            file_patches, lenses, cfg, clean_spec, related_tests, sources
+            file_patches, focus_lenses, cfg, clean_spec, related_tests, sources
         )
         if focus:
             per_batch.extend(
@@ -969,17 +980,23 @@ class LLMReviewEngine:
             unbatched_hints_dropped=unbatched.dropped,
             spec_unfit=list(spec.unfit),
             spec_reviewed=clean_spec is not None,
+            work_items_reviewed=bool(items_block),
             related_tests=related_tests,
             sibling_sites=sibling_sites,
             # The audit sees every batch at once, so its not-visible list names
             # only the files the whole review left out.
-            spec_block=(
-                wrap_spec(
-                    clean_spec,
-                    files_not_visible(ctx.changed_files, {path for path, _ in file_patches}),
+            spec_block="\n\n".join(
+                block
+                for block in (
+                    wrap_spec(
+                        clean_spec,
+                        files_not_visible(ctx.changed_files, {path for path, _ in file_patches}),
+                    )
+                    if clean_spec is not None
+                    else "",
+                    items_block,
                 )
-                if clean_spec is not None
-                else ""
+                if block
             ),
         )
 
@@ -1674,7 +1691,9 @@ def _summarise(
             withdrawn=dict(state.withdrawn),
             withdraw_refused=state.withdraw_refused,
             spec_unfit=prepared.spec_unfit,
+            work_items_incomplete=ctx.work_items is not None and ctx.work_items.incomplete,
             spec_reviewed=prepared.spec_reviewed,
+            work_items_reviewed=prepared.work_items_reviewed,
             reflection_trimmed=reflection_trimmed,
             completeness_cut=[f.path for f in completeness_cut],
             broad_dropped=dict(broad_dropped or {}),

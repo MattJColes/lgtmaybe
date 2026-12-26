@@ -203,7 +203,8 @@ and what we look for in the PR.
   everywhere they flow; on a fork PR they are attacker-chosen.
 - **Injection defence** (`engine/injection.py`): each untrusted block gets its
   own marker family (`_FAMILIES`: DIFF, INTENT, HINTS, CONTEXT, SPEC,
-  VALIDATION, HIDDEN, SIGNALS, STACK, TESTS, EARLIER, SITES) via its `wrap_*` helper, and forged
+  VALIDATION, HIDDEN, SIGNALS, STACK, TESTS, EARLIER, SITES,
+  WORKITEM) via its `wrap_*` helper, and forged
   markers of every family are neutralised in every block. Other untrusted text
   goes through `injection.neutralise`. A new untrusted block gets its own family
   and a test.
@@ -300,8 +301,8 @@ docstrings.
   prints timings (`engine/profiling.py`).
 - **Custom lenses** (`extra_lenses`, `lens_paths`): built like built-in lenses
   (`lenses._build_lenses`). Trusted config only.
-- **Intent lens:** intent is sent **only on the intent call**; none stated skips
-  it.
+- **Intent lens:** the INTENT block rides **only the intent call**; none stated
+  skips it. (A linked issue carries the title and description to the spec lens.)
 - **Spec lens** (`engine/specs.py`, default on, detection-gated; `--spec`):
   at most `MAX_SELECTED` = 2 specs, on no other lens call. Spec files the PR
   changes are read from head text, the rest from the base workspace. A
@@ -312,6 +313,19 @@ docstrings.
   cross-file absence claims. Spec findings are audited in **their own call**, the
   only audit that carries the spec block (`reflect._spec_evidence_block`): beside
   it, weaker models dropped unrelated security findings.
+- **Linked issues** (`engine/work_items.py`, part of the spec lens, on with
+  `spec_review`): up to three own-repository issues the PR closes or says it is
+  part of (`SupportsWorkItems`: GitHub, GitLab, Gitea), read once in
+  `review.fetch_context`. One redacted WORKITEM block (issues 2,000 tokens or an
+  eighth of the input budget, plus the PR's title and description at half that)
+  goes on the spec lens's uncached block and the spec audit only, **never the
+  shared prefix**, and both judge from the same text. The method lives in
+  `injection.WORK_ITEMS_PREAMBLE`: trace each expected behaviour and example
+  through the changed code, report only a different result. Another
+  implementation, work the PR leaves for later and a request no shown line decides
+  are no findings; the committed spec wins a conflict. Confidential and
+  inaccessible issues are skipped; any other failed lookup is named in the summary
+  and never fails the review.
 - **Not-shown manifest** (`engine.files_not_visible`): nothing hidden adds zero
   bytes; the cap `_MAX_LISTED_NOT_VISIBLE` is applied in one place.
 - **Ponytail** (`info`/`medium`): "should this exist at all?". It **never
@@ -653,7 +667,9 @@ Where a check lives depends on whether it can be deterministic.
   lens weak patterns), `weakened-assertion`, `skipped-test`, `deleted-test` and
   `rewritten-expectation` with their silent controls `rewritten-expectation-stated`,
   `renamed-test` and `deleted-with-code` (tests the diff weakens), `related-tests` (compare with `--no-related-tests`), `incomplete-feature` and
-  `complete-feature` (feature completeness). A/B sweeps: `python -m
+  `complete-feature` (feature completeness), `work-item-contradiction` and
+  `work-item-boundary` with their silent controls `work-item-partial` and
+  `work-item-met` (linked issues). A/B sweeps: `python -m
   evals.ab --sweep key=a,b`. Real-spend hosted e2e is label-gated in
   `action-e2e.yml`.
 

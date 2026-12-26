@@ -131,7 +131,7 @@ inputs:
     required: false
     default: ""
   spec_review:
-    description: "Check the diff against a specification the repository commits (OpenSpec `openspec/`, GitHub Spec Kit `specs/NNN-slug/`, Kiro `.kiro/specs/`): requirements the change falls short of, task-list entries it ticks off without doing, and behaviour no requirement covers. On by default, but gated on detection — no spec in the repo, or none matching this PR, and the lens never runs, so a repository without specs pays no extra call. Set false to disable."
+    description: "Check the diff against a specification the repository commits (OpenSpec `openspec/`, GitHub Spec Kit `specs/NNN-slug/`, Kiro `.kiro/specs/`): requirements the change falls short of, task-list entries it ticks off without doing, and behaviour no requirement covers. Also checks the change against the issues it closes or says it is part of (its own repository only, three at most): does the code give the results they expect. On by default, but gated on detection — with no matching spec and no linked issue the lens never runs, so such a PR pays no extra call. A private repository needs `issues: read` on the token for its issues. Set false to turn off both."
     required: false
     default: ""
   static_analysis:

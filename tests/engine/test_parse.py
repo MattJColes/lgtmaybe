@@ -474,6 +474,13 @@ def test_unknown_field_is_rejected() -> None:
         parse_findings(_json_findings([bad]))
 
 
+def test_a_spec_finding_cannot_carry_an_issue_field() -> None:
+    """The issue is named in the prose; the schema gains no field for it."""
+    bad = dict(_VALID_FINDING, category="spec", issue=123)
+    with pytest.raises(ParseError):
+        parse_findings(_json_findings([bad]))
+
+
 def test_invalid_severity_is_rejected() -> None:
     bad = dict(_VALID_FINDING, severity="catastrophic")
     with pytest.raises(ParseError):

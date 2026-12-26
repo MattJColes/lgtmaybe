@@ -76,6 +76,12 @@ prompt.spec-lens:
       has: { field: name, regex: '^build_spec_text$' }
     files: [src/lgtmaybe/engine/**/*.py]
 
+prompt.work-items:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^build_work_item_lens_block$' }
+  files: [src/lgtmaybe/engine/prompt.py]
+
 prompt.project-profile:
   rule:
     kind: function_definition

@@ -148,8 +148,10 @@ SHIPPED_GATEWAYS: dict[type, set[str]] = {
         "SupportsLabels",
         "SupportsChecks",
         "SupportsFeedback",
+        "SupportsWorkItems",
     },
-    GiteaGateway: _EVERY_FORGE | {"SupportsLabels", "SupportsChecks", "SupportsPermissions"},
+    GiteaGateway: _EVERY_FORGE
+    | {"SupportsLabels", "SupportsChecks", "SupportsPermissions", "SupportsWorkItems"},
     AzureDevOpsGateway: _EVERY_FORGE,
 }
 

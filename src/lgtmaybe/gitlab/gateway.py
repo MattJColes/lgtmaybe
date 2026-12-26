@@ -58,9 +58,17 @@ from lgtmaybe.core.diff import (
 )
 from lgtmaybe.core.diffbuild import has_unsafe_path_chars, patch_from_hunks
 from lgtmaybe.core.diffparse import walk_diff
+from lgtmaybe.core.forge import linked_work_items, part_of_numbers, work_item
 from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
-from lgtmaybe.core.models import ActiveFinding, PRContext, ReviewFinding, ReviewSubmission
+from lgtmaybe.core.models import (
+    ActiveFinding,
+    LinkedWorkItems,
+    PRContext,
+    ReviewFinding,
+    ReviewSubmission,
+    WorkItem,
+)
 from lgtmaybe.core.paginate import paginate_pages
 from lgtmaybe.core.stable_head import fetch_at_stable_head
 
@@ -115,6 +123,7 @@ class GitLabGateway:
         scheme: str = "https",
         resolve_fixed: bool = True,
     ) -> None:
+        self._host = host
         self._repo = repo
         self._pr_number = pr_number
         # GitLab addresses a project by its URL-encoded full path, which is what
@@ -917,6 +926,36 @@ class GitLabGateway:
         resp = self._client.get(url, headers=self._headers, timeout=_TIMEOUT)
         resp.raise_for_status()
         return resp.json()
+
+    def list_work_items(self, description: str) -> LinkedWorkItems:
+        """The issues this MR closes, then those its *description* says it is part of.
+
+        A finding can quote an issue in a public comment, so an issue is kept only
+        when GitLab says it is not confidential and belongs to this project, and
+        only when the project's issues are open to everyone who can see the project.
+        Raises when the closing issues or the project cannot be read.
+        """
+        closing = self._get_json(f"{self._mr_api}/closes_issues")
+        part_of = part_of_numbers(description, self._repo, self._host)
+        if not closing and not part_of:
+            return LinkedWorkItems()
+        project = self._get_json(self._api)
+        access = project.get("issues_access_level")
+        if access != "enabled":
+            _log.info("linked issues not read: issues_access_level is %s", access)
+            return LinkedWorkItems(incomplete=access is None)
+
+        def kept(issue: dict[str, Any]) -> WorkItem | None:
+            if issue.get("confidential") is not False or issue.get("project_id") != project["id"]:
+                _log.info("linked issue dropped: confidential or in another project")
+                return None
+            return work_item(issue.get("iid"), issue.get("title"), issue.get("description"))
+
+        return linked_work_items(
+            [kept(issue) for issue in closing],
+            part_of,
+            lambda number: kept(self._get_json(f"{self._api}/issues/{number}")),
+        )
 
     def _paginate(self, url: str) -> list[dict[str, Any]]:
         """Every page of a GitLab list endpoint, flattened."""

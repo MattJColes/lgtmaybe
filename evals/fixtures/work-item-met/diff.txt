@@ -1,0 +1,49 @@
+diff --git a/webhooks/delivery.py b/webhooks/delivery.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/webhooks/delivery.py
+@@ -0,0 +1,17 @@
++"""Webhook delivery with retries."""
++
++import time
++from collections.abc import Callable
++
++RETRY_WAITS_SECONDS = (1, 2, 4, 8)
++
++
++def deliver(send: Callable[[], bool], sleep: Callable[[float], None] = time.sleep) -> bool:
++    """Send a webhook, retrying after each wait. Return whether it was delivered."""
++    if send():
++        return True
++    for wait in RETRY_WAITS_SECONDS:
++        sleep(wait)
++        if send():
++            return True
++    return False
+diff --git a/tests/webhooks/test_delivery.py b/tests/webhooks/test_delivery.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/tests/webhooks/test_delivery.py
+@@ -0,0 +1,20 @@
++from webhooks.delivery import deliver
++
++
++def test_a_delivered_webhook_is_not_retried() -> None:
++    waits: list[float] = []
++    assert deliver(lambda: True, waits.append)
++    assert waits == []
++
++
++def test_gives_up_after_five_attempts() -> None:
++    attempts: list[int] = []
++    waits: list[float] = []
++
++    def refuse() -> bool:
++        attempts.append(1)
++        return False
++
++    assert not deliver(refuse, waits.append)
++    assert len(attempts) == 5
++    assert waits == [1, 2, 4, 8]

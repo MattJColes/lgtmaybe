@@ -13,7 +13,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from lgtmaybe.core.models import PRContext, Provider, ReviewFinding, Severity
+from lgtmaybe.core.models import (
+    LinkedWorkItems,
+    PRContext,
+    Provider,
+    ReviewFinding,
+    Severity,
+    WorkItem,
+)
 
 # How far a reported line may drift from the expected line and still count. The
 # engine re-anchors findings to the exact changed line they quote (see
@@ -54,6 +61,8 @@ class Fixture(BaseModel):
     # check does not run, exactly as on a real PR that states nothing.
     title: str = ""
     description: str = ""
+    # The issues the PR closes or is part of, as a gateway would read them.
+    work_items: list[WorkItem] = []
     # On-disk corpus that backs this fixture's *unshown* files (a ``repo/`` subdir
     # next to ``diff.txt``). Populated by the loader, not the manifest JSON, so it is
     # excluded from (de)serialisation. When present the harness wires a read-only
@@ -278,6 +287,9 @@ def _eval_ctx(diff: str, manifest: Fixture) -> PRContext:
         file_contents=file_contents,
         title=manifest.title,
         description=manifest.description,
+        work_items=(
+            LinkedWorkItems(items=tuple(manifest.work_items)) if manifest.work_items else None
+        ),
     )
 
 

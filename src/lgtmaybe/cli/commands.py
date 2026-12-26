@@ -589,9 +589,10 @@ local_diff_options = _stack(
     default=None,
     help="Check the diff against a specification the repository commits "
     "(OpenSpec, GitHub Spec Kit, Kiro): requirements it falls short of, task-list "
-    "entries it ticks off without doing, and behaviour no requirement covers. "
-    "On by default, but only runs when a spec is detected AND matches this PR — "
-    "a repo without specs pays nothing (--no-spec disables)",
+    "entries it ticks off without doing, and behaviour no requirement covers. Also "
+    "checks it against the issues the PR closes or is part of. On by default, but only "
+    "runs when a detected spec matches this PR or an issue is linked, so any other PR "
+    "pays nothing (--no-spec disables both)",
 )
 @click.option(
     "--static-analysis/--no-static-analysis",

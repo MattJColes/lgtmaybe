@@ -850,6 +850,25 @@ class PRStack(_Strict):
     complete: bool = True
 
 
+class WorkItem(_Strict):
+    """One issue the change closes or is part of. Untrusted text, like the description."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    number: int = Field(ge=1)
+    title: str
+    body: str
+
+
+class LinkedWorkItems(_Strict):
+    """The issues read for one change, and whether any lookup failed."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    items: tuple[WorkItem, ...] = ()
+    incomplete: bool = False
+
+
 class PRContext(_Strict):
     """Everything the engine needs about a PR — fetched via API, never checkout."""
 
@@ -909,6 +928,10 @@ class PRContext(_Strict):
     # native stacks, or a chain of PRs each based on the one below). None for a
     # standalone PR and on every forge that does not report stacks.
     stack: PRStack | None = None
+    # The issues this PR closes or says it is part of, read from its own
+    # repository. None when none were requested (the spec lens is off, or the
+    # forge does not serve them).
+    work_items: LinkedWorkItems | None = None
 
     @property
     def is_local(self) -> bool:
@@ -1311,10 +1334,13 @@ class ReviewConfig(_Strict):
     # specification (OpenSpec, GitHub Spec Kit, Kiro), check the diff against the
     # spec it is delivering — requirements it falls short of, task-list entries
     # it ticks off without doing, and behaviour the spec never covers. On by
-    # default, but gated on DETECTION: no spec system in the workspace, or no
-    # spec matching this PR, and the lens is dropped before the fan-out, so a
-    # repository without specs pays no call and no prompt bytes. When it does
-    # run it is a lens of its own (a sixth call under the fast preset).
+    # default, but gated on DETECTION: with no spec matching this PR and no
+    # linked issue, the lens is dropped before the fan-out, so such a PR pays no
+    # call and no prompt bytes. When it does run it is a lens of its own (a sixth
+    # call under the fast preset). A linked issue is one of the PR's own repository
+    # that it closes or says it is part of (GitHub, GitLab and Gitea, three at
+    # most): the lens checks that the change gives the results the issue expects.
+    # False turns off both, and no issue is read.
     spec_review: bool = True
     # Extra directory globs to search for specs, for a house layout the three
     # known systems do not describe (e.g. `docs/rfcs/*`). Each match is treated

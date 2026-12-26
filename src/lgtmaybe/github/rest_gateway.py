@@ -53,6 +53,7 @@ from lgtmaybe.core.diff import (
     is_scannable_manifest,
 )
 from lgtmaybe.core.diffparse import split_by_file
+from lgtmaybe.core.forge import github_style_work_item, linked_work_items, part_of_numbers
 from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -61,6 +62,7 @@ from lgtmaybe.core.models import (
     SECURITY_LABEL,
     SPLITTING_LABEL,
     ActiveFinding,
+    LinkedWorkItems,
     PRContext,
     PRStack,
     ReviewFinding,
@@ -99,6 +101,19 @@ _THREADS_QUERY = """
               reviewThreads(first:100, after:$cursor){
                 pageInfo{ hasNextPage endCursor }
                 nodes{ %s }
+              }
+            }
+          }
+        }
+        """
+
+# Ten leaves room to drop issues of other repositories and still keep three.
+_CLOSING_ISSUES_QUERY = """
+        query($owner:String!,$name:String!,$number:Int!){
+          repository(owner:$owner,name:$name){
+            pullRequest(number:$number){
+              closingIssuesReferences(first:10){
+                nodes{ number title body repository{ nameWithOwner } }
               }
             }
           }
@@ -1159,6 +1174,35 @@ class RestGitHubGateway:
         resp.raise_for_status()
         return resp.json()
 
+    def list_work_items(self, description: str) -> LinkedWorkItems:
+        """The issues this PR closes, then those its *description* says it is part of.
+
+        Own repository only: the token may read issues elsewhere that this PR's
+        readers cannot. Issues the token may not read are skipped. Raises when the
+        lookup of the closing issues fails for any other reason.
+        """
+        owner, name = self._repo.split("/", 1)
+        data: Any = self._graphql(
+            _CLOSING_ISSUES_QUERY,
+            {"owner": owner, "name": name, "number": self._pr_number},
+            tolerated=("FORBIDDEN", "NOT_FOUND"),
+        )
+        # A refused part of the query comes back as null, at whichever level.
+        for key in ("repository", "pullRequest", "closingIssuesReferences"):
+            data = (data or {}).get(key)
+        closing = [
+            github_style_work_item(node)
+            for node in (data or {}).get("nodes") or []
+            if node
+            and (node.get("repository") or {}).get("nameWithOwner", "").lower()
+            == self._repo.lower()
+        ]
+        return linked_work_items(
+            closing,
+            part_of_numbers(description, self._repo, "github.com"),
+            lambda number: github_style_work_item(self._get_json(f"{self._api}/issues/{number}")),
+        )
+
     def _fetch_pr_diff(self, url: str) -> str:
         """The PR's unified diff — a single GET with the ``.diff`` Accept header.
 
@@ -1598,8 +1642,14 @@ class RestGitHubGateway:
         self._perm_cache[login] = allowed
         return allowed
 
-    def _graphql(self, query: str, variables: dict[str, Any]) -> Any:
-        """Run one GraphQL operation and return its ``data`` (raising on errors)."""
+    def _graphql(
+        self, query: str, variables: dict[str, Any], *, tolerated: tuple[str, ...] = ()
+    ) -> Any:
+        """Run one GraphQL operation and return its ``data``, raising on errors.
+
+        Errors whose ``type`` is in *tolerated* are logged instead: GitHub sends the
+        rest of the answer beside them, or null.
+        """
         resp = self._post(
             _GRAPHQL_URL,
             headers=self._json_headers,
@@ -1608,8 +1658,11 @@ class RestGitHubGateway:
         )
         resp.raise_for_status()
         payload = resp.json()
-        if payload.get("errors"):
-            raise RuntimeError(f"GraphQL error: {payload['errors']}")
+        errors = payload.get("errors") or []
+        if any(error.get("type") not in tolerated for error in errors):
+            raise RuntimeError(f"GraphQL error: {errors}")
+        if errors:
+            _log.info("GraphQL answered in part: %s", errors)
         return payload["data"]
 
     @staticmethod

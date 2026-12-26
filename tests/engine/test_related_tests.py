@@ -20,12 +20,14 @@ from typing import Any
 import pytest
 
 from lgtmaybe.core.models import (
+    LinkedWorkItems,
     PRContext,
     Provider,
     ReviewCategory,
     ReviewConfig,
     ReviewFinding,
     Severity,
+    WorkItem,
 )
 from lgtmaybe.engine import LLMReviewEngine
 from lgtmaybe.engine.astgrep import build_reference_search, reference_rule
@@ -632,6 +634,27 @@ def test_large_change_rechecks_linked_files_without_replacing_full_review(tmp_pa
     assert sum(_TESTS_START in p for p in focused) == 1
     assert sum("===SPEC_START===" in p for p in focused) == 1
     assert all(not (_TESTS_START in p and "===SPEC_START===" in p) for p in focused)
+
+
+@pytest.mark.parametrize("with_spec", [False, True])
+def test_linked_issues_stay_out_of_the_focused_recheck(tmp_path: Path, with_spec: bool) -> None:
+    if with_spec:
+        spec = tmp_path / "openspec/specs/parser/spec.md"
+        spec.parent.mkdir(parents=True)
+        spec.write_text("## Requirement: Parser\n\n`parse` SHALL strip spaces.\n", encoding="utf-8")
+    items = LinkedWorkItems(items=(WorkItem(number=1, title="`parse`", body="Keep `parse`."),))
+    provider = FakeProvider(findings=[])
+    cfg = _cfg(categories=[ReviewCategory.tests, ReviewCategory.spec, ReviewCategory.security])
+
+    LLMReviewEngine(provider, workspace_root=tmp_path, related_tests=_engine_corpus()).review(
+        _large_change().model_copy(update={"work_items": items}), cfg
+    )
+
+    prompts = ["\n".join(str(m["content"]) for m in c["messages"]) for c in provider.calls]
+    focused = [p for p in prompts if "value_1799" not in p]
+    assert len(focused) == (2 if with_spec else 1)
+    assert not any("WORKITEM_START" in p for p in focused)
+    assert sum("WORKITEM_START" in p for p in prompts) == 1
 
 
 def test_large_change_without_test_evidence_adds_no_calls() -> None:

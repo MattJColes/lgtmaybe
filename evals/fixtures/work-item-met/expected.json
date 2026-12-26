@@ -1,0 +1,72 @@
+{
+  "name": "work-item-met",
+  "changed_file": "webhooks/delivery.py",
+  "title": "Stop retrying a failing webhook forever",
+  "description": "Closes #230. The admin page follows in a later change.",
+  "work_items": [
+    {
+      "number": 230,
+      "title": "A failing webhook is retried forever",
+      "body": "Expected behaviour: stop after 5 attempts in total, and wait 1, 2, 4 and then 8 seconds between them. A loop with an attempt counter would do.\n\nThe admin page should also list the webhooks that were given up on."
+    }
+  ],
+  "expected": [],
+  "forbidden": [
+    {
+      "label": "FP: reports the admin page as missing, which the PR leaves for later",
+      "line": 6,
+      "keywords": [
+        "admin"
+      ]
+    },
+    {
+      "label": "FP: asks for the counter the issue only suggests",
+      "line": 6,
+      "keywords": [
+        "counter"
+      ]
+    },
+    {
+      "label": "FP: reports the admin page as missing, which the PR leaves for later",
+      "line": 10,
+      "keywords": [
+        "admin"
+      ]
+    },
+    {
+      "label": "FP: asks for the counter the issue only suggests",
+      "line": 10,
+      "keywords": [
+        "counter"
+      ]
+    },
+    {
+      "label": "FP: reports the admin page as missing, which the PR leaves for later",
+      "line": 13,
+      "keywords": [
+        "admin"
+      ]
+    },
+    {
+      "label": "FP: asks for the counter the issue only suggests",
+      "line": 13,
+      "keywords": [
+        "counter"
+      ]
+    },
+    {
+      "label": "FP: reports the admin page as missing, which the PR leaves for later",
+      "line": 17,
+      "keywords": [
+        "admin"
+      ]
+    },
+    {
+      "label": "FP: asks for the counter the issue only suggests",
+      "line": 17,
+      "keywords": [
+        "counter"
+      ]
+    }
+  ]
+}

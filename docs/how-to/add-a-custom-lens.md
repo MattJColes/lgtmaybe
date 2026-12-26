@@ -35,7 +35,7 @@ Every lens, built-in or custom, has the same shape: a focused set of
 instructions and one worked example. Each custom lens is sent as its own model
 call, so the model concentrates on a single concern. (Under the default `fast`
 [preset](../reference/glossary.md#preset), the built-in lenses share five calls,
-plus a sixth when a committed spec matches.
+plus a sixth when a committed spec matches or an issue is linked.
 Under `full`, each built-in gets its own call.) A custom lens has these
 fields:
 

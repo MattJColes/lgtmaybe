@@ -13,6 +13,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from .models import (
     ActiveFinding,
+    LinkedWorkItems,
     PRContext,
     ProviderResult,
     ReviewConfig,
@@ -227,6 +228,15 @@ class SupportsConversation(Protocol):
 
     def list_conversation_comments(self) -> list[tuple[str, str]]:
         """Every conversation comment as ``(author, body)``, oldest first."""
+        ...
+
+
+@runtime_checkable
+class SupportsWorkItems(Protocol):
+    """Read the issues the change closes or says it is part of."""
+
+    def list_work_items(self, description: str) -> LinkedWorkItems:
+        """Issues of the change's own repository; raises when the main lookup fails."""
         ...
 
 

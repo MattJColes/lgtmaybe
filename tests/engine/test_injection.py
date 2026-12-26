@@ -196,6 +196,7 @@ def test_every_wrapped_block_uses_a_registered_family() -> None:
         wrap_sibling_sites,
         wrap_spec,
         wrap_stack,
+        wrap_work_items,
     )
 
     registered = {m for f in _FAMILIES for m in _markers(f)}
@@ -213,6 +214,7 @@ def test_every_wrapped_block_uses_a_registered_family() -> None:
         stack,
         wrap_related_tests("- `parse` is referenced by 1 test file\n"),
         wrap_earlier("[0] correctness, high: a.py line 1: title\n"),
+        wrap_work_items("Issue #1: Keep the order\n"),
         wrap_sibling_sites("New member `zai`\n--- app/factory.py ---\n4 | openai\n"),
     ):
         used = {line for line in wrapped.splitlines() if line.startswith("===")}

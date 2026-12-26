@@ -29,9 +29,12 @@ from lgtmaybe.core.comment import (
 )
 from lgtmaybe.core.diff import diff_fingerprint
 from lgtmaybe.core.diffparse import split_by_file
+from lgtmaybe.core.forge import is_inaccessible
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
+    LinkedWorkItems,
     PRContext,
+    ReviewCategory,
     ReviewConfig,
     ReviewFinding,
     ReviewSubmission,
@@ -51,6 +54,7 @@ from lgtmaybe.core.ports import (
     SupportsLabels,
     SupportsScanManifests,
     SupportsThreadResolution,
+    SupportsWorkItems,
 )
 from lgtmaybe.engine import INCOMPLETE_MARKER
 from lgtmaybe.engine.profiling import profiler
@@ -72,7 +76,23 @@ def fetch_context(gateway: ReviewGateway, cfg: ReviewConfig) -> PRContext:
     """
     if isinstance(gateway, SupportsScanManifests):
         gateway.set_scan_manifests(cfg.static_analysis.enabled)
-    return gateway.get_pr_context()
+    ctx = gateway.get_pr_context()
+    # Only the spec lens reads linked issues, so nothing is requested when it is off.
+    if (
+        cfg.spec_review
+        and ReviewCategory.spec in cfg.categories
+        and isinstance(gateway, SupportsWorkItems)
+    ):
+        try:
+            linked = gateway.list_work_items(ctx.description)
+        except Exception as exc:  # noqa: BLE001 — named in the summary; the review goes on
+            _log.warning("reading linked issues failed: %s", exc)
+            # A token that may not read issues is a skip: it would otherwise add
+            # a line to every review.
+            linked = LinkedWorkItems(incomplete=not is_inaccessible(exc))
+        _log.info("linked issues read: %d", len(linked.items))
+        ctx = ctx.model_copy(update={"work_items": linked})
+    return ctx
 
 
 def existing_overview_note(github: ReviewGateway, ctx: PRContext, cfg: ReviewConfig) -> str | None:

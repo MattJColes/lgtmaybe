@@ -257,9 +257,10 @@ often show only the first 7 characters.
 
 ## Spec Lens
 
-The [lens](#lens) that checks a change against a written specification the
-repository keeps, such as an OpenSpec, Spec Kit or Kiro spec. It only runs when
-it finds a spec that matches the pull request.
+The [lens](#lens) that checks a change against what it is meant to deliver. It
+reads a written specification the repository keeps, such as an OpenSpec, Spec Kit
+or Kiro spec, and the issues the pull request closes or is part of. It only runs
+when a spec matches the pull request or an issue is linked.
 
 ## Stacked Pull Requests
 

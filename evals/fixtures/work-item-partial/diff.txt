@@ -1,0 +1,44 @@
+diff --git a/invoices/export.py b/invoices/export.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/invoices/export.py
+@@ -0,0 +1,16 @@
++"""Invoice exports."""
++
++import csv
++import io
++from collections.abc import Sequence
++
++
++def export_invoices(invoices: Sequence[tuple[str, int]], file_format: str) -> str:
++    """Return (number, amount in cents) pairs in *file_format*, with a header row."""
++    if file_format != "csv":
++        raise ValueError(f"unsupported export format: {file_format}")
++    out = io.StringIO(newline="")
++    writer = csv.writer(out)
++    writer.writerow(["number", "amount_cents"])
++    writer.writerows(invoices)
++    return out.getvalue()
+diff --git a/tests/invoices/test_export.py b/tests/invoices/test_export.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/tests/invoices/test_export.py
+@@ -0,0 +1,16 @@
++import pytest
++
++from invoices.export import export_invoices
++
++
++def test_no_invoices_is_only_the_header() -> None:
++    assert export_invoices([], "csv") == "number,amount_cents\r\n"
++
++
++def test_each_invoice_is_one_row() -> None:
++    assert export_invoices([("A-1", 1250)], "csv") == "number,amount_cents\r\nA-1,1250\r\n"
++
++
++def test_another_format_is_refused() -> None:
++    with pytest.raises(ValueError, match="unsupported"):
++        export_invoices([], "json")

@@ -28,6 +28,7 @@ from .prompt import (
     build_custom_lens_block,
     build_group_block,
     build_lens_block,
+    build_work_item_lens_block,
     extremum_check,
     js_documentation_check,
     js_import_check,
@@ -71,6 +72,7 @@ def _build_lenses(
     has_intent: bool,
     diff: str = "",
     has_spec: bool = False,
+    has_work_items: bool = False,
     sites: SiteEvidence | None = None,
 ) -> list[_Lens]:
     """All lenses to run: built-ins (grouped per the preset), then user lenses.
@@ -84,7 +86,8 @@ def _build_lenses(
     lenses asked for exactly those, so the preset never regroups them. The full
     preset runs every category; an explicit list runs exactly its selected
     categories. Both skip intent when nothing states an intent, and skip spec
-    when no committed specification matches the PR.
+    when no committed specification matches the PR and no issue is linked to it
+    (*has_work_items*). With issues alone, the spec lens asks about those instead.
 
     Spec is the one built-in that does not fold into a fast-preset group. It
     carries a large block of its own (requirements, design, task list) and under
@@ -143,7 +146,7 @@ def _build_lenses(
                 user_block=build_lens_block(ReviewCategory.architecture),
             )
         )
-        if has_spec:
+        if has_spec or has_work_items:
             lenses.append(_spec_lens())
     else:
         lenses = [
@@ -162,9 +165,14 @@ def _build_lenses(
         if not has_intent and any(lens.carries_intent for lens in lenses):
             lenses = [lens for lens in lenses if not lens.carries_intent]
             _log.info("intent lens skipped — no stated intent (title/description/commits)")
-        if not has_spec and any(lens.carries_spec for lens in lenses):
+        if not (has_spec or has_work_items) and any(lens.carries_spec for lens in lenses):
             lenses = [lens for lens in lenses if not lens.carries_spec]
-            _log.info("spec lens skipped — no committed specification matches this PR")
+            _log.info("spec lens skipped — no matching specification and no linked issue")
+    if has_work_items and not has_spec:
+        lenses = [
+            replace(lens, user_block=build_work_item_lens_block()) if lens.carries_spec else lens
+            for lens in lenses
+        ]
     extrema = extremum_check(diff)
     performance = sort_path_check(diff) + extrema
     normalization = normalization_check(diff)
