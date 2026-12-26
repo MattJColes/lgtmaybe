@@ -203,10 +203,32 @@ class TestStatedBlock:
         assert "Describe your change" not in block
         assert block.endswith("The JSON export follows later.")
 
-    def test_scope_that_cannot_fit_keeps_the_original_prefix(self) -> None:
+    def test_oversized_scope_keeps_complete_lines_and_later_criteria(self) -> None:
+        body = (
+            "## Summary\nShip CSV.\n## Tests\n"
+            + "Test output.\n" * 100
+            + "## Out of scope\n\n- JSON follows later.\n- XML follows later.\n"
+            + "More details.\n" * 100
+            + "## Acceptance criteria\nCSV includes headers."
+        )
+        block = stated_block("Export", body, 80)
+        assert "Ship CSV." in block and "CSV includes headers." in block
+        assert "## Out of scope\n\n- JSON follows later.\n- XML follows later." in block
+        assert block.count(_CUT) == 2
+        assert count_tokens(block) <= 80
+
+    def test_scope_without_room_for_one_complete_line_keeps_the_original_prefix(self) -> None:
         prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
-        body = prefix + "## Out of scope\n" + "Deferred work.\n" * 100
+        body = prefix + "## Out of scope\n" + "Deferred work. " * 100
         assert stated_block("Export", body, 80) == stated_block("Export", prefix, 80)
+
+    def test_two_oversized_deferrals_share_space(self) -> None:
+        details = "More details.\n" * 100
+        body = f"## Later\nJSON export.\n{details}## Deferred\nXML export.\n{details}"
+        block = stated_block("Export", body, 80)
+        assert "## Later\nJSON export." in block and "## Deferred\nXML export." in block
+        assert block.count(_CUT) == 2
+        assert count_tokens(block) <= 80
 
 
 _DIFF = (
@@ -546,13 +568,16 @@ def test_a_small_input_budget_limits_the_description_to_half_of_the_issues_share
         "Not included (tracked separately)",
     ],
 )
-def test_long_description_keeps_scope_and_acceptance_in_both_calls(heading: str) -> None:
+@pytest.mark.parametrize("padding", ["", "Details.\n" * 500], ids=["short", "oversized"])
+def test_long_description_keeps_scope_and_acceptance_in_both_calls(
+    heading: str, padding: str
+) -> None:
     later = "JSON follows later."
     criteria = "CSV includes headers."
     description = (
         "## Summary\nCSV export.\n## Implementation\n"
         + "More implementation detail.\n" * 300
-        + f"## Acceptance criteria\n{criteria}\n## {heading}\n{later}"
+        + f"## Acceptance criteria\n{criteria}\n## {heading}\n{later}\n{padding}"
     )
     provider = _Provider(_FINDING)
     ctx = _ctx(_ISSUE, title="Export rows", description=description)
