@@ -59,17 +59,15 @@ def stated_block(title: str, description: str, limit: int = MAX_STATED_TOKENS) -
     block = _fit(heading, stated, limit)
     if not block.endswith(_CUT_MARK):
         return block
-    focused = _scope_excerpt(neutralise(redact(stated)), block)
-    if focused and _cost(f"{heading}\n\n{focused}") <= limit:
-        return f"{heading}\n\n{focused}"
-    return block
+    return _scope_excerpt(heading, neutralise(redact(stated)), block, limit)
 
 
-def _scope_excerpt(stated: str, prefix: str) -> str:
-    """Keep whole scope and acceptance sections when a long PR would lose a deferral."""
+def _scope_excerpt(heading: str, stated: str, prefix: str, limit: int) -> str:
+    """Shorten deferred sections only after dropping unrelated sections."""
     # shortcut: recognise English Markdown headings only, extend when other templates need it.
     intro, *sections = re.split(r"(?m)(?=^## )", stated)
-    kept = [intro]
+    kept = [f"{heading}\n\n{intro}"]
+    deferred: dict[int, list[str]] = {}
     missing_scope = False
     for section in sections:
         if re.match(
@@ -79,12 +77,38 @@ def _scope_excerpt(stated: str, prefix: str) -> str:
             re.I,
         ):
             missing_scope |= section.strip() not in prefix
+            deferred[len(kept)] = section.rstrip().split("\n")
         elif not re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
             if kept[-1] != _CUT_MARK:
                 kept.append(_CUT_MARK)
             continue
         kept.append(section)
-    return "\n".join(kept).strip() if missing_scope else ""
+    if not missing_scope:
+        return prefix
+    whole = "\n".join(kept).strip()
+    if _cost(whole) <= limit:
+        return whole
+    return _trim_deferred(kept, deferred, limit) or prefix
+
+
+def _trim_deferred(kept: list[str], deferred: dict[int, list[str]], limit: int) -> str:
+    """Share the available lines so one long deferral cannot hide a later one."""
+
+    def excerpt(n: int) -> str:
+        for index, lines in deferred.items():
+            kept[index] = "\n".join(lines[:n] + ([_CUT_MARK] if len(lines) > n else []))
+        return "\n".join(kept).strip()
+
+    def cost(size: int) -> int:
+        # Include the newline after the opening work-item marker.
+        return _cost("\n" + excerpt(size))
+
+    longest = max(map(len, deferred.values()))
+    n = bisect_right(range(1, longest + 1), limit, key=cost)
+    if any(len(lines) > n and not "".join(lines[1:n]).strip() for lines in deferred.values()):
+        return ""
+    text = excerpt(n)
+    return text if _cost(text) <= limit else ""
 
 
 def _join(rendered: Sequence[tuple[WorkItem, str]]) -> str:

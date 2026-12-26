@@ -298,6 +298,9 @@ specification wins a conflict.
   with the PR's own title and description
 - **AND** if a prefix cut loses a marked deferral, prefer the introduction,
   summary, acceptance criteria and deferred work when they fit together
+- **AND** if the deferred sections are too large, keep their opening lines
+  and mark each cut. Keep the original prefix if even one complete line of
+  deferred work per section cannot fit alongside the other retained text.
 
 #### Scenario: an issue the token may not read
 - **WHEN** a linked issue is confidential, missing or refused
