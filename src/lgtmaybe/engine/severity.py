@@ -17,7 +17,7 @@ Clamping is deliberately not dropping: every finding is still posted, so recall
 is untouched by construction. Only the claim about how much it matters changes,
 back to the range the prompt asked for.
 
-The lenses graded by impact — security, correctness, performance, intent, spec,
+The lenses graded by impact — security, correctness, performance, intent, committed spec,
 deprecation — are not capped. A bug is as severe as it is, and capping those
 would hide exactly what the reviewer exists to find.
 """
@@ -48,11 +48,17 @@ CATEGORY_SEVERITY_CEILING: dict[str, Severity] = {
 }
 
 
-def clamp_to_category_ceiling(findings: list[ReviewFinding]) -> list[ReviewFinding]:
+def clamp_to_category_ceiling(
+    findings: list[ReviewFinding], *, issues_only: bool = False
+) -> list[ReviewFinding]:
     """Lower any advisory finding graded above its category's ceiling."""
     out: list[ReviewFinding] = []
     for finding in findings:
-        ceiling = CATEGORY_SEVERITY_CEILING.get(finding.category or "")
+        ceiling = (
+            Severity.medium
+            if issues_only
+            else CATEGORY_SEVERITY_CEILING.get(finding.category or "")
+        )
         if ceiling is None or finding.severity.rank <= ceiling.rank:
             out.append(finding)
             continue

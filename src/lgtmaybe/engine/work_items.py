@@ -5,6 +5,7 @@ Both go in one block for the spec lens and its audit.
 
 from __future__ import annotations
 
+import re
 from bisect import bisect_right
 from collections.abc import Sequence
 
@@ -52,7 +53,38 @@ def stated_block(title: str, description: str, limit: int = MAX_STATED_TOKENS) -
     description is Markdown, so a ``<!--`` in the title opens no comment.
     """
     stated = f"{title}\n\n{strip_html_comments(description)}".strip()
-    return _fit("The change, as its author describes it:", stated, limit) if stated else ""
+    if not stated:
+        return ""
+    heading = "The change, as its author describes it:"
+    block = _fit(heading, stated, limit)
+    if not block.endswith(_CUT_MARK):
+        return block
+    focused = _scope_excerpt(neutralise(redact(stated)), block)
+    if focused and _cost(f"{heading}\n\n{focused}") <= limit:
+        return f"{heading}\n\n{focused}"
+    return block
+
+
+def _scope_excerpt(stated: str, prefix: str) -> str:
+    """Keep whole scope and acceptance sections when a long PR would lose a deferral."""
+    # shortcut: recognise English Markdown headings only, extend when other templates need it.
+    intro, *sections = re.split(r"(?m)(?=^## )", stated)
+    kept = [intro]
+    missing_scope = False
+    for section in sections:
+        if re.match(
+            r"## (?:Follow[- ]ups?|Out of scope|Deferred|Later|Future work|"
+            r"Not in this PR|Not included)\b",
+            section,
+            re.I,
+        ):
+            missing_scope |= section.strip() not in prefix
+        elif not re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
+            if kept[-1] != _CUT_MARK:
+                kept.append(_CUT_MARK)
+            continue
+        kept.append(section)
+    return "\n".join(kept).strip() if missing_scope else ""
 
 
 def _join(rendered: Sequence[tuple[WorkItem, str]]) -> str:

@@ -285,15 +285,19 @@ specification wins a conflict.
 - **WHEN** an issue is linked and no spec is selected
 - **THEN** the lens runs with its own section and example for issues, and no
   other lens carries them; batching reserves room for the block
+- **AND** the engine caps issue-only findings at medium before filtering
 
 #### Scenario: a committed specification also matches
 - **WHEN** a spec is selected and an issue is linked
 - **THEN** one spec call carries both blocks and keeps the specification's section
+- **AND** the issue-only ceiling does not lower committed-spec findings
 
 #### Scenario: the PR leaves part of an issue for later
 - **WHEN** an issue is linked
 - **THEN** the lens and the audit of its findings get the same block, which opens
   with the PR's own title and description
+- **AND** if a prefix cut loses a marked deferral, prefer the introduction,
+  summary, acceptance criteria and deferred work when they fit together
 
 #### Scenario: an issue the token may not read
 - **WHEN** a linked issue is confidential, missing or refused

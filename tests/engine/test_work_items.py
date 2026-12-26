@@ -203,6 +203,11 @@ class TestStatedBlock:
         assert "Describe your change" not in block
         assert block.endswith("The JSON export follows later.")
 
+    def test_scope_that_cannot_fit_keeps_the_original_prefix(self) -> None:
+        prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
+        body = prefix + "## Out of scope\n" + "Deferred work.\n" * 100
+        assert stated_block("Export", body, 80) == stated_block("Export", prefix, 80)
+
 
 _DIFF = (
     "diff --git a/src/export.py b/src/export.py\n"
@@ -529,3 +534,56 @@ def test_a_small_input_budget_limits_the_description_to_half_of_the_issues_share
     stated, issue = block.split("\n\nIssue #123: ")
     assert 230 < count_tokens(stated) <= 250
     assert _REQUEST in issue
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Follow-ups (out of scope)",
+        "Later",
+        "Not in this PR",
+        "Future work",
+        "Not included (tracked separately)",
+    ],
+)
+def test_long_description_keeps_scope_and_acceptance_in_both_calls(heading: str) -> None:
+    later = "JSON follows later."
+    criteria = "CSV includes headers."
+    description = (
+        "## Summary\nCSV export.\n## Implementation\n"
+        + "More implementation detail.\n" * 300
+        + f"## Acceptance criteria\n{criteria}\n## {heading}\n{later}"
+    )
+    provider = _Provider(_FINDING)
+    ctx = _ctx(_ISSUE, title="Export rows", description=description)
+    LLMReviewEngine(provider).review(ctx, make_cfg(reflect=True))
+    blocks = [
+        t.split("===WORKITEM_START===")[1].split("===WORKITEM_END===")[0]
+        for t in provider.texts
+        if "===WORKITEM_START===" in t
+    ]
+    assert len(blocks) == 2 and blocks[0] == blocks[1]
+    stated = blocks[0].split("Issue #123:")[0]
+    assert later in stated and criteria in stated
+    assert "Export rows" in stated and "CSV export." in stated and _CUT in stated
+    assert count_tokens(stated) <= MAX_STATED_TOKENS
+
+
+def test_issue_only_finding_is_lowered_to_medium() -> None:
+    provider = _Provider(_FINDING.model_copy(update={"severity": Severity.critical}))
+    findings, _ = LLMReviewEngine(provider).review(_ctx(_ISSUE), make_cfg())
+    assert [f.severity for f in findings] == [Severity.medium]
+
+
+@pytest.mark.parametrize("reflect", [False, True])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_high_floor_keeps_only_spec_backed_critical_findings(
+    tmp_path: Path, reflect: bool, mixed: bool
+) -> None:
+    if mixed:
+        _write_spec(tmp_path)
+    provider = _Provider(_FINDING.model_copy(update={"severity": Severity.critical}))
+    findings, _ = LLMReviewEngine(provider).review(
+        _ctx(_ISSUE), make_cfg(reflect=reflect, min_severity=Severity.high)
+    )
+    assert [f.severity for f in findings] == ([Severity.critical] if mixed else [])

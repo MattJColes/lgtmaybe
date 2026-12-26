@@ -56,6 +56,7 @@ class _Lens:
     user_block: str
     carries_intent: bool = False
     carries_spec: bool = False
+    issues_only: bool = False
     # For a merged (fast-preset) lens: the category values the model may stamp
     # on its findings. The engine keeps a model-supplied category in this set
     # and falls back to the lens id otherwise; None (a focused lens) means the
@@ -170,7 +171,9 @@ def _build_lenses(
             _log.info("spec lens skipped — no matching specification and no linked issue")
     if has_work_items and not has_spec:
         lenses = [
-            replace(lens, user_block=build_work_item_lens_block()) if lens.carries_spec else lens
+            replace(lens, user_block=build_work_item_lens_block(), issues_only=True)
+            if lens.carries_spec
+            else lens
             for lens in lenses
         ]
     extrema = extremum_check(diff)
