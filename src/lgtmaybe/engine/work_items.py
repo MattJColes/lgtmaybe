@@ -72,7 +72,12 @@ def _scope_excerpt(stated: str, prefix: str) -> str:
     kept = [intro]
     missing_scope = False
     for section in sections:
-        if re.match(r"## (?:Follow[- ]ups?|Out of scope|Deferred)\b", section, re.I):
+        if re.match(
+            r"## (?:Follow[- ]ups?|Out of scope|Deferred|Later|Future work|"
+            r"Not in this PR|Not included)\b",
+            section,
+            re.I,
+        ):
             missing_scope |= section.strip() not in prefix
         elif not re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
             if kept[-1] != _CUT_MARK:

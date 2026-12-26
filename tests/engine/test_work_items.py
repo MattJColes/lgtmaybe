@@ -536,13 +536,23 @@ def test_a_small_input_budget_limits_the_description_to_half_of_the_issues_share
     assert _REQUEST in issue
 
 
-def test_long_description_keeps_scope_and_acceptance_in_both_calls() -> None:
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Follow-ups (out of scope)",
+        "Later",
+        "Not in this PR",
+        "Future work",
+        "Not included (tracked separately)",
+    ],
+)
+def test_long_description_keeps_scope_and_acceptance_in_both_calls(heading: str) -> None:
     later = "JSON follows later."
     criteria = "CSV includes headers."
     description = (
         "## Summary\nCSV export.\n## Implementation\n"
         + "More implementation detail.\n" * 300
-        + f"## Acceptance criteria\n{criteria}\n## Follow-ups (out of scope)\n{later}"
+        + f"## Acceptance criteria\n{criteria}\n## {heading}\n{later}"
     )
     provider = _Provider(_FINDING)
     ctx = _ctx(_ISSUE, title="Export rows", description=description)
