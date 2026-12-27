@@ -132,7 +132,22 @@ def _join(rendered: Sequence[tuple[WorkItem, str]]) -> str:
 
 def _render(item: WorkItem, budget: int) -> str:
     title = " ".join(item.title.split())
-    return _fit(f"Issue #{item.number}: {title}", strip_html_comments(item.body), budget)
+    heading = f"Issue #{item.number}: {title}"
+    body = strip_html_comments(item.body)
+    prefix = _fit(heading, body, budget)
+    if not prefix.endswith(_CUT_MARK):
+        return prefix
+    # Keep the closing criteria and any later amendments together.
+    clean = neutralise(redact(body)).strip()
+    match = re.search(r"(?im)^(?:#{1,6} +)?Acceptance criteria:?[ \t]*\r?\n", clean)
+    if not match or not match.start():
+        return prefix
+    tail = clean[match.start() :]
+    if _cost(tail) > budget // 2:
+        return prefix
+    lead = _fit(heading, clean[: match.start()], budget - _cost(tail))
+    combined = f"{lead}\n\n{tail}"
+    return combined if lead and _cost(combined) <= budget else prefix
 
 
 def _fit(heading: str, body: str, budget: int) -> str:

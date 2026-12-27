@@ -274,11 +274,11 @@ or a linked issue, skip the call and prompt bytes.
 
 ### Requirement: The spec lens judges the diff against linked issues
 
-The spec lens SHALL trace each behaviour and example that a linked issue expects
-through the changed code, and report a changed line whose result differs. It SHALL
-NOT report another way to the expected result, a part the PR leaves for later, a
-request no shown line decides, or behaviour the issue does not name. The committed
-specification wins a conflict.
+The spec lens SHALL trace linked issue requirements and examples through
+changed lines. Report only a different result, excluding equivalent solutions,
+deferred work and unshown or unstated requirements. Committed specs win conflicts.
+Keep final acceptance criteria and subsequent amendments together when they
+fit half the issue's token share.
 <!-- anchor: prompt.work-items -->
 
 #### Scenario: no committed specification matches
