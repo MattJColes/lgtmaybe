@@ -67,8 +67,19 @@ _DEFERRED_HEADING = (
     r"Next milestone|Not in this PR|Not included)\b"
 )
 _DEFERRED_TEXT = re.compile(
-    r"\b(?:explicitly deferred|deferred to|out of scope for this PR)\b", re.I
+    r"\b(?:explicitly deferred|deferred to (?:a |the )?(?:next|future|later|separate|v\d+)"
+    r"|out of scope for this PR)\b",
+    re.I,
 )
+
+
+def _is_deferral(section: str) -> bool:
+    if re.match(_DEFERRED_HEADING, section, re.I):
+        return True
+    # A passing mention in later implementation notes should not displace the PR summary.
+    body = section.partition("\n")[2].lstrip()
+    opening = re.split(r"\n[ \t]*\r?\n", body, maxsplit=1)[0]
+    return bool(_DEFERRED_TEXT.search(opening))
 
 
 def _scope_excerpt(heading: str, stated: str, prefix: str, limit: int) -> str:
@@ -81,7 +92,7 @@ def _scope_excerpt(heading: str, stated: str, prefix: str, limit: int) -> str:
     for section in sections:
         if re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
             kept.append(section)
-        elif re.match(_DEFERRED_HEADING, section, re.I) or _DEFERRED_TEXT.search(section):
+        elif _is_deferral(section):
             missing_scope |= section.strip() not in prefix
             deferred[len(kept)] = section.rstrip().split("\n")
             kept.append(section)

@@ -257,6 +257,14 @@ class TestStatedBlock:
         body = prefix + "## Implementation\nFix the deferred loading of rows."
         assert stated_block("Export", body, 80) == stated_block("Export", prefix, 80)
 
+    def test_later_paragraph_in_an_unrelated_section_does_not_displace_the_prefix(self) -> None:
+        prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
+        body = (
+            prefix
+            + "## Implementation\nLoad rows on demand.\n\nOld plan explicitly deferred caching."
+        )
+        assert stated_block("Export", body, 80) == stated_block("Export", prefix, 80)
+
     def test_acceptance_criteria_that_mention_a_deferral_stay_whole(self) -> None:
         body = "## Acceptance criteria\nJSON is deferred to v2.\n" + "CSV requirement.\n" * 100
         assert stated_block("Export", body, 80) == stated_block(

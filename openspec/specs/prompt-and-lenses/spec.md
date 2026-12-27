@@ -296,7 +296,7 @@ specification wins a conflict.
 - **WHEN** an issue is linked
 - **THEN** the lens and the audit of its findings get the same block, which opens
   with the PR's own title and description
-- **AND** recognise nested deferral headings, Next milestone and explicit deferrals under custom headings
+- **AND** recognise nested deferral headings, Next milestone and deferrals opening custom sections
 - **AND** when a prefix loses deferrals, retain the introduction, summary,
   acceptance criteria and deferred sections. Trim each deferral to marked
   opening lines if needed. Fall back to the prefix if one full line each cannot fit.
