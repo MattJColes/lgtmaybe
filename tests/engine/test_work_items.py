@@ -235,6 +235,23 @@ class TestStatedBlock:
         body = prefix + "## Roadmap for v2\n\n- JSON is explicitly deferred to a separate PR."
         assert "JSON is explicitly deferred" in stated_block("Export", body, 80)
 
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            "### Deferred\nJSON follows later.",
+            "## Handoff\nBackground and context.\nJSON is explicitly deferred to v2.",
+        ],
+    )
+    def test_deferrals_after_introductory_text_survive(self, ending: str) -> None:
+        body = "## Tests\n" + "Test output.\n" * 100 + ending
+        block = stated_block("Export", body, 80)
+        assert ending in block and count_tokens(block) <= 80
+
+    def test_subheadings_do_not_strip_acceptance_criteria(self) -> None:
+        body = "## Acceptance criteria\n### CSV\nShip headers.\n## Tests\n"
+        block = stated_block("Export", body + "Run tests.\n" * 100 + "## Later\nJSON.", 80)
+        assert "### CSV\nShip headers." in block and "JSON." in block
+
     def test_unrelated_mentions_do_not_displace_the_prefix(self) -> None:
         prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
         body = prefix + "## Implementation\nFix the deferred loading of rows."

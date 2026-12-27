@@ -296,13 +296,10 @@ specification wins a conflict.
 - **WHEN** an issue is linked
 - **THEN** the lens and the audit of its findings get the same block, which opens
   with the PR's own title and description
-- **AND** if a prefix cut loses a marked deferral, prefer the introduction,
-  summary, acceptance criteria and deferred work when they fit together
-- **AND** recognise a next-milestone heading or an explicit deferral on
-  the first nonblank line under a custom level-two heading
-- **AND** if the deferred sections are too large, keep their opening lines
-  and mark each cut. Keep the original prefix if even one complete line of
-  deferred work per section cannot fit alongside the other retained text.
+- **AND** recognise nested deferral headings, Next milestone and explicit deferrals under custom headings
+- **AND** when a prefix loses deferrals, retain the introduction, summary,
+  acceptance criteria and deferred sections. Trim each deferral to marked
+  opening lines if needed. Fall back to the prefix if one full line each cannot fit.
 
 #### Scenario: an issue the token may not read
 - **WHEN** a linked issue is confidential, missing or refused
