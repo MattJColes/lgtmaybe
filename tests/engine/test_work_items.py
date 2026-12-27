@@ -54,6 +54,19 @@ def _item(number: int, body: str, title: str = "Title") -> WorkItem:
 
 
 class TestBlock:
+    @pytest.mark.parametrize("label", ["Acceptance criteria", "## Acceptance criteria:"])
+    def test_long_issue_keeps_final_acceptance_criteria(self, label: str) -> None:
+        body = "Keep CSV support.\n" + "Build log.\n" * 100 + f"{label}\n- Export 30 days."
+        block = work_items_block((_item(1, body),), limit=80)
+        assert "Keep CSV support." in block and _CUT in block
+        assert block.endswith(f"{label}\n- Export 30 days.")
+        assert count_tokens(block) <= 80
+
+    def test_oversized_criteria_keep_the_original_cut(self) -> None:
+        prefix = "Keep CSV support.\n" + "Build log.\n" * 100
+        body = prefix + "## Acceptance criteria\n" + "More requirements.\n" * 100
+        assert work_items_block((_item(1, body),), 80) == work_items_block((_item(1, prefix),), 80)
+
     def test_renders_each_item_under_its_number_and_title(self) -> None:
         block = work_items_block((_ISSUE, _item(130, "", title="Second")))
 
