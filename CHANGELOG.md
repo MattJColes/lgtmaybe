@@ -1,5 +1,27 @@
 # Changelog
 
+## [4.13.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.12.0...lgtmaybe-v4.13.0) (2026-12-27)
+
+
+### Features
+
+* **spec:** read linked issues in the default spec lens ([#1124](https://github.com/MattJColes/lgtmaybe/issues/1124)) ([babe809](https://github.com/MattJColes/lgtmaybe/commit/babe80913c9994f46b08e3c18ab9ab85e4dd9f59)), refs [#1121](https://github.com/MattJColes/lgtmaybe/issues/1121)
+
+
+### Bug Fixes
+
+* **spec:** keep opening lines of oversized deferred sections ([#1130](https://github.com/MattJColes/lgtmaybe/issues/1130)) ([6819995](https://github.com/MattJColes/lgtmaybe/commit/681999582605835bc4674b8038f42b8d99061cc1))
+* **spec:** preserve deferred scope and cap issue-only findings at medium ([#1129](https://github.com/MattJColes/lgtmaybe/issues/1129)) ([f4c6c61](https://github.com/MattJColes/lgtmaybe/commit/f4c6c61e2b85fefdb08382442f4027043c60b862))
+* **spec:** preserve explicit deferrals under custom headings ([#1131](https://github.com/MattJColes/lgtmaybe/issues/1131)) ([fd0e861](https://github.com/MattJColes/lgtmaybe/commit/fd0e8615b62e95b3581f8d8eaaabd37ff26c9075))
+* **spec:** retain closing acceptance criteria in long linked issues ([#1132](https://github.com/MattJColes/lgtmaybe/issues/1132)) ([591a12c](https://github.com/MattJColes/lgtmaybe/commit/591a12cfc190cf655f1b56ca6c48ccab9e1d541d))
+
+
+### Documentation
+
+* add Muse Glimmer 1.5 and lgtmaybe 4.12.0 local results to the model guide ([#1125](https://github.com/MattJColes/lgtmaybe/issues/1125)) ([3a31c63](https://github.com/MattJColes/lgtmaybe/commit/3a31c63c9be3c5891dcbb3a3f53ceb10e9f0a57d))
+* recommend DeepSeek v4.1 Flash for small PRs only ([#1128](https://github.com/MattJColes/lgtmaybe/issues/1128)) ([2884471](https://github.com/MattJColes/lgtmaybe/commit/2884471013de4fe43b112aebc52a14376cd34672))
+* simplify the model guide and remove a private computer name ([#1127](https://github.com/MattJColes/lgtmaybe/issues/1127)) ([d66bf54](https://github.com/MattJColes/lgtmaybe/commit/d66bf5434d35407dacb55ffa06f6726d304a0a05))
+
 ## [4.12.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.11.0...lgtmaybe-v4.12.0) (2026-12-23)
 
 
