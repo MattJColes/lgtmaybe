@@ -62,27 +62,38 @@ def stated_block(title: str, description: str, limit: int = MAX_STATED_TOKENS) -
     return _scope_excerpt(heading, neutralise(redact(stated)), block, limit)
 
 
+def _is_deferral(section: str) -> bool:
+    if re.match(
+        r"## (?:Follow[- ]ups?|Out of scope|Deferred|Later|Future work|"
+        r"Next milestone|Not in this PR|Not included)\b",
+        section,
+        re.I,
+    ):
+        return True
+    # Only check the opening line because trimming may hide later lines.
+    opening = section.partition("\n")[2].lstrip().partition("\n")[0]
+    return bool(
+        re.search(
+            r"\b(?:explicitly deferred|deferred to|out of scope for this PR)\b", opening, re.I
+        )
+    )
+
+
 def _scope_excerpt(heading: str, stated: str, prefix: str, limit: int) -> str:
     """Shorten deferred sections only after dropping unrelated sections."""
-    # shortcut: recognise English Markdown headings only, extend when other templates need it.
     intro, *sections = re.split(r"(?m)(?=^## )", stated)
     kept = [f"{heading}\n\n{intro}"]
     deferred: dict[int, list[str]] = {}
     missing_scope = False
     for section in sections:
-        if re.match(
-            r"## (?:Follow[- ]ups?|Out of scope|Deferred|Later|Future work|"
-            r"Not in this PR|Not included)\b",
-            section,
-            re.I,
-        ):
+        if re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
+            kept.append(section)
+        elif _is_deferral(section):
             missing_scope |= section.strip() not in prefix
             deferred[len(kept)] = section.rstrip().split("\n")
-        elif not re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
-            if kept[-1] != _CUT_MARK:
-                kept.append(_CUT_MARK)
-            continue
-        kept.append(section)
+            kept.append(section)
+        elif kept[-1] != _CUT_MARK:
+            kept.append(_CUT_MARK)
     if not missing_scope:
         return prefix
     whole = "\n".join(kept).strip()
