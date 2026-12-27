@@ -62,27 +62,42 @@ def stated_block(title: str, description: str, limit: int = MAX_STATED_TOKENS) -
     return _scope_excerpt(heading, neutralise(redact(stated)), block, limit)
 
 
+_DEFERRED_HEADING = (
+    r"#{2,6} (?:Follow[- ]ups?|Out of scope|Deferred|Later|Future work|"
+    r"Next milestone|Not in this PR|Not included)\b"
+)
+_DEFERRED_TEXT = re.compile(
+    r"\b(?:explicitly deferred|deferred to (?:a |the )?(?:next|future|later|separate|v\d+)"
+    r"|out of scope for this PR)\b",
+    re.I,
+)
+
+
+def _is_deferral(section: str) -> bool:
+    if re.match(_DEFERRED_HEADING, section, re.I):
+        return True
+    # A passing mention in later implementation notes should not displace the PR summary.
+    body = section.partition("\n")[2].lstrip()
+    opening = re.split(r"\n[ \t]*\r?\n", body, maxsplit=1)[0]
+    return bool(_DEFERRED_TEXT.search(opening))
+
+
 def _scope_excerpt(heading: str, stated: str, prefix: str, limit: int) -> str:
     """Shorten deferred sections only after dropping unrelated sections."""
-    # shortcut: recognise English Markdown headings only, extend when other templates need it.
-    intro, *sections = re.split(r"(?m)(?=^## )", stated)
+    # Keep ordinary subheadings with their parent, especially under acceptance criteria.
+    intro, *sections = re.split(rf"(?im)(?=^(?:## |{_DEFERRED_HEADING}))", stated)
     kept = [f"{heading}\n\n{intro}"]
     deferred: dict[int, list[str]] = {}
     missing_scope = False
     for section in sections:
-        if re.match(
-            r"## (?:Follow[- ]ups?|Out of scope|Deferred|Later|Future work|"
-            r"Not in this PR|Not included)\b",
-            section,
-            re.I,
-        ):
+        if re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
+            kept.append(section)
+        elif _is_deferral(section):
             missing_scope |= section.strip() not in prefix
             deferred[len(kept)] = section.rstrip().split("\n")
-        elif not re.match(r"## (?:Summary|Acceptance criteria|Done when)\b", section, re.I):
-            if kept[-1] != _CUT_MARK:
-                kept.append(_CUT_MARK)
-            continue
-        kept.append(section)
+            kept.append(section)
+        elif kept[-1] != _CUT_MARK:
+            kept.append(_CUT_MARK)
     if not missing_scope:
         return prefix
     whole = "\n".join(kept).strip()

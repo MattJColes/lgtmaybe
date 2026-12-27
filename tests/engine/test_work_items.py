@@ -230,6 +230,47 @@ class TestStatedBlock:
         assert block.count(_CUT) == 2
         assert count_tokens(block) <= 80
 
+    def test_custom_heading_preserves_explicit_deferral_after_long_details(self) -> None:
+        prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
+        body = prefix + "## Roadmap for v2\n\n- JSON is explicitly deferred to a separate PR."
+        assert "JSON is explicitly deferred" in stated_block("Export", body, 80)
+
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            "### Deferred\nJSON follows later.",
+            "## Handoff\nBackground and context.\nJSON is explicitly deferred to v2.",
+        ],
+    )
+    def test_deferrals_after_introductory_text_survive(self, ending: str) -> None:
+        body = "## Tests\n" + "Test output.\n" * 100 + ending
+        block = stated_block("Export", body, 80)
+        assert ending in block and count_tokens(block) <= 80
+
+    def test_subheadings_do_not_strip_acceptance_criteria(self) -> None:
+        body = "## Acceptance criteria\n### CSV\nShip headers.\n## Tests\n"
+        block = stated_block("Export", body + "Run tests.\n" * 100 + "## Later\nJSON.", 80)
+        assert "### CSV\nShip headers." in block and "JSON." in block
+
+    def test_unrelated_mentions_do_not_displace_the_prefix(self) -> None:
+        prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
+        body = prefix + "## Implementation\nFix the deferred loading of rows."
+        assert stated_block("Export", body, 80) == stated_block("Export", prefix, 80)
+
+    def test_later_paragraph_in_an_unrelated_section_does_not_displace_the_prefix(self) -> None:
+        prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
+        body = (
+            prefix
+            + "## Implementation\nLoad rows on demand.\n\nOld plan explicitly deferred caching."
+        )
+        assert stated_block("Export", body, 80) == stated_block("Export", prefix, 80)
+
+    def test_acceptance_criteria_that_mention_a_deferral_stay_whole(self) -> None:
+        body = "## Acceptance criteria\nJSON is deferred to v2.\n" + "CSV requirement.\n" * 100
+        assert stated_block("Export", body, 80) == stated_block(
+            "Export", body + "## Later\nXML.", 80
+        )
+
 
 _DIFF = (
     "diff --git a/src/export.py b/src/export.py\n"
@@ -566,6 +607,7 @@ def test_a_small_input_budget_limits_the_description_to_half_of_the_issues_share
         "Not in this PR",
         "Future work",
         "Not included (tracked separately)",
+        "Next milestone",
     ],
 )
 @pytest.mark.parametrize("padding", ["", "Details.\n" * 500], ids=["short", "oversized"])
