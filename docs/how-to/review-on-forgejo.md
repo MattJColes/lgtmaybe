@@ -118,7 +118,8 @@ limit. A review that runs longer fails when they expire.
 ## Runners Without Docker
 
 A runner using the LXC or host backend ignores `container:`. Install lgtmaybe
-from PyPI in the job instead. The runner needs Python 3.11 or later:
+from PyPI in the job instead. The runner needs Python 3.11 or later.
+Pin the version so a new release cannot change the job between runs.
 
 ```yaml
     runs-on: your-runner-label
@@ -126,7 +127,7 @@ from PyPI in the job instead. The runner needs Python 3.11 or later:
       - name: Review
         run: |
           python3 -m venv /tmp/lgtmaybe
-          /tmp/lgtmaybe/bin/pip install --quiet lgtmaybe
+          /tmp/lgtmaybe/bin/pip install --quiet 'lgtmaybe==4.13.1'
           /tmp/lgtmaybe/bin/python -m lgtmaybe action
         env:
           GITEA_TOKEN: ${{ secrets.LGTMAYBE_FORGEJO_TOKEN }}

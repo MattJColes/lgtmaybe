@@ -7,6 +7,8 @@ description: Run lgtmaybe entirely on your own hardware with ollama, llama.cpp o
 Run a model on your own machine to review a git diff without an API key or
 a hosted model. lgtmaybe prints the findings in your terminal.
 
+<span id="contents"></span>
+
 - **First review?** Follow the [ollama tutorial](../tutorial/getting-started.md).
 - **Already running a server?** Go to [ollama](#ollama), [llama.cpp](#llamacpp),
   [vLLM](#vllm) or [LM Studio](use-a-custom-openai-compatible-endpoint.md#lm-studio-local-keyless).

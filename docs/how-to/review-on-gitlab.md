@@ -11,7 +11,7 @@ each finding and updates one summary note on the merge request.
 
 **Choose where to keep the job before you add secrets.** By default, GitLab
 reads the pipeline from the source branch. Anyone who can push a branch
-can change the job to read its secrets.
+can change a job to read unprotected variables, even if you mask them.
 
 - If everyone who can push may read both secrets, use the project's
   `.gitlab-ci.yml`.
@@ -26,6 +26,8 @@ can change the job to read its secrets.
    Create a project access token with the `api` scope, the Developer role and an
    expiry date. Add it under *Settings → CI/CD → Variables* as `GITLAB_TOKEN`.
    Make it masked, with **Environment scope** set to `lgtmaybe`.
+   If you chose [protected branches](#protected-variables), mark both
+   variables **Protected** when you create them.
 
 2. **Add the model key.** The example uses Anthropic. Add
    `ANTHROPIC_API_KEY` as a second masked variable scoped to `lgtmaybe`.
@@ -183,14 +185,13 @@ controls can still name the environment.
 
 ### Merge Requests from Forks
 
-A merge request from a fork is safe by default. Its pipeline runs in the fork,
-with the fork's CI configuration and the fork's variables. It never receives
-the parent project's variables. Keep it that way:
+By default, a [fork pipeline](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#use-with-forked-projects)
+uses the fork's CI configuration and variables. It cannot read the parent
+project's variables. Keep it that way:
 
 - Do not use **Run pipeline** on a fork's merge request in the parent project.
-  That runs the fork's CI configuration in the parent project with all of the
-  parent's variables, which hands the fork's author your secrets. GitLab shows a
-  warning before it does this.
+  That runs the fork's CI configuration with the parent project's resources.
+  A job the fork author controls can read unprotected secrets available to it.
 - To remove the option, disable `ci_allow_fork_pipelines_to_run_in_parent_project`
   with the [projects API](https://docs.gitlab.com/api/projects/#update-a-project).
 

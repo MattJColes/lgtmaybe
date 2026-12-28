@@ -208,6 +208,8 @@ and use your chosen model name in both commands below.
 ollama pull qwen3.6:27b
 ```
 
+<span id="step-4-review-your-changes"></span>
+
 ## Step 3: Review Your Changes
 
 In your repository, run this command to review the commits on your branch.
@@ -224,6 +226,8 @@ For each case below, add the matching option to the command above.
 | Only uncommitted edits, including new files that git does not ignore | `--uncommitted` |
 | Your branch commits and uncommitted edits together | `--working` |
 | Your branch commits compared with a specific branch, such as `main` | `--base main` |
+
+<span id="what-happened-under-the-hood"></span>
 
 By default, lgtmaybe looks for `origin/HEAD`, then `origin/main` or
 `origin/master`, then a local `main` or `master`. It sends the changes and
@@ -251,6 +255,8 @@ The summary counts findings, rates the
 provider, model and lgtmaybe version. A completed review with no findings
 can show the summary alone.
 
+<span id="step-3-point-lgtmaybe-at-ollama"></span>
+
 ## Save Your Model for Next Time
 
 To run `lgtmaybe review` without the provider and model flags, save your
@@ -277,6 +283,8 @@ lgtmaybe checks that the model answers before saving your settings.
 API keys stay in your environment. To use a server on another machine, see
 [Use a remote server](../how-to/run-locally.md#use-a-remote-server).
 
+<span id="step-5-change-the-output-format"></span>
+
 ## Next Steps
 
 | To do this | Use |
@@ -285,10 +293,16 @@ API keys stay in your environment. To use a server on another machine, see
 | Send a JSON array to another tool | `lgtmaybe review --json` (short for `--format json`) |
 | [Fix findings with an AI agent](../how-to/fix-findings-with-an-ai-agent.md) | `lgtmaybe review --format agent` |
 | [Upload findings to code scanning](../how-to/upload-findings-as-sarif.md) | `lgtmaybe review --format sarif` |
-| [See a description, risks and diagrams](../how-to/generate-a-change-diagram.md) | `lgtmaybe diagram` with the same branch or working tree options |
+
+<span id="step-6-see-the-whole-change"></span>
+
+Run `lgtmaybe diagram` with the same branch or working tree options to
+[see a description, risks and diagrams](../how-to/generate-a-change-diagram.md).
 
 To change which files or issues appear, [configure .lgtmaybe.yml](../how-to/configure-lgtmaybe-yml.md).
 For a closer look at the checks, read [What gets reviewed](../explanation/what-gets-reviewed.md).
+
+<span id="step-7-post-reviews-on-real-pull-requests"></span>
 
 ### Post Reviews on Pull Requests
 
@@ -986,8 +1000,9 @@ The example workflows check the PR author's or commenter's
 GitHub's label for how that user relates to the repository. They default to
 **trusted contributors**: `OWNER`, `MEMBER`, and `COLLABORATOR`.
 
-A maintainer can still review an outside contributor's PR at any time by
-commenting `/review` on it. The maintainer's own association passes the gate.
+To review an outside contributor's PR, post `/review` as a new PR comment.
+Your association must pass the workflow check. lgtmaybe also checks that
+you have write access to the repository before it runs a slash command.
 
 The same `if:` also requires a comment to carry a slash command before any job
 starts. `issue_comment` fires on every comment on every pull request. Without
@@ -998,20 +1013,18 @@ tokens, but it queues a job ahead of reviews that have work to do.
 The workflow checks for a command anywhere in the comment, ignoring case.
 Both `/REVIEW` and `/review full` pass.
 
-To change the policy, edit the `if:` on the `review` job:
+To change who gets automatic reviews, edit only the `pull_request_target`
+part of the `review` job's `if:`. Keep the comment checks in place.
 
-- **Everyone:** drop the author-association checks so any PR or slash command
-  runs a review. Keep the slash-command clause, or every comment starts a job.
-  This suits an open project, but on a hosted provider it means anyone can
-  start a paid run.
+- **Everyone:** remove the check on `github.event.pull_request.author_association`
+  and its preceding `&&`. Anyone who opens a PR can then start a paid review.
 - **Returning contributors too:** add `CONTRIBUTOR` to also auto-review anyone
   who has committed to the repository before.
 - **Owners only:** keep only `OWNER` for a personal repository. For an
   organisation, `MEMBER` includes all members, even those without admin access.
 
-For extra guardrails, require approval for fork-PR workflow runs in
-**Settings → Actions → General → Fork pull request workflows**. You can also
-move the provider key behind a protected `environment`.
+To require approval before the job can use a provider key, store it as an
+environment secret, set required reviewers and assign that environment to the job.
 [Trust and Cost](../explanation/trust-and-cost.md) explains the reasoning
 behind these options.
 
@@ -1695,7 +1708,7 @@ each finding and updates one summary note on the merge request.
 
 **Choose where to keep the job before you add secrets.** By default, GitLab
 reads the pipeline from the source branch. Anyone who can push a branch
-can change the job to read its secrets.
+can change a job to read unprotected variables, even if you mask them.
 
 - If everyone who can push may read both secrets, use the project's
   `.gitlab-ci.yml`.
@@ -1710,6 +1723,8 @@ can change the job to read its secrets.
    Create a project access token with the `api` scope, the Developer role and an
    expiry date. Add it under *Settings → CI/CD → Variables* as `GITLAB_TOKEN`.
    Make it masked, with **Environment scope** set to `lgtmaybe`.
+   If you chose [protected branches](#protected-variables), mark both
+   variables **Protected** when you create them.
 
 2. **Add the model key.** The example uses Anthropic. Add
    `ANTHROPIC_API_KEY` as a second masked variable scoped to `lgtmaybe`.
@@ -1867,14 +1882,13 @@ controls can still name the environment.
 
 ### Merge Requests from Forks
 
-A merge request from a fork is safe by default. Its pipeline runs in the fork,
-with the fork's CI configuration and the fork's variables. It never receives
-the parent project's variables. Keep it that way:
+By default, a [fork pipeline](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#use-with-forked-projects)
+uses the fork's CI configuration and variables. It cannot read the parent
+project's variables. Keep it that way:
 
 - Do not use **Run pipeline** on a fork's merge request in the parent project.
-  That runs the fork's CI configuration in the parent project with all of the
-  parent's variables, which hands the fork's author your secrets. GitLab shows a
-  warning before it does this.
+  That runs the fork's CI configuration with the parent project's resources.
+  A job the fork author controls can read unprotected secrets available to it.
 - To remove the option, disable `ci_allow_fork_pipelines_to_run_in_parent_project`
   with the [projects API](https://docs.gitlab.com/api/projects/#update-a-project).
 
@@ -2264,7 +2278,8 @@ limit. A review that runs longer fails when they expire.
 ## Runners Without Docker
 
 A runner using the LXC or host backend ignores `container:`. Install lgtmaybe
-from PyPI in the job instead. The runner needs Python 3.11 or later:
+from PyPI in the job instead. The runner needs Python 3.11 or later.
+Pin the version so a new release cannot change the job between runs.
 
 ```yaml
     runs-on: your-runner-label
@@ -2272,7 +2287,7 @@ from PyPI in the job instead. The runner needs Python 3.11 or later:
       - name: Review
         run: |
           python3 -m venv /tmp/lgtmaybe
-          /tmp/lgtmaybe/bin/pip install --quiet lgtmaybe
+          /tmp/lgtmaybe/bin/pip install --quiet 'lgtmaybe==4.13.1'
           /tmp/lgtmaybe/bin/python -m lgtmaybe action
         env:
           GITEA_TOKEN: ${{ secrets.LGTMAYBE_FORGEJO_TOKEN }}
@@ -2717,6 +2732,8 @@ tested, the results on 40 real pull requests, and how we measured them.
 
 Run a model on your own machine to review a git diff without an API key or
 a hosted model. lgtmaybe prints the findings in your terminal.
+
+<span id="contents"></span>
 
 - **First review?** Follow the [ollama tutorial](../tutorial/getting-started.md).
 - **Already running a server?** Go to [ollama](#ollama), [llama.cpp](#llamacpp),
@@ -12820,6 +12837,7 @@ of the PR author for automatic reviews and the commenter for slash commands.
 ```yaml
 if: >-
   (github.event_name == 'pull_request_target' &&
+   (github.event.action != 'edited' || github.event.changes.base) &&
    contains(fromJson('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
   (github.event.issue.pull_request &&
    contains(fromJson('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&

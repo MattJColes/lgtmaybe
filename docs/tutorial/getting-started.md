@@ -55,6 +55,8 @@ and use your chosen model name in both commands below.
 ollama pull qwen3.6:27b
 ```
 
+<span id="step-4-review-your-changes"></span>
+
 ## Step 3: Review Your Changes
 
 In your repository, run this command to review the commits on your branch.
@@ -71,6 +73,8 @@ For each case below, add the matching option to the command above.
 | Only uncommitted edits, including new files that git does not ignore | `--uncommitted` |
 | Your branch commits and uncommitted edits together | `--working` |
 | Your branch commits compared with a specific branch, such as `main` | `--base main` |
+
+<span id="what-happened-under-the-hood"></span>
 
 By default, lgtmaybe looks for `origin/HEAD`, then `origin/main` or
 `origin/master`, then a local `main` or `master`. It sends the changes and
@@ -98,6 +102,8 @@ The summary counts findings, rates the
 provider, model and lgtmaybe version. A completed review with no findings
 can show the summary alone.
 
+<span id="step-3-point-lgtmaybe-at-ollama"></span>
+
 ## Save Your Model for Next Time
 
 To run `lgtmaybe review` without the provider and model flags, save your
@@ -124,6 +130,8 @@ lgtmaybe checks that the model answers before saving your settings.
 API keys stay in your environment. To use a server on another machine, see
 [Use a remote server](../how-to/run-locally.md#use-a-remote-server).
 
+<span id="step-5-change-the-output-format"></span>
+
 ## Next Steps
 
 | To do this | Use |
@@ -132,10 +140,16 @@ API keys stay in your environment. To use a server on another machine, see
 | Send a JSON array to another tool | `lgtmaybe review --json` (short for `--format json`) |
 | [Fix findings with an AI agent](../how-to/fix-findings-with-an-ai-agent.md) | `lgtmaybe review --format agent` |
 | [Upload findings to code scanning](../how-to/upload-findings-as-sarif.md) | `lgtmaybe review --format sarif` |
-| [See a description, risks and diagrams](../how-to/generate-a-change-diagram.md) | `lgtmaybe diagram` with the same branch or working tree options |
+
+<span id="step-6-see-the-whole-change"></span>
+
+Run `lgtmaybe diagram` with the same branch or working tree options to
+[see a description, risks and diagrams](../how-to/generate-a-change-diagram.md).
 
 To change which files or issues appear, [configure .lgtmaybe.yml](../how-to/configure-lgtmaybe-yml.md).
 For a closer look at the checks, read [What gets reviewed](../explanation/what-gets-reviewed.md).
+
+<span id="step-7-post-reviews-on-real-pull-requests"></span>
 
 ### Post Reviews on Pull Requests
 

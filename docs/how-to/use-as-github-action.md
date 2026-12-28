@@ -88,8 +88,9 @@ The example workflows check the PR author's or commenter's
 GitHub's label for how that user relates to the repository. They default to
 **trusted contributors**: `OWNER`, `MEMBER`, and `COLLABORATOR`.
 
-A maintainer can still review an outside contributor's PR at any time by
-commenting `/review` on it. The maintainer's own association passes the gate.
+To review an outside contributor's PR, post `/review` as a new PR comment.
+Your association must pass the workflow check. lgtmaybe also checks that
+you have write access to the repository before it runs a slash command.
 
 The same `if:` also requires a comment to carry a slash command before any job
 starts. `issue_comment` fires on every comment on every pull request. Without
@@ -100,20 +101,18 @@ tokens, but it queues a job ahead of reviews that have work to do.
 The workflow checks for a command anywhere in the comment, ignoring case.
 Both `/REVIEW` and `/review full` pass.
 
-To change the policy, edit the `if:` on the `review` job:
+To change who gets automatic reviews, edit only the `pull_request_target`
+part of the `review` job's `if:`. Keep the comment checks in place.
 
-- **Everyone:** drop the author-association checks so any PR or slash command
-  runs a review. Keep the slash-command clause, or every comment starts a job.
-  This suits an open project, but on a hosted provider it means anyone can
-  start a paid run.
+- **Everyone:** remove the check on `github.event.pull_request.author_association`
+  and its preceding `&&`. Anyone who opens a PR can then start a paid review.
 - **Returning contributors too:** add `CONTRIBUTOR` to also auto-review anyone
   who has committed to the repository before.
 - **Owners only:** keep only `OWNER` for a personal repository. For an
   organisation, `MEMBER` includes all members, even those without admin access.
 
-For extra guardrails, require approval for fork-PR workflow runs in
-**Settings → Actions → General → Fork pull request workflows**. You can also
-move the provider key behind a protected `environment`.
+To require approval before the job can use a provider key, store it as an
+environment secret, set required reviewers and assign that environment to the job.
 [Trust and Cost](../explanation/trust-and-cost.md) explains the reasoning
 behind these options.
 

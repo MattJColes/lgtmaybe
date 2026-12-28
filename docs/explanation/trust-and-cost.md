@@ -65,6 +65,7 @@ of the PR author for automatic reviews and the commenter for slash commands.
 ```yaml
 if: >-
   (github.event_name == 'pull_request_target' &&
+   (github.event.action != 'edited' || github.event.changes.base) &&
    contains(fromJson('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
   (github.event.issue.pull_request &&
    contains(fromJson('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
