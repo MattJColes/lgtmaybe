@@ -4,13 +4,20 @@ description: lgtmaybe's hexagonal ports-and-adapters architecture, the review pi
 
 # Architecture
 
-lgtmaybe uses a **hexagonal architecture**, also called ports and adapters. A
-port is an interface the core defines. An adapter implements a port for a real
-service. The core defines the ports in `core/ports.py` and never imports an
-adapter. Tests swap in fakes without patching. A new model backend or code host
-plugs in without touching the engine.
+The CLI gets a diff from git or a [code host](#code-hosts-forges).
+The [review engine](#review-pipeline) prepares the diff, asks the model to
+review it and checks the findings. The CLI then prints the result or asks
+the code host to post it.
+
+This separation lets you change the [model provider](#provider-strategy-and-factory)
+without rewriting how reviews appear on a pull request.
 
 ## Ports and Adapters
+
+lgtmaybe uses **hexagonal architecture**, also called ports and adapters.
+A port is an interface the core defines in `core/ports.py`. An adapter
+implements that interface for a service. The core never imports an adapter,
+so tests can substitute fakes without patching.
 
 ```mermaid
 flowchart TB
@@ -31,7 +38,8 @@ Two independent choices meet at these ports:
 - which **[code host](../reference/glossary.md#code-host)** the review is
   posted to (`ReviewGateway`).
 
-Any combination works, because neither side knows about the other.
+The two adapters do not call each other. Your choice of host can still
+affect [how the model authenticates](auth-model.md#code-host-auth).
 
 `core/ports.py` defines three structural protocols (`typing.Protocol`). An
 adapter satisfies one by having the right methods. It never inherits from it.

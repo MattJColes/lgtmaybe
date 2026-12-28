@@ -4,15 +4,14 @@ description: How lgtmaybe sizes a pull request's risk of change - low, medium, h
 
 # Risk of Change
 
-Every review carries a **risk of change** verdict: `low`, `medium`, `high` or
-`critical`, with the reasons that produced it. It answers a different question
-from the [findings](../reference/glossary.md#finding). A finding says "this line is wrong". The verdict says "this
-change can reach a long way, so read it carefully", even when every line is
-right.
+A review can report **high risk with no findings**. For example, changing a
+module that 84 files import could affect many callers, even if the change
+looks correct. A [finding](../reference/glossary.md#finding) points to a
+specific problem. Risk helps you decide how closely to review the change.
 
-The verdict is deterministic: it comes from fixed rules. It makes no model
-call, so it costs nothing. It reads the same on every re-run of
-the same head commit, so a workflow can rely on it.
+By default, lgtmaybe rates the whole change `low`, `medium`, `high` or
+`critical` and gives its reasons. It uses [fixed rules](#how-the-level-is-decided)
+and makes no extra model call.
 
 ## Where You See It
 
@@ -26,7 +25,7 @@ The [change overview](../reference/glossary.md#change-overview) lists every
 reason in a **Risk of Change** section above
 [High Impact Areas](../reference/glossary.md#high-impact-areas). The summary
 carries the verdict even when the overview is
-turned off or skipped, so every review has it.
+turned off or skipped.
 
 The summary also carries a hidden marker, `<!-- lgtmaybe-risk:high -->`. With
 `pr_labels` on, the PR gets a `risk/<level>` label. Locally, `lgtmaybe

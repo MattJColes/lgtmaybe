@@ -1,112 +1,51 @@
 ---
-description: Add lgtmaybe as a GitHub Action to review every pull request automatically with inline comments and a summary.
+description: Add lgtmaybe as a GitHub Action to review pull requests from trusted authors with inline comments and a summary.
 ---
 
 # Use lgtmaybe as a GitHub Action
 
-This guide adds lgtmaybe to a repository as a GitHub Actions workflow. The
-workflow reviews every pull request (PR) automatically.
+Run the [GitHub Action](https://github.com/marketplace/actions/lgtmaybe) to
+post inline comments and a summary on pull requests (PRs). The example reviews
+PRs from owners, members and collaborators automatically. A maintainer can
+comment `/review` on an outside contributor's PR to start a review.
 
-!!! tip "Not on GitHub?"
+## Set It Up
 
-    lgtmaybe runs the same review on GitLab, Gitea and Forgejo. See
-    [Review on GitLab](./review-on-gitlab.md),
-    [Review on Gitea](./review-on-gitea.md) or
-    [Review on Forgejo](./review-on-forgejo.md).
+1. Choose a [provider](../reference/glossary.md#provider). For OpenAI, add
+   `OPENAI_API_KEY` under **Settings → Secrets and variables → Actions** as a
+   repository secret. For another provider, see [API keys](#other-key-based-providers)
+   or [keyless cloud workflows](#keyless-cloud-workflows).
+2. Save the [OpenAI workflow](#minimal-workflow-openai) or a
+   [starter workflow for your provider](https://github.com/MattJColes/lgtmaybe/tree/main/examples/workflows)
+   as `.github/workflows/lgtmaybe.yml` on the default branch.
+   Keep [`pull_request_target`](#security-requirement-pull_request_target)
+   and never check out or run PR code in this job.
+3. For a public repository, [allow the workflow events](#allow-pull_request_target-in-a-public-repository).
+4. Open a PR from a trusted account. Check the **Actions** tab for the review
+   job, then look for a summary from `github-actions[bot]` on the PR.
 
-lgtmaybe is listed on the
-[GitHub Marketplace](https://github.com/marketplace/actions/lgtmaybe). It is a
-**GitHub Action**: the reviewer runs in your workflow. Its
-[provider](../reference/glossary.md#provider), model and provider credentials go in the step's
-`with:` block.
-
-Reviews post as `github-actions[bot]` using the workflow's own token. To post
-as `lgtmaybe[bot]` instead, install the public lgtmaybe App and set
-`github_identity: lgtmaybe`. The App changes only the comment author.
-
-The [minimal OpenAI workflow](#minimal-workflow-openai) below shows the complete
-default setup.
-[`examples/workflows/`](https://github.com/MattJColes/lgtmaybe/tree/main/examples/workflows)
-has a ready-to-copy workflow for every cloud and API-key provider.
-
-Alongside the review, lgtmaybe posts a
-[change overview](../reference/glossary.md#change-overview) comment on opened, reopened,
-pushed-to and retargeted pull requests (`auto_diagram`, on by default). It holds:
-
-- a description;
-- a [risk-of-change](../reference/glossary.md#risk-of-change) rating;
-- a **[High Impact Areas](../reference/glossary.md#high-impact-areas)** section;
-- a Mermaid flowchart, plus a sequence diagram when the change alters a
-  run-time flow.
-
-Each push refreshes it. Set `auto_diagram: false` for no overview. To drop one
-section, set `auto_describe: false`, `high_impact: false` or `risk: false`.
-
-lgtmaybe skips the automatic overview when a Mermaid diagram is already there,
-in the PR description or in a comment lgtmaybe didn't post. The review summary
-says so. `/diagram` still posts one on request.
-
-A local model (ollama, llama.cpp or vLLM) runs on your own machine, so use it
-through the [CLI](run-locally.md) rather than a posting workflow.
+Hosted reviews can cost money. Check [who can trigger a review](#who-can-trigger-a-review)
+before widening access. To try a local model on your own machine,
+[run the CLI](run-locally.md).
 
 ## Contents
 
-- [Security requirement: pull_request_target](#security-requirement-pull_request_target)
-- [Allow pull_request_target in a public repository](#allow-pull_request_target-in-a-public-repository)
-- [Who can trigger a review](#who-can-trigger-a-review)
-- [Minimal workflow: openai](#minimal-workflow-openai)
+- [Read the review and run slash commands](#read-the-review)
 - [Choose the GitHub author](#choose-the-github-author)
-- [Other key-based providers](#other-key-based-providers)
-- [Keyless cloud workflows](#keyless-cloud-workflows)
 - [Action inputs](#action-inputs)
 - [Gate merges on findings](#gate-merges-on-findings)
 - [Review stacked pull requests](#review-stacked-pull-requests)
-- [Adding a config file](#adding-a-config-file)
+- [Add a config file](#adding-a-config-file)
 - [Pin to a specific version](#pin-to-a-specific-version)
 - [On another code host](#on-another-code-host)
 
 ## Security Requirement: pull_request_target
 
-All lgtmaybe workflows use the `pull_request_target` trigger, not
-`pull_request`. This is non-negotiable:
-
-- `pull_request_target` runs in the context of the **base branch** (the
-  branch the PR merges into), so it can read secrets and write to the PR.
-- lgtmaybe **never checks out or runs PR code**. It fetches the
-  [diff](../reference/glossary.md#diff) through the GitHub API, so the PR author cannot get code to
-  run in the reviewer's environment.
-
-The action reads the PR from the triggering event, so there is no PR URL input
-to set. On an `issue_comment` event it runs the slash command (`/review`,
-`/improve`, `/ask`, `/describe`, `/diagram`) through the same engine.
-
-On a `synchronize` push (new commits on the PR), the review is
-**[incremental](../reference/glossary.md#incremental-review)** by default. lgtmaybe reviews only the
-commits added since the last completed review. Earlier
-[findings](../reference/glossary.md#finding) stay open until fixed. Comment `/review full` for a
-full re-review, or pin the behaviour with the `incremental` input or config key.
-With [`fail_on`](#gate-merges-on-findings) set, every review covers the whole
-pull request.
-
-Replies inside finding threads do not trigger lgtmaybe. A reply is not evidence
-that a finding is fixed, so push the fix instead. lgtmaybe resolves the thread
-and replies `✅ Looks resolved.` once both of these are true:
-
-- the next review no longer reports the finding;
-- GitHub marks the thread outdated.
-
-Use `/ask` when you want the model to answer a question.
-
-> **Upgrading:** lgtmaybe no longer has the `answer_replies` option. Delete it
-> from `.lgtmaybe.yml` (configuration is strict, so a leftover key is an error)
-> and from your Action inputs. Also remove the `pull_request_review_comment`
-> trigger from custom workflows.
-
-> **Note on cost.** With ollama the model runs on your own hardware, so reviews
-> are free. On a hosted provider each run uses tokens you pay for, so decide
-> who can trigger one (next section). The default limits that to people you
-> trust. The `max_files` and `max_input_tokens` inputs keep any single
-> run modest.
+Use `pull_request_target` for PRs. It runs the workflow from the **base branch**
+(the branch the PR targets), with access to secrets and permission to comment.
+lgtmaybe fetches the [diff](../reference/glossary.md#diff) through the GitHub
+API. Checking out and running code from the PR here would expose those secrets
+to the PR author.
 
 ## Allow pull_request_target in a Public Repository
 
@@ -135,7 +74,7 @@ A repository or organisation admin allows the event with a policy:
    `issue_comment`.
 
 The event rule permits only the events it lists. Leave out `issue_comment` and
-the [slash commands](#security-requirement-pull_request_target) stop starting.
+[slash commands](#read-the-review) cannot start a job.
 
 Scope the policy to workflows that, like lgtmaybe's, never check out or run PR
 code. GitHub's guide to
@@ -144,8 +83,7 @@ explains the risk this default guards against.
 
 ## Who Can Trigger a Review
 
-You choose who reviews run for. The example workflows gate the `review` job on
-the triggering user's
+The example workflows check the PR author's or commenter's
 [author association](https://docs.github.com/en/graphql/reference/enums#commentauthorassociation):
 GitHub's label for how that user relates to the repository. They default to
 **trusted contributors**: `OWNER`, `MEMBER`, and `COLLABORATOR`.
@@ -159,8 +97,8 @@ that clause, an ordinary "lgtm, merging" would claim a runner, pull the
 container and start Python, only to find no command and exit. That spends no
 tokens, but it queues a job ahead of reviews that have work to do.
 
-The check is substring-based and case-insensitive, so `/REVIEW` and
-`/review full` both pass.
+The workflow checks for a command anywhere in the comment, ignoring case.
+Both `/REVIEW` and `/review full` pass.
 
 To change the policy, edit the `if:` on the `review` job:
 
@@ -170,7 +108,8 @@ To change the policy, edit the `if:` on the `review` job:
   start a paid run.
 - **Returning contributors too:** add `CONTRIBUTOR` to also auto-review anyone
   who has committed to the repository before.
-- **Admins only:** keep only `OWNER` (plus `MEMBER` for your organisation).
+- **Owners only:** keep only `OWNER` for a personal repository. For an
+  organisation, `MEMBER` includes all members, even those without admin access.
 
 For extra guardrails, require approval for fork-PR workflow runs in
 **Settings → Actions → General → Fork pull request workflows**. You can also
@@ -244,6 +183,61 @@ What each part does:
   `.lgtmaybe.yml`.
 - `api_key` reads the `OPENAI_API_KEY` repository secret.
 
+## Read the Review
+
+Look for inline comments on changed lines and a summary on the PR.
+A clean review gets a 👍 LGTM! comment. It does not approve the PR.
+
+By default, lgtmaybe also posts a [change overview](../reference/glossary.md#change-overview)
+when a PR opens, reopens, receives a push or changes base branch.
+The overview includes these sections.
+
+- a description;
+- a [risk-of-change](../reference/glossary.md#risk-of-change) rating;
+- a **[High Impact Areas](../reference/glossary.md#high-impact-areas)** section;
+- a Mermaid flowchart, plus a sequence diagram when the change alters a
+  run-time flow.
+
+Each push refreshes it. Set `auto_diagram: false` for no overview. To drop one
+section, set `auto_describe: false`, `high_impact: false` or `risk: false`.
+
+lgtmaybe skips the automatic overview when a Mermaid diagram is already there,
+in the PR description or in a comment lgtmaybe didn't post. The review summary
+says so. `/diagram` still posts one on request.
+
+### Slash Commands and Follow-Up Reviews
+
+Post a comment on the PR to run a command. The Action reads the PR from
+`issue_comment`, so you do not need to supply a URL.
+
+| Command | Result |
+|---|---|
+| `/review` or `/improve` | Run the review again. |
+| `/review full` | Review the whole PR. |
+| `/ask <question>` | Answer a question about the change. |
+| `/describe` | Post or update the description. |
+| `/diagram` | Post or refresh the change overview. |
+
+On a `synchronize` push (new commits on the PR), the review is
+**[incremental](../reference/glossary.md#incremental-review)** by default. lgtmaybe reviews only the
+commits added since the last completed review. Earlier
+[findings](../reference/glossary.md#finding) stay open until fixed. Comment `/review full` for a
+full re-review, or pin the behaviour with the `incremental` input or config key.
+With [`fail_on`](#gate-merges-on-findings) set, every review covers the whole
+pull request.
+
+Replies inside finding threads do not trigger lgtmaybe. A reply is not evidence
+that a finding is fixed, so push the fix instead. lgtmaybe resolves the thread
+and replies `✅ Looks resolved.` once both of these are true:
+
+- the next review no longer reports the finding;
+- GitHub marks the thread outdated.
+
+> **Upgrading:** lgtmaybe no longer has the `answer_replies` option. Delete it
+> from `.lgtmaybe.yml` (configuration is strict, so a leftover key is an error)
+> and from your Action inputs. Also remove the `pull_request_review_comment`
+> trigger from custom workflows.
+
 ## Choose the GitHub Author
 
 The minimal workflow uses GitHub's built-in workflow token and posts as
@@ -255,7 +249,9 @@ To post as `lgtmaybe[bot]`:
 2. Add `id-token: write` to the workflow.
 3. Set `github_identity: lgtmaybe`.
 
-The provider, model, and provider key stay where they are. [Post as lgtmaybe[bot]](./post-as-a-github-app.md) has the complete
+Check the [public App limits](#what-the-public-app-cannot-do) first. The App
+cannot block merges or resolve fixed threads. Keep your model settings.
+[Post as lgtmaybe[bot]](./post-as-a-github-app.md) has the complete
 workflow, the permission boundary, and uninstall instructions.
 
 If your organisation runs its own GitHub App, the same guide covers the
@@ -638,16 +634,11 @@ host and your model endpoint.
 
 ## On Another Code Host
 
-The review is identical on GitLab and Gitea. Only the wiring and a few
-differences in what each [code host](../reference/glossary.md#code-host) supports change:
+Choose the guide for your [code host](../reference/glossary.md#code-host).
+Each guide covers credentials, the review job and which features work there.
 
-- [Review on GitLab](./review-on-gitlab.md): a CI job running
-  `lgtmaybe gitlab-ci` on merge request pipelines.
-- [Review on Gitea](./review-on-gitea.md): Gitea Actions, running the same
-  container as GitHub.
-- [Review on Forgejo](./review-on-forgejo.md): Forgejo Actions and Codeberg,
-  through the Gitea adapter.
-
-Keyless cloud auth (Bedrock, Vertex, Azure) relies on GitHub Actions' OIDC
-token, so it is available only on GitHub. On the other hosts use an API-key
-provider or `ollama`.
+- [Azure DevOps](review-on-azure-devops.md) uses an Azure Pipelines branch policy.
+- [Forgejo and Codeberg](review-on-forgejo.md) use Forgejo Actions.
+  Forgejo 16 and later also support [keyless cloud access](review-on-forgejo.md#keyless-bedrock-azure-and-vertex).
+- [Gitea](review-on-gitea.md) uses Gitea Actions.
+- [GitLab](review-on-gitlab.md) runs a CI job on merge request pipelines.

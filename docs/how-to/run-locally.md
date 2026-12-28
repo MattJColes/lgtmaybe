@@ -4,38 +4,16 @@ description: Run lgtmaybe entirely on your own hardware with ollama, llama.cpp o
 
 # Run Locally
 
-Use this guide to review your local changes with a model running on your own
-hardware. There is no API cost, no egress (no data goes to a hosted provider)
-and no key. The CLI reviews your `git` diff and prints the findings. To post
-reviews on pull requests, use the [GitHub Action](use-as-github-action.md).
+Run a model on your own machine to review a git diff without an API key or
+a hosted model. lgtmaybe prints the findings in your terminal.
 
-Three local runtimes are covered here, and lgtmaybe works well with all of
-them: [ollama][ollama], [llama.cpp][llamacpp] and [vLLM][vllm]. ollama has its
-own `--provider ollama`. llama.cpp and vLLM serve the OpenAI `/v1` API, so they
-use `--provider openai-compatible` with the server's URL. Everything else on
-this page applies to all three unless it says otherwise.
-
-> LM Studio also works through `openai-compatible`. It has a quirk with thinking
-> models, covered in
-> [Other OpenAI-compatible servers](use-a-custom-openai-compatible-endpoint.md#lm-studio-local-keyless).
-
-## Contents
-
-- [Pick a runtime](#pick-a-runtime)
-- [Prerequisites](#prerequisites)
-- [Which model, and will it fit?](#which-model-and-will-it-fit)
-- [Start the server and run the review](#start-the-server-and-run-the-review)
-- [Match the batch size to the server's window](#match-the-batch-size-to-the-servers-window)
-- [Persist it in `.lgtmaybe.yml`](#persist-it-in-lgtmaybeyml)
-- [Reviewing large files (recursive walk)](#reviewing-large-files-recursive-walk)
-- [Use a remote server](#use-a-remote-server)
-- [Inside the GitHub Action's container](#inside-the-github-actions-container)
-- [Get findings as JSON](#get-findings-as-json)
-- [Let an AI agent apply the fixes](#let-an-ai-agent-apply-the-fixes)
-- [Concurrency on a local server](#concurrency-on-a-local-server)
-- [The output ceiling (why a review can't run forever)](#the-output-ceiling-why-a-review-cant-run-forever)
-- [Slow models and timeouts](#slow-models-and-timeouts)
-- [Troubleshooting](#troubleshooting)
+- **First review?** Follow the [ollama tutorial](../tutorial/getting-started.md).
+- **Already running a server?** Go to [ollama](#ollama), [llama.cpp](#llamacpp),
+  [vLLM](#vllm) or [LM Studio](use-a-custom-openai-compatible-endpoint.md#lm-studio-local-keyless).
+- **Review too slow or incomplete?** Check [timeouts](#slow-models-and-timeouts)
+  or [troubleshoot the review](#troubleshooting).
+- **Running an experiment?** [Trace a review](#trace-a-review) or
+  [try a review check privately](#try-a-review-check-privately).
 
 ## Pick a Runtime
 
@@ -51,28 +29,38 @@ empty one.
 
 ## Prerequisites
 
-- lgtmaybe installed (`pip install lgtmaybe`)
+- [The lgtmaybe CLI](install-the-cli.md)
 - One of the runtimes above, installed
 - A local git repository with changes to review
 
 ## Which Model, and Will It Fit?
 
-Two rules:
+Choose a coding model that fits in memory alongside the diff and the
+model's answer. The examples use Qwen3.6-27B. Each server names it differently.
 
-1. **Pick a coding model.** Reviewing a PR is a coding task. Use a model built
-   for code (e.g. the Qwen3 coder line), not a general chat model.
-2. **Bigger and newer is more accurate.** Use the largest, most recent coding
-   model your hardware can run. Our accuracy numbers are for a small model. We
-   benchmarked `qwen3.5:4b`, and it did well, but only with recursive review on
-   (88% vs 61% recall). A larger, newer model catches more and relies on that
-   less.
+- **ollama** uses `qwen3.6:27b`.
+- **llama.cpp** loads a GGUF file.
+- **vLLM** uses `Qwen/Qwen3.6-27B` or its FP8 build.
 
-A solid mid-2026 default is Qwen3.6-27B. On coding benchmarks it is close to
-frontier API models (SWE-bench Verified ~77%). Yet it is small enough for a
-workstation or a well-specced laptop. So it clears lgtmaybe's bar across all the
-review [lenses](../reference/glossary.md#lens) without a data-centre GPU. Each
-runtime names it differently: `qwen3.6:27b` on ollama, a GGUF file on llama.cpp
-and `Qwen/Qwen3.6-27B` (or its FP8 build) on vLLM.
+### Check Your Memory
+
+For a 4-bit version of Qwen3.6-27B, use these estimates.
+
+| You have | What to expect |
+|---|---|
+| **< 32 GB** RAM/VRAM | Drop to a smaller model (e.g. `gemma4:e4b` on ollama) or use a hosted provider. 27B at a usable quant won't leave room for the diff. |
+| **32 GB** RAM/VRAM | The practical floor. Run Qwen3.6-27B at a 4-bit quant (≈16-18 GB of weights) with a modest context window of about 32k. |
+| **48 GB+** RAM/VRAM (preferred) | Comfortable. Room for the weights plus a 32k window, or 64k for very large diffs, with headroom for the KV cache. |
+
+This applies to discrete VRAM and Apple Silicon unified memory alike. A bigger
+context window costs memory on top of the weights. Each runtime sets the window
+its own way: `--num-ctx` on lgtmaybe for ollama, `-c` on `llama-server` and
+`--max-model-len` on `vllm serve`. The vLLM server is GPU-first. It usually runs
+an FP8 or AWQ build rather than a 4-bit GGUF, so check the model card for its
+memory needs. On a hosted provider none of this matters: the model runs on the
+provider's hardware.
+
+### Compare Model Results
 
 With an NVIDIA Blackwell GPU, use Qwen4 35B-A3B in NVFP4 instead. Run
 `ukisai/Swift-Qwen4-35B-A3B` on Basalt with `--kv nvfp4`: it is our
@@ -96,22 +84,6 @@ findings. You may also need `--no-reflect`, because the
 [reflection](../reference/glossary.md#reflection) pass over-prunes on a weak
 model.
 
-**Hardware, quantised (the usual way to run it locally):**
-
-| You have | What to expect |
-|---|---|
-| **< 32 GB** RAM/VRAM | Drop to a smaller model (e.g. `gemma4:e4b` on ollama) or use a hosted provider. 27B at a usable quant won't leave room for the diff. |
-| **32 GB** RAM/VRAM | The practical floor. Run Qwen3.6-27B at a 4-bit quant (≈16-18 GB of weights) with a modest context window of about 32k. |
-| **48 GB+** RAM/VRAM (preferred) | Comfortable. Room for the weights plus a 32k window, or 64k for very large diffs, with headroom for the KV cache. |
-
-This applies to discrete VRAM and Apple Silicon unified memory alike. A bigger
-context window costs memory on top of the weights. Each runtime sets the window
-its own way: `--num-ctx` on lgtmaybe for ollama, `-c` on `llama-server` and
-`--max-model-len` on `vllm serve`. The vLLM server is GPU-first. It usually runs
-an FP8 or AWQ build rather than a 4-bit GGUF, so check the model card for its
-memory needs. On a hosted provider none of this matters: the model runs on the
-provider's hardware.
-
 ## Start the Server and Run the Review
 
 Run `lgtmaybe review` from inside the repository, on the branch you want
@@ -125,12 +97,15 @@ prints the findings. To change what it reviews:
 
 ### ollama
 
-```bash
-ollama pull qwen3.6:27b        # strong all-round coding model
-ollama pull gemma4:e4b         # smaller, for devices with limited RAM
+If the ollama app is not running, start `ollama serve` in another terminal.
+Download one model and use the same name for the review.
 
+```bash
+ollama pull qwen3.6:27b
 lgtmaybe review --provider ollama --model qwen3.6:27b
 ```
+
+For a smaller model, replace `qwen3.6:27b` with `gemma4:e4b` in both commands.
 
 `http://localhost:11434` is the default, so `--api-base` is optional. lgtmaybe
 tells ollama the context window to use (`--num-ctx`, 32768 by default). Run
@@ -326,9 +301,9 @@ sharply:
 | **llama.cpp** | No, one slot | `-np N` adds slots, but **splits one KV cache between them** |
 | **vLLM** | Yes, continuous batching | Close to free; each request keeps the full `--max-model-len` |
 
-Queued calls are not lost and do not fail. The wall clock is your server's
-throughput either way, so raising `max_concurrency` alone changes nothing. The
-setting that matters is on the server, and each one costs memory differently:
+Queued calls still count towards the timeout. Raising `max_concurrency`
+alone cannot make a single-slot server run two requests at once.
+Check the memory cost before you add slots.
 
 - **ollama** queues the extra calls (up to `OLLAMA_MAX_QUEUE`, 512). Start it
   with `OLLAMA_NUM_PARALLEL=4` and four calls really do run together. ollama
@@ -388,7 +363,7 @@ max_concurrency: 1
 
 A local model under structured output sometimes fails to stop and keeps
 decoding. With no ceiling, only the per-call timeout ends it. That can mean half
-an hour of sustained GPU for a single lens on a one-file diff, and hours for a
+an hour of sustained GPU for a single [lens](../reference/glossary.md#lens) on a one-file diff, and hours for a
 whole review.
 
 So a review on `ollama` or `openai-compatible` runs with a default output
@@ -399,8 +374,7 @@ thinking model, which draws its reasoning from the same budget.
 The same ceiling applies to `openrouter`, because the failure is not specific to
 local models. Benchmarking found:
 
-- a model behind `openai-compatible` emitting 223,558 tokens on a single lens
-  call;
+- a model behind `openai-compatible` emitting 223,558 tokens on a single lens call;
 - a hosted model on `openrouter` returning a 393k-token response that parsed
   into 699 false positives on a diff with nothing wrong in it.
 
@@ -493,12 +467,12 @@ explicitly:
 
 ```bash
 # CLI flag (seconds):
-lgtmaybe review --provider ollama --model qwen3.6:35b --timeout 3600
+lgtmaybe review --provider ollama --model qwen3.6:27b --timeout 5400
 ```
 
 ```yaml
 # or in .lgtmaybe.yml (also how the GitHub Action picks it up):
-timeout: 3600
+timeout: 5400
 ```
 
 The review makes five lens calls under the default `fast`
@@ -521,7 +495,89 @@ To go faster:
 
 Add `--profile` to any run to see the per-call breakdown.
 
-For benchmark investigations, add `--audit-jsonl review.jsonl` to a local
+## Troubleshooting
+
+### Connection Refused
+
+Make sure the server is running and the `--api-base`
+URL is reachable. The default ports are 11434 (ollama), 8080 (llama.cpp) and
+8000 (vLLM). For llama.cpp and vLLM the URL ends in `/v1`.
+
+### Model Not Found
+
+On ollama, run `ollama pull <model>` first. On vLLM,
+`--model` must match the served name: the Hugging Face id, or
+`--served-model-name` if you set it.
+
+### Every Review Call Failed
+
+If you see `review incomplete: every review call failed`, check the error
+above it. A request may have timed out or returned invalid JSON. Try these steps.
+
+- For a timeout, [check the time budget](#slow-models-and-timeouts).
+- For invalid JSON, try a model that supports structured output.
+- For more detail, inspect the `LITELLM_LOG=DEBUG` output privately.
+
+When every call fails, lgtmaybe exits with a non-zero status.
+
+For a large diff this can mean the prompt plus the findings don't fit in the
+server's context window, so the output is truncated. Check the window first:
+
+- **ollama:** lgtmaybe runs ollama with a 32768-token context (`num_ctx`) and
+  structured JSON output, which covers most reviews. Raise it with `--num-ctx`
+  (ollama only) so the whole diff and the findings fit.
+- **llama.cpp and vLLM:** raise `-c` or `--max-model-len` on the server, and
+  keep `--max-input-tokens` well under it (see
+  [above](#match-the-batch-size-to-the-servers-window)).
+
+```bash
+# A large multi-file diff on ollama: more time and more context
+# (32768 is already the default; go above it for very large diffs):
+lgtmaybe review --provider ollama --model qwen3.6:27b \
+  --timeout 5400 --num-ctx 65536
+```
+
+```yaml
+# or in .lgtmaybe.yml (also how the GitHub Action picks it up):
+provider: ollama
+model: qwen3.6:27b
+timeout: 5400
+num_ctx: 65536
+```
+
+A bigger window needs enough RAM/VRAM on the server host, so size it to your
+machine.
+
+> **If you set `--max-input-tokens` yourself on ollama, keep it under
+> `--num-ctx`.** The two are independent. `--max-input-tokens` caps each batch
+> lgtmaybe sends, while `--num-ctx` is the window ollama allocates. An explicit
+> value is used as given, not fitted. So leave headroom: use a batch budget well
+> below the window (e.g. `--max-input-tokens 16000` with `--num-ctx 32768`).
+> That avoids ollama silently truncating the findings JSON, which otherwise
+> shows up only as an unhelpful "review failed".
+
+lgtmaybe does not send ollama's `think` flag. ollama already turns thinking on
+for a model that supports it and rejects the flag for one that does not. So
+sending nothing is right for both.
+
+### Empty or Truncated Review
+
+If you see `nothing to review`, [check which changes you included](#start-the-server-and-run-the-review).
+If the model cut its answer short, the diff may exceed its context window.
+To shrink the diff or make more room, you can:
+
+- narrow it with `include_paths` / `exclude_paths` in `.lgtmaybe.yml`;
+- set a lower `max_files` in `.lgtmaybe.yml`;
+- or run a model with a bigger context window.
+
+[llamacpp]: https://github.com/ggml-org/llama.cpp
+[vllm]: https://docs.vllm.ai/
+[ollama]: https://ollama.com/
+[wf]: https://github.com/MattJColes/lgtmaybe/blob/main/examples/workflows/review-openai-compatible.yml
+
+## Trace a Review
+
+For benchmark investigations, add `--audit-jsonl ../review.jsonl` to a local
 review. Choose a new file outside the checkout. Each parsed model candidate
 gets a run-local ID. Compare the surviving IDs at each stage to see where a
 finding disappeared. Reflection verdicts include confidence, deferral and
@@ -546,80 +602,15 @@ Treat the file as private. It includes [redacted](../reference/glossary.md#redac
 including suggestions that never appeared in the review. Keep
 `--profile-json` in a separate file for model names, usage and errors.
 
-## Troubleshooting
+## Try a Review Check Privately
 
-**`Connection refused`**: make sure the server is running and the `--api-base`
-URL is reachable. The default ports are 11434 (ollama), 8080 (llama.cpp) and
-8000 (vLLM). For llama.cpp and vLLM the URL ends in `/v1`.
+Shadow checks run alongside a local review and write their results to a
+private trace. They leave the normal findings and exit status unchanged.
+Some checks make extra model calls. Save the trace outside the repository.
 
-**Model not found**: on ollama, run `ollama pull <model>` first. On vLLM,
-`--model` must match the served name: the Hugging Face id, or
-`--served-model-name` if you set it.
+### Check Related Code
 
-**`review incomplete: every review call failed`**: every lens call timed out or
-returned output that wasn't valid JSON. To fix it:
-
-- raise `--timeout`;
-- try a model that follows instructions more reliably;
-- or check the `LITELLM_LOG=DEBUG` output for the underlying error.
-
-lgtmaybe reports this and exits non-zero rather than pretending the PR is clean.
-
-For a large diff this can mean the prompt plus the findings don't fit in the
-server's context window, so the output is truncated. Check the window first:
-
-- **ollama:** lgtmaybe runs ollama with a 32768-token context (`num_ctx`) and
-  structured JSON output, which covers most reviews. Raise it with `--num-ctx`
-  (ollama only) so the whole diff and the findings fit.
-- **llama.cpp and vLLM:** raise `-c` or `--max-model-len` on the server, and
-  keep `--max-input-tokens` well under it (see
-  [above](#match-the-batch-size-to-the-servers-window)).
-
-```bash
-# A large multi-file diff on ollama: more time and more context
-# (32768 is already the default; go above it for very large diffs):
-lgtmaybe review --provider ollama --model qwen3.6:35b \
-  --timeout 1800 --num-ctx 65536
-```
-
-```yaml
-# or in .lgtmaybe.yml (also how the GitHub Action picks it up):
-provider: ollama
-model: qwen3.6:35b
-timeout: 1800
-num_ctx: 65536
-```
-
-A bigger window needs enough RAM/VRAM on the server host, so size it to your
-machine.
-
-> **If you set `--max-input-tokens` yourself on ollama, keep it under
-> `--num-ctx`.** The two are independent. `--max-input-tokens` caps each batch
-> lgtmaybe sends, while `--num-ctx` is the window ollama allocates. An explicit
-> value is used as given, not fitted. So leave headroom: use a batch budget well
-> below the window (e.g. `--max-input-tokens 16000` with `--num-ctx 32768`).
-> That avoids ollama silently truncating the findings JSON, which otherwise
-> shows up only as an unhelpful "review failed".
-
-lgtmaybe does not send ollama's `think` flag. ollama already turns thinking on
-for a model that supports it and rejects the flag for one that does not. So
-sending nothing is right for both.
-
-**Review is empty or truncated**: the diff may exceed the model's context
-window. To shrink it, you can:
-
-- narrow it with `include_paths` / `exclude_paths` in `.lgtmaybe.yml`;
-- set a lower `max_files` in `.lgtmaybe.yml`;
-- or run a model with a bigger context window.
-
-[llamacpp]: https://github.com/ggml-org/llama.cpp
-[vllm]: https://docs.vllm.ai/
-[ollama]: https://ollama.com/
-[wf]: https://github.com/MattJColes/lgtmaybe/blob/main/examples/workflows/review-openai-compatible.yml
-
-### Try a review check privately
-
-Use `--shadow-check proactive-context --audit-jsonl proactive.jsonl` for a
+Use `--shadow-check proactive-context --audit-jsonl ../proactive.jsonl` for a
 separate local review with supporting definitions, callers and similar uses.
 It searches the local worktree with the related-test search backend and
 includes redacted excerpts in the shadow request. It follows calls on added
@@ -644,6 +635,8 @@ duplicate checks. The trace records paths and token count. With no usable
 excerpts or related-test search disabled, this check skips its extra review.
 Normal comments and exit status are unchanged.
 
+### Find Optional or Duplicate Suggestions
+
 Use `--shadow-check optional` with `--audit-jsonl` to identify optional test
 and documentation suggestions among the final findings. The private
 `projection` record lists zero-based output positions in `omit`. The normal
@@ -658,7 +651,9 @@ locations, including different files. A single comparison covers both duplicate
 checks when requested together. It never projects removal of security or
 critical code findings. Combine the `omit` positions from completed checks only.
 
-Add `--shadow-check edit-base --audit-jsonl experiment.jsonl` to check
+### Check Writes, Event Order and Loops
+
+Add `--shadow-check edit-base --audit-jsonl ../experiment.jsonl` to check
 whether a later write can silently advance an editor's expected version.
 This runs a separate model review after a complete local review. It reuses
 the selected provider, diff and filters, without repeating static scans.
@@ -691,6 +686,8 @@ loop and traversal, give a bounded example with a consistent inspection count
 and explain how to avoid the repeated work while preserving behavior.
 One invocation must both repeat the loop and take the full-scan path. A batch
 that uses a cache and a single-item call that scans do not qualify together.
+
+### Read the Comparison
 
 Each check compares its surviving findings with the normal output and
 earlier accepted shadow findings. A matching location or anchor needs no

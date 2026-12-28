@@ -1,45 +1,52 @@
 ---
-description: How lgtmaybe authenticates to each provider - keyless OIDC/WIF for cloud, ambient credentials, API keys only where unavoidable.
+description: Which credentials lgtmaybe needs to call your model, read a pull request and post a review.
 ---
 
 # Auth Model
 
-lgtmaybe supports seven hosted [providers](../reference/glossary.md#provider)
-plus local ollama. It also has an `openai-compatible` escape hatch for any
-server that speaks the OpenAI `/v1` wire format (DeepSeek's API, llama.cpp, LM
-Studio, vLLM).
+A local review reads changes from git. To review a pull or merge request,
+lgtmaybe needs access to two services.
 
-The design principle is **no static cloud credentials**. A static credential is
-a long-lived key you store and rotate by hand.
+- The **[model provider](../reference/glossary.md#provider)** receives the
+  review request. Choose a [sign-in method](#provider-auth-summary) below.
+- The **[code host](#code-host-auth)** supplies the diff and receives the
+  comments. It needs a separate token, even if the model runs locally.
 
-- Cloud providers use [ambient](../reference/glossary.md#ambient-credentials),
-  short-lived tokens that the environment already provides.
-- Key-based SaaS providers (openai, anthropic, openrouter, zai) need an API key.
-  The key lives in a secret store, never in committed config.
-- The `chatgpt` provider uses a ChatGPT Plus or Pro subscription instead of a
-  key. You sign in once on your own machine, so it is for local reviews only.
-- Azure sits between the two. It accepts a resource key but falls back to
-  ambient Entra (Azure AD) credentials. It always needs the resource endpoint
-  (`AZURE_API_BASE`), because each Azure OpenAI deployment lives at its own URL.
+## Provider Auth Summary
+
+| Provider | Credential type | What to set |
+|---|---|---|
+| [openai](../how-to/review-with-openai.md) | API key | `OPENAI_API_KEY` or `--api-key` |
+| [anthropic](../how-to/review-with-anthropic.md) | API key | `ANTHROPIC_API_KEY` or `--api-key` |
+| [openrouter](../how-to/review-with-openrouter.md) | API key | `OPENROUTER_API_KEY` or `--api-key` |
+| [zai](../how-to/review-with-zai.md) | API key (+ optional endpoint) | `ZAI_API_KEY` or `--api-key`; optional `ZAI_API_BASE` / `--api-base` for the China / coding-plan endpoint |
+| [chatgpt](../how-to/review-with-a-chatgpt-subscription.md) | Subscription sign-in (OAuth token) | `lgtmaybe login chatgpt` once per machine; local reviews only |
+| [bedrock](../how-to/review-with-bedrock-oidc.md) | Ambient AWS credentials | GitHub OIDC role or local `~/.aws`; IAM needs only `bedrock:InvokeModel*` |
+| [vertex](../how-to/review-with-vertex-wif.md) | Ambient GCP credentials | GitHub WIF or local ADC (`gcloud auth application-default login`) |
+| [azure](../how-to/review-with-azure.md) | Endpoint and either Entra credentials or an API key | GitHub OIDC to an Entra federated credential, or local `az login` / managed identity; or `AZURE_API_KEY`. Always with `AZURE_API_BASE` / `--api-base` |
+| [ollama](../how-to/run-locally.md) | None | `--api-base` pointing at the local or remote server (default `http://localhost:11434`) |
+| [openai-compatible](../how-to/use-a-custom-openai-compatible-endpoint.md) | Endpoint and optional key | `--api-base` / `OPENAI_COMPATIBLE_API_BASE` (e.g. `https://api.deepseek.com/v1` or `http://localhost:8000/v1`); key via `--api-key` / `OPENAI_COMPATIBLE_API_KEY`, or none for keyless local servers |
+
+!!! note "In the GitHub Action, use the `api_key` and `api_base` inputs"
+
+    The Action's container receives only its `INPUT_*` variables and the
+    cloud-auth `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` variables. A
+    provider key set as a step `env:` variable such as `ANTHROPIC_API_KEY` does
+    not reach it, so pass the key with `api_key: ${{ secrets.… }}` and any
+    endpoint with `api_base`.
 
 ## Why Keyless for Cloud
 
-Static credentials, such as an AWS access key pair or a GCP service-account
-JSON file, have a long lifetime and broad scope. If one leaks from a CI log, a
-misconfigured secrets manager, or a compromised runner, an attacker keeps
-access until someone rotates the key by hand.
+An AWS access key or a GCP service-account key can stay valid long after
+a workflow ends. If it leaks into a log, someone can use it until you revoke it.
 
-[OIDC](../reference/glossary.md#oidc) (AWS),
-[Workload Identity Federation](../reference/glossary.md#wif) (GCP), and
-federated credentials on an Entra app (Azure) issue tokens that:
+With keyless access, the workflow exchanges proof of its identity for
+short-lived [ambient credentials](../reference/glossary.md#ambient-credentials).
+You can restrict which repositories and branches may make that exchange.
 
-- expire in minutes, not years;
-- are scoped to a single workflow run;
-- are never stored as static secrets, so there is no long-lived key to leak;
-- are tied to the specific repository and branch through the OIDC claims.
-
-The exchange has the same shape on all three clouds, and no secret ever enters
-the workflow:
+AWS uses [OIDC](../reference/glossary.md#oidc), Google Cloud uses
+[Workload Identity Federation](../reference/glossary.md#wif) and Azure uses
+federated credentials on an Entra app. All three follow the same steps.
 
 ```mermaid
 sequenceDiagram
@@ -95,7 +102,7 @@ provider has its own rule for where to look:
    endpoint; set `--api-base` or `ZAI_API_BASE` for the China or coding-plan
    endpoint.
 6. **openai-compatible** always needs the endpoint (`--api-base` or
-   `OPENAI_COMPATIBLE_API_BASE`), since choosing your own is the point. The key
+   `OPENAI_COMPATIBLE_API_BASE`). The key
    is optional. Hosted endpoints like DeepSeek take one (`--api-key` or
    `OPENAI_COMPATIBLE_API_KEY`). Local servers (llama.cpp, LM Studio, vLLM)
    need none, and lgtmaybe sends a harmless placeholder key because the
@@ -110,39 +117,14 @@ provider has its own rule for where to look:
    from `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. With
    neither, lgtmaybe fails with a message naming the variable to set.
 
-!!! note "In the GitHub Action, use the `api_key` and `api_base` inputs"
-
-    The Action's container receives only its `INPUT_*` variables and the
-    cloud-auth `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` variables. A
-    provider key set as a step `env:` variable such as `ANTHROPIC_API_KEY` does
-    not reach it, so pass the key with `api_key: ${{ secrets.… }}` and any
-    endpoint with `api_base`.
-
-## Provider Auth Summary
-
-| Provider | Credential type | How to supply |
-|---|---|---|
-| openai | API key | `OPENAI_API_KEY` env var or `--api-key` |
-| anthropic | API key | `ANTHROPIC_API_KEY` env var or `--api-key` |
-| openrouter | API key | `OPENROUTER_API_KEY` env var or `--api-key` |
-| zai | API key (+ optional endpoint) | `ZAI_API_KEY` env var or `--api-key`; optional `ZAI_API_BASE` / `--api-base` for the China / coding-plan endpoint |
-| chatgpt | Subscription sign-in (OAuth token) | `lgtmaybe login chatgpt` once per machine; local reviews only |
-| bedrock | Ambient AWS creds | GitHub OIDC role or local `~/.aws`; IAM needs only `bedrock:InvokeModel*` |
-| vertex | Ambient GCP creds | GitHub WIF or local ADC (`gcloud auth application-default login`) |
-| azure | Ambient Entra creds (keyless) or API key, + endpoint | GitHub OIDC to an Entra federated credential, or local `az login` / managed identity; or `AZURE_API_KEY`. Always with `AZURE_API_BASE` / `--api-base` |
-| ollama | None | `--api-base` pointing at the local or remote server (default `http://localhost:11434`) |
-| openai-compatible | Optional key, + endpoint | `--api-base` / `OPENAI_COMPATIBLE_API_BASE` (e.g. `https://api.deepseek.com/v1` or `http://localhost:8000/v1`); key via `--api-key` / `OPENAI_COMPATIBLE_API_KEY`, or none for keyless local servers |
-
 ## Code-Host Auth
 
-Everything above authenticates lgtmaybe to a **model provider**. Reading the
-diff and posting the review need a separate credential for the
-[code host](../reference/glossary.md#code-host). The host in the change-request
-(pull or merge request) URL decides which one:
+lgtmaybe uses the pull or merge request URL to choose the
+[code host](../reference/glossary.md#code-host) and its token.
 
 | Host | Variable | What it needs |
 |---|---|---|
-| GitHub | `GITHUB_TOKEN` | `contents: read` and `pull-requests: write`. The Action's default token is enough |
+| GitHub | `GITHUB_TOKEN` | `contents: read` and `pull-requests: write`. Add `issues: read` to read linked issues in private repositories |
 | GitLab | `GITLAB_TOKEN` | A project access token with the `api` scope, Developer role or above |
 | Gitea, Forgejo | `GITEA_TOKEN` | A token with `write:repository`, `write:issue` and `read:user` |
 | Azure DevOps | `AZURE_DEVOPS_TOKEN`, else `SYSTEM_ACCESSTOKEN` | A personal access token with Code (Read & write) scope, or the pipeline's own token with *Contribute to pull requests* granted to the build service |

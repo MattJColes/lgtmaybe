@@ -4,38 +4,46 @@ description: Post lgtmaybe reviews to GitLab merge requests from GitLab CI with 
 
 # Review Merge Requests on GitLab
 
-lgtmaybe posts reviews to GitLab as well as GitHub. The review itself is
-identical, because none of it depends on the host. It runs the same
-[lenses](../reference/glossary.md#lens), the same
-[reflection](../reference/glossary.md#reflection) pass, and produces the same
-findings. Only the adapter that fetches the diff and posts the comments differs.
+Run lgtmaybe in a GitLab merge request pipeline. It posts a discussion for
+each finding and updates one summary note on the merge request.
 
 ## Set It Up
 
-A merge request pipeline runs the CI configuration from the merge request's own
-source branch. So where the job lives decides who can read its secrets. Read
-[Security: Who Can Change the Pipeline](#security-who-can-change-the-pipeline)
-before choosing where it goes.
+**Choose where to keep the job before you add secrets.** By default, GitLab
+reads the pipeline from the source branch. Anyone who can push a branch
+can change the job to read its secrets.
+
+- If everyone who can push may read both secrets, use the project's
+  `.gitlab-ci.yml`.
+- Otherwise, [keep the pipeline in a protected project](#keep-the-pipeline-configuration-outside-the-project)
+  or [restrict reviews to protected branches](#protected-variables).
+- For [merge requests from forks](#merge-requests-from-forks), keep the
+  pipeline in the fork. It has no access to the parent project's secrets.
+
+### Add the Credentials and Job
 
 1. **Create a token.** In your project, go to *Settings → Access Tokens*.
    Create a project access token with the `api` scope, the Developer role and an
    expiry date. Add it under *Settings → CI/CD → Variables* as `GITLAB_TOKEN`.
    Make it masked, with **Environment scope** set to `lgtmaybe`.
 
-2. **Add a provider key.** Add the API key for whichever model you want as a
-   second masked variable scoped to the `lgtmaybe` environment, for example
-   `ANTHROPIC_API_KEY`. Use a key with a spend limit.
+2. **Add the model key.** The example uses Anthropic. Add
+   `ANTHROPIC_API_KEY` as a second masked variable scoped to `lgtmaybe`.
+   Use a key with a spend limit.
 
-3. **Add the job.** Copy
-   [`examples/gitlab/.gitlab-ci.yml`](https://github.com/MattJColes/lgtmaybe/blob/main/examples/gitlab/.gitlab-ci.yml)
-   into your repository, or merge its `lgtmaybe` job into your existing
-   pipeline. If not everyone who can push a branch is trusted with the secrets,
-   put it in a separate configuration project instead. See
-   [Keep the Pipeline Configuration Outside the Project](#keep-the-pipeline-configuration-outside-the-project).
+3. **Add the job.** Copy the `lgtmaybe` job from
+   [the example pipeline](https://github.com/MattJColes/lgtmaybe/blob/main/examples/gitlab/.gitlab-ci.yml)
+   into the CI configuration you chose above.
+
+4. **Check the review.** Open a merge request between branches that can use
+   both variables. Check that the `lgtmaybe` job runs in the merge request
+   pipeline and look for the summary note.
+
+### How the Job Finds the Merge Request
 
 The job names the environment `lgtmaybe` with `action: access`. That lets it
 read the variables scoped to that environment without recording a deployment.
-The pipeline's other jobs never receive them.
+Jobs that do not name this environment cannot read these variables.
 
 The job runs `python -m lgtmaybe gitlab-ci`. It finds the merge request from
 these GitLab predefined variables:
@@ -66,10 +74,9 @@ is no `.lgtmaybe.yml` to read. Configure the review with the command's flags:
 
 ## Try It Locally First
 
-Reviewing a merge request by URL happens in CI, where the token and the MR
-context live. Locally, `lgtmaybe review` reviews the branch you have checked out
-against the remote primary branch. It prints the findings instead of posting
-them:
+To preview findings without posting, [install the CLI](install-the-cli.md)
+and run it on your branch. It compares the branch with the remote primary
+branch and prints the findings in your terminal.
 
 ```bash
 git switch my-feature-branch
@@ -77,21 +84,13 @@ export ANTHROPIC_API_KEY=...
 lgtmaybe review --provider anthropic --model claude-sonnet-4-6
 ```
 
-It runs the same review. Use it to see what a model will say about your change
-before you wire up the pipeline.
-
 ## How It Differs from GitHub
 
-GitLab has no batched review object, so lgtmaybe posts each finding as its own
-discussion. The merge request's diff refs and the old or new file line anchor
-it. The summary is a note that updates in place on each run.
-
-Resolve-on-fix works here: GitLab discussions resolve over plain REST, where
-GitHub needs GraphQL. lgtmaybe resolves a finding's discussion only once the
-follow-up validation pass on an
-[incremental](../reference/glossary.md#incremental-review) run has confirmed it
-is fixed. It never resolves one merely because the finding stopped being
-reported.
+GitLab has no batched review. It links each discussion to the old or new line in the merge request diff.
+On an [incremental review](../reference/glossary.md#incremental-review),
+lgtmaybe checks earlier findings again. It resolves a discussion only after
+confirming the fix. A finding that disappears from the next review may still
+need attention. GitLab uses REST to resolve discussions. GitHub uses GraphQL.
 
 GitHub also requires the thread to be marked outdated (the code under it
 changed). GitLab's API has no such flag, so lgtmaybe works it out. A discussion
@@ -150,7 +149,7 @@ Only a 👎 from a member with the Developer role or above counts, because anyon
 can award an emoji on a public project. A high or critical security finding is
 never hidden this way. Set `learn_feedback: false` to turn it off.
 
-These are not available:
+### Unsupported Features
 
 | Not available | Why | What happens instead |
 |---|---|---|

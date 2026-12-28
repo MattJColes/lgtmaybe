@@ -4,24 +4,19 @@ description: Post lgtmaybe reviews to Azure DevOps Repos pull requests from Azur
 
 # Review Pull Requests on Azure DevOps
 
-lgtmaybe posts reviews to Azure DevOps Repos as well as GitHub, GitLab and
-Gitea. The review itself is identical, because none of it depends on the host.
-It runs the same [lenses](../reference/glossary.md#lens), the same
-[reflection](../reference/glossary.md#reflection) pass, and produces the same
-findings. Only the adapter that reads the change and posts the comments differs.
+Use Azure Pipelines to review Azure Repos pull requests. lgtmaybe posts a
+summary and opens a thread on each line with a finding.
 
-Azure DevOps Services is supported: `dev.azure.com/{organisation}` and the
-legacy `{organisation}.visualstudio.com`. Azure DevOps Server (on-premises) is
-not supported yet.
+This guide covers **Azure DevOps Services** at `dev.azure.com/{organisation}`
+and `{organisation}.visualstudio.com`. Azure DevOps Server (on-premises) is
+unsupported. For a GitHub repository, use the [GitHub Action](use-as-github-action.md).
 
 ## Set It Up
 
-Azure Pipelines runs a pull request build from the YAML in the pull request
-itself. So the job that holds the model key must not live in the repository
-being reviewed. The setup below keeps it in a template in a separate, protected
-repository, and the reviewed repository only extends it. Read
-[Security: who can change the pipeline](#security-who-can-change-the-pipeline)
-before choosing anything simpler.
+Azure Pipelines reads the YAML from the pull request. Anyone who can edit that
+YAML could change the job to expose the model key. Keep the job in a
+[protected template](#security-who-can-change-the-pipeline) and require that
+template before the pipeline can read the key.
 
 1. **Create a protected template repository.** For example
    `Platform/pipeline-templates`. Add branch policies to its `main` branch, so
@@ -56,7 +51,15 @@ before choosing anything simpler.
    Repositories → Policies*, open the target branch and add the pipeline under
    **Build validation**.
 
-The reviewed repository's pipeline holds no steps and no secrets:
+### Check the First Run
+
+Open a pull request against the branch covered by the policy. Check that
+**Build validation** starts the pipeline and look for a closed summary thread
+on the pull request. Finding threads start **active**.
+
+### Pipeline in the Reviewed Repository
+
+The pipeline extends the protected template. It contains no steps or secrets.
 
 ```yaml
 trigger: none
@@ -72,8 +75,9 @@ extends:
   template: lgtmaybe-review.yml@trusted
 ```
 
-The template in the protected repository runs the GHCR image with the
-`azure-pipelines` command:
+### Template in the Protected Repository
+
+The template runs the lgtmaybe container with the `azure-pipelines` command.
 
 ```yaml
 jobs:
@@ -159,10 +163,9 @@ logged.
 
 ## Try It Locally First
 
-Reviewing a pull request by URL happens in the pipeline, where the token and
-the pull request live. Locally, `lgtmaybe review` reviews the branch you have
-checked out against the remote primary branch. It prints the findings instead
-of posting them:
+To preview findings without posting, [install the CLI](install-the-cli.md)
+and run it on your branch. It compares the branch with the remote primary
+branch and prints the findings in your terminal.
 
 ```bash
 git switch my-feature-branch
@@ -181,7 +184,7 @@ so lgtmaybe builds the diff itself:
 3. It fetches each file's text before and after.
 4. It builds the diff from the two.
 
-Its limits and failure handling:
+### Files Left Out of a Review
 
 - Lockfiles, vendored and binary files are listed as changed but never fetched.
 - A file side over 1 MB is treated like a binary.
@@ -194,6 +197,8 @@ Its limits and failure handling:
   If it still fails, lgtmaybe leaves that file out on its own and names it under
   **Files not reviewed** in the summary.
 - A 401 or 403 fails the review, since that means the token is wrong.
+
+### Finding and Summary Threads
 
 Each finding is its own comment thread on the changed line. lgtmaybe leaves it
 **active**, so a "resolve all comments" branch policy can hold the merge until
@@ -217,7 +222,7 @@ and compares the file then with the file now.
 - A thread posted by an earlier lgtmaybe version may carry no iteration. One
   that doesn't stays open for a person to resolve.
 
-These are not available yet:
+### Unsupported Features
 
 | Not available | Why | What happens instead |
 |---|---|---|

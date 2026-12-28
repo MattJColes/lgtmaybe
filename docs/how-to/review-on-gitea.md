@@ -4,18 +4,15 @@ description: Post lgtmaybe reviews to Gitea pull requests from Gitea Actions - t
 
 # Review Pull Requests on Gitea
 
-lgtmaybe posts reviews to Gitea as well as GitHub. The review itself is
-identical, because none of it depends on the host. It runs the same
-[lenses](../reference/glossary.md#lens), the same
-[reflection](../reference/glossary.md#reflection) pass, and produces the same
-findings. Only the adapter that fetches the diff and posts the comments differs.
+Use Gitea Actions to post inline comments and a summary on pull requests.
+For Codeberg, follow the [Forgejo guide](review-on-forgejo.md) instead.
 
 ## Set It Up
 
-The example workflow needs Gitea 1.21 or later, for the `pull_request_target`
-trigger. Read
-[Security: Who Can Change the Workflow](#security-who-can-change-the-workflow)
-for why it matters.
+Use Gitea 1.21 or later for `pull_request_target`. This trigger reads the
+workflow from the base branch. Anyone with write access can still use another
+workflow to read repository secrets. [Check who has access](#security-who-can-change-the-workflow)
+before adding tokens.
 
 1. **Create a token.** Sign in as a dedicated account with write access to the
    reviewed repository only. In Gitea, go to *Settings → Applications → Access
@@ -25,55 +22,53 @@ for why it matters.
    refuses secret names that start with `GITEA_` or `GITHUB_`. The example maps
    this secret to the `GITEA_TOKEN` variable lgtmaybe reads.
 
-    You need all three scopes:
-
-    - `write:repository` also covers reading. Gitea files two endpoints under
-      the *repository* category, not *issue*: the review endpoint lgtmaybe
-      posts inline comments through (`POST /pulls/{index}/reviews`), and the
-      commit-status endpoint. Resolving a fixed finding's comment is filed
-      there too. So a token with only `read:repository` is refused
-      on the one call the setup exists to make.
-    - `write:issue` covers the summary comment and the PR labels.
-    - `read:user` lets lgtmaybe ask Gitea who the token is (`GET /user`). Only
-      comments that identity wrote count as lgtmaybe's. So nobody else can edit
-      the summary through us, or paste a hidden id that hides a finding.
-      Without it, every re-run posts a fresh summary and re-posts its findings
-      rather than trusting comments it cannot attribute.
-
-2. **Add a provider key.** Add the API key for whichever model you want as a
-   second secret, for example `ANTHROPIC_API_KEY`. Use a key with a spend
-   limit.
+2. **Add the model key.** The example uses Anthropic. Add
+   `ANTHROPIC_API_KEY` as a second repository secret. Use a key with a spend
+   limit because a pull request from a fork can start a paid review.
 
 3. **Add the workflow.** Copy
    [`examples/gitea/lgtmaybe.yml`](https://github.com/MattJColes/lgtmaybe/blob/main/examples/gitea/lgtmaybe.yml)
    into your repository at `.gitea/workflows/lgtmaybe.yml`.
 
-That is the whole setup. Gitea Actions reimplements the GitHub Actions runtime.
-So the example runs lgtmaybe's container image with the same `action` command
-and `INPUT_*` variables. lgtmaybe reads `GITHUB_SERVER_URL`, which Gitea points
-at your own instance, to know which host to post to.
+4. **Check the review.** Once the workflow is on the base branch, open a pull
+   request. Look for the `review` job in Actions and a summary on the pull
+   request. Later runs update that summary in place.
+
+### Why the Token Needs Three Scopes
+
+| Scope | What lgtmaybe Uses It For |
+|---|---|
+| `write:repository` | Read the change, post inline reviews (`POST /pulls/{index}/reviews`), set commit status and resolve fixed comments. Read access alone cannot post a review. |
+| `write:issue` | Post the summary and apply pull request labels. |
+| `read:user` | Identify the token owner with `GET /user` so lgtmaybe recognises its own comments. |
+
+Without `read:user`, lgtmaybe cannot tell who wrote an earlier summary.
+It posts a fresh summary and repeats findings to avoid trusting someone
+else's hidden IDs.
 
 ## Configure Options
 
-An option the GitHub Action takes as an input, such as `preset` or
-`max_files`, is an `INPUT_<NAME>` variable in the Review step's `env:`
-block, for example `INPUT_MAX_FILES: "200"`. The names match the
-[Action inputs](use-as-github-action.md).
+The workflow runs the same `action` command as GitHub. Gitea sets
+`GITHUB_SERVER_URL` to your instance so lgtmaybe knows where to post.
 
-Every other option, such as `min_severity` or the path filters,
-goes in [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md) on the base branch. The
-example's first step checks that branch out, never the pull request's head, so
-lgtmaybe can read the file. A run triggered by a `/review` comment has no base
-branch in its event, so it reads the file from the default branch instead. Setting one of these as an `INPUT_*` variable, for
-example `INPUT_MIN_SEVERITY`, fails the run with a message naming the file, rather
-than reviewing with the default.
+Use the [Action inputs](use-as-github-action.md#action-inputs) to choose
+where a setting goes.
+
+- **Listed inputs** such as `preset` and `max_files` go in the Review step's
+  `env:` block. Use uppercase and prefix the name with `INPUT_`, for example
+  `INPUT_MAX_FILES: "200"`.
+- **Other settings** such as `min_severity` and path filters go in
+  [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md). Setting `INPUT_MIN_SEVERITY`
+  fails the run with a message pointing to the config file.
+
+The workflow reads the file from the base branch. A `/review` comment has no
+base branch in its event, so the workflow uses the default branch instead.
 
 ## Try It Locally First
 
-Reviewing a pull request by URL happens in the Actions run, where the token and
-the PR context live. Locally, `lgtmaybe review` reviews the branch you have
-checked out against the remote primary branch. It prints the findings instead
-of posting them:
+To preview findings without posting, [install the CLI](install-the-cli.md)
+and run it on your branch. It compares the branch with the remote primary
+branch and prints the findings in your terminal.
 
 ```bash
 git switch my-feature-branch
@@ -81,14 +76,12 @@ export ANTHROPIC_API_KEY=...
 lgtmaybe review --provider anthropic --model claude-sonnet-4-6
 ```
 
-It runs the same review. Use it to see what a model will say about your change
-before you wire up the workflow.
-
 ## What Works, and What Does Not
 
-The review itself works in full:
+Gitea supports these review features:
 
-- every lens and the self-reflection pass;
+- every [lens](../reference/glossary.md#lens) and the
+  [reflection](../reference/glossary.md#reflection) pass;
 - secret [redaction](../reference/glossary.md#redaction) and
   [prompt-injection](../reference/glossary.md#prompt-injection) hardening;
 - [static-analysis fusion](../reference/glossary.md#static-analysis-fusion);

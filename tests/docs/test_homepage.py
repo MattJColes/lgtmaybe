@@ -4,6 +4,15 @@ from pathlib import Path
 _ROOT = Path(__file__).parents[2]
 
 
+def test_homepage_offers_local_and_ci_setup_before_the_first_review_example() -> None:
+    homepage = (_ROOT / "docs/index.md").read_text(encoding="utf-8")
+    intro = homepage.split("```mermaid", 1)[0]
+    assert "(tutorial/getting-started.md)" in intro
+    assert "(how-to/use-as-github-action.md)" in intro
+    for host in ("gitlab", "gitea", "forgejo", "azure-devops"):
+        assert f"(how-to/review-on-{host}.md)" in intro
+
+
 def test_homepage_shows_change_diagram_example() -> None:
     homepage = (_ROOT / "docs/index.md").read_text(encoding="utf-8")
 
