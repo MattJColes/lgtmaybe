@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.13.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.0...lgtmaybe-v4.13.1) (2026-12-28)
+
+
+### Dependencies
+
+* bump the python-dependencies group with 7 updates ([#1133](https://github.com/MattJColes/lgtmaybe/issues/1133)) ([3b51673](https://github.com/MattJColes/lgtmaybe/commit/3b516734e5cda81b78765869bca3bb3d0af75bfd))
+
 ## [4.13.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.12.0...lgtmaybe-v4.13.0) (2026-12-27)
 
 
