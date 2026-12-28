@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.13.2](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.1...lgtmaybe-v4.13.2) (2026-12-28)
+
+
+### Documentation
+
+* simplify first reviews and organise guides by task ([#1136](https://github.com/MattJColes/lgtmaybe/issues/1136)) ([be5837f](https://github.com/MattJColes/lgtmaybe/commit/be5837f5d4e04955535c4236c1d43e393a096741))
+
 ## [4.13.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.0...lgtmaybe-v4.13.1) (2026-12-28)
 
 
