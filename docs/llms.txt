@@ -4,38 +4,38 @@
 
 ## Tutorial
 
-- [Getting started](https://lgtmaybe.coles.codes/tutorial/getting-started/): Run your first lgtmaybe review locally with ollama, with no API keys, no GitHub token, and no pull request.
+- [Your first local review](https://lgtmaybe.coles.codes/tutorial/getting-started/): Run your first lgtmaybe review locally with ollama, with no API keys, no GitHub token, and no pull request.
 
 ## How-to
 
 - [Install the CLI](https://lgtmaybe.coles.codes/how-to/install-the-cli/): Install the lgtmaybe CLI with pip (any OS), Homebrew (macOS/Linuxbrew), or winget (Windows), and add cloud extras for keyless Bedrock/Vertex/Azure.
-- [Choose a review model](https://lgtmaybe.coles.codes/how-to/choose-a-review-model/): Choose Sonnet 5.5 for everyday reviews, Gemini 4 Neon for maximum recall, Haiku 5.5 for low cost or Swift-Qwen4 to run locally.
-- [Use as a GitHub Action](https://lgtmaybe.coles.codes/how-to/use-as-github-action/): Add lgtmaybe as a GitHub Action to review every pull request automatically with inline comments and a summary.
+- [Review before you commit](https://lgtmaybe.coles.codes/how-to/review-before-you-commit/): Run lgtmaybe from the pre-commit framework so every push (or commit) gets a local AI review, optionally blocking on high-severity findings.
+- [Use from a coding agent (MCP)](https://lgtmaybe.coles.codes/how-to/use-from-a-coding-agent-over-mcp/): Run lgtmaybe as an MCP server so Claude Code, Codex, ZCode, Oh My Pi and other agents can review your local changes as a tool call.
+- [Use as a GitHub Action](https://lgtmaybe.coles.codes/how-to/use-as-github-action/): Add lgtmaybe as a GitHub Action to review pull requests from trusted authors with inline comments and a summary.
 - [Post as lgtmaybe[bot]](https://lgtmaybe.coles.codes/how-to/post-as-a-github-app/): Post lgtmaybe reviews as lgtmaybe[bot] with the public App, or use a self-managed GitHub App.
-- [Review on Azure DevOps](https://lgtmaybe.coles.codes/how-to/review-on-azure-devops/): Post lgtmaybe reviews to Azure DevOps Repos pull requests from Azure Pipelines with the azure-pipelines command - token, pipeline setup, and how it differs from GitHub.
-- [Review on Forgejo](https://lgtmaybe.coles.codes/how-to/review-on-forgejo/): Post lgtmaybe reviews to Forgejo and Codeberg pull requests from Forgejo Actions - the workflow, the runner label, the token, and a fallback for runners without Docker.
-- [Review on Gitea](https://lgtmaybe.coles.codes/how-to/review-on-gitea/): Post lgtmaybe reviews to Gitea pull requests from Gitea Actions - token scopes, the workflow, and which GitHub features Gitea cannot serve.
 - [Review on GitLab](https://lgtmaybe.coles.codes/how-to/review-on-gitlab/): Post lgtmaybe reviews to GitLab merge requests from GitLab CI with the gitlab-ci command - token, job setup, and how it differs from GitHub.
+- [Review on Gitea](https://lgtmaybe.coles.codes/how-to/review-on-gitea/): Post lgtmaybe reviews to Gitea pull requests from Gitea Actions - token scopes, the workflow, and which GitHub features Gitea cannot serve.
+- [Review on Forgejo or Codeberg (preview)](https://lgtmaybe.coles.codes/how-to/review-on-forgejo/): Post lgtmaybe reviews to Forgejo and Codeberg pull requests from Forgejo Actions - the workflow, the runner label, the token, and a fallback for runners without Docker.
+- [Review on Azure DevOps](https://lgtmaybe.coles.codes/how-to/review-on-azure-devops/): Post lgtmaybe reviews to Azure DevOps Repos pull requests from Azure Pipelines with the azure-pipelines command - token, pipeline setup, and how it differs from GitHub.
+- [Choose a review model](https://lgtmaybe.coles.codes/how-to/choose-a-review-model/): Choose Sonnet 5.5 for everyday reviews, Gemini 4 Neon for maximum recall, Haiku 5.5 for low cost or Swift-Qwen4 to run locally.
+- [Run a local model (ollama, llama.cpp, vLLM)](https://lgtmaybe.coles.codes/how-to/run-locally/): Run lgtmaybe entirely on your own hardware with ollama, llama.cpp or vLLM - zero API cost, zero egress, no keys, and code never leaves your machine.
+- [Other OpenAI-compatible servers](https://lgtmaybe.coles.codes/how-to/use-a-custom-openai-compatible-endpoint/): Point lgtmaybe at any OpenAI-compatible server - vLLM, llama.cpp, LM Studio, DeepSeek - with --api-base; the key is optional.
+- [ChatGPT subscription (local only)](https://lgtmaybe.coles.codes/how-to/review-with-a-chatgpt-subscription/): Review your local changes with a ChatGPT Plus or Pro subscription instead of an OpenAI API key.
 - [Review with OpenAI](https://lgtmaybe.coles.codes/how-to/review-with-openai/): Set up lgtmaybe pull-request reviews with OpenAI - add OPENAI_API_KEY, pick a model, and run as a GitHub Action or locally.
 - [Review with Claude (Anthropic)](https://lgtmaybe.coles.codes/how-to/review-with-anthropic/): Review pull requests with Claude (Anthropic) in lgtmaybe - API-key setup, Claude model choice, and Action or local usage.
 - [Review with OpenRouter](https://lgtmaybe.coles.codes/how-to/review-with-openrouter/): Use OpenRouter as the lgtmaybe backend to reach many model vendors through one OpenAI-compatible API key.
 - [Review with z.ai (GLM)](https://lgtmaybe.coles.codes/how-to/review-with-zai/): Configure lgtmaybe to review pull requests with z.ai GLM models through litellm's native zai route.
-- [Review with a ChatGPT subscription](https://lgtmaybe.coles.codes/how-to/review-with-a-chatgpt-subscription/): Review your local changes with a ChatGPT Plus or Pro subscription instead of an OpenAI API key.
 - [Review with Bedrock OIDC](https://lgtmaybe.coles.codes/how-to/review-with-bedrock-oidc/): Run lgtmaybe on AWS Bedrock with keyless GitHub OIDC - no static AWS credentials stored in repository secrets.
 - [Review with Vertex WIF](https://lgtmaybe.coles.codes/how-to/review-with-vertex-wif/): Run lgtmaybe on Google Vertex AI with keyless Workload Identity Federation - no service-account JSON in secrets.
 - [Review with Azure OpenAI](https://lgtmaybe.coles.codes/how-to/review-with-azure/): Review pull requests with Azure OpenAI in lgtmaybe using keyless GitHub OIDC federated to Entra, or an API key.
-- [Run locally (ollama, llama.cpp, vLLM)](https://lgtmaybe.coles.codes/how-to/run-locally/): Run lgtmaybe entirely on your own hardware with ollama, llama.cpp or vLLM - zero API cost, zero egress, no keys, and code never leaves your machine.
-- [Other OpenAI-compatible servers](https://lgtmaybe.coles.codes/how-to/use-a-custom-openai-compatible-endpoint/): Point lgtmaybe at any OpenAI-compatible server - vLLM, llama.cpp, LM Studio, DeepSeek - with --api-base; the key is optional.
 - [Configure .lgtmaybe.yml](https://lgtmaybe.coles.codes/how-to/configure-lgtmaybe-yml/): Configure lgtmaybe with a .lgtmaybe.yml file - provider, model, severity floor, lenses, caps, and other non-secret defaults.
-- [Add a custom review lens](https://lgtmaybe.coles.codes/how-to/add-a-custom-lens/): Add a custom review lens to lgtmaybe - a bring-your-own skill file that runs alongside the built-in lenses.
-- [Scope instructions to a directory](https://lgtmaybe.coles.codes/how-to/scope-review-instructions-to-a-directory/): Scope review instructions and reference files to part of a monorepo with directory_rules - strict on payments/**, lenient on tests/**, and an architecture doc read before src/**.
 - [Calibrate reviews to your project](https://lgtmaybe.coles.codes/how-to/calibrate-reviews-to-your-project/): Tell lgtmaybe what kind of project it is reviewing with the project block, so a prototype gets fewer nits and a regulated service gets a stricter bar on data handling and risk.
+- [Scope instructions to a directory](https://lgtmaybe.coles.codes/how-to/scope-review-instructions-to-a-directory/): Scope review instructions and reference files to part of a monorepo with directory_rules - strict on payments/**, lenient on tests/**, and an architecture doc read before src/**.
+- [Add a custom review lens](https://lgtmaybe.coles.codes/how-to/add-a-custom-lens/): Add a custom review lens to lgtmaybe - a bring-your-own skill file that runs alongside the built-in lenses.
+- [Reduce review cost](https://lgtmaybe.coles.codes/how-to/reduce-review-cost/): Measure what a lgtmaybe review actually spends, then cut it - triage, static analysis, prompt caching, narrower lenses, and a hard token ceiling.
 - [Generate a change overview](https://lgtmaybe.coles.codes/how-to/generate-a-change-diagram/): Post a change overview on a pull request - a description, Risk of Change, a High Impact Areas call-out, and Mermaid diagrams of the structure and run-time flow - as a GitHub comment, or print it from the CLI.
 - [Fix findings with an AI agent](https://lgtmaybe.coles.codes/how-to/fix-findings-with-an-ai-agent/): Turn lgtmaybe findings into instructions an AI coding agent can apply, for a local review-and-fix loop before you push.
-- [Review before you commit](https://lgtmaybe.coles.codes/how-to/review-before-you-commit/): Run lgtmaybe from the pre-commit framework so every push (or commit) gets a local AI review, optionally blocking on high-severity findings.
 - [Upload findings as SARIF](https://lgtmaybe.coles.codes/how-to/upload-findings-as-sarif/): Export lgtmaybe findings as a SARIF 2.1.0 log with --format sarif and upload them to GitHub code scanning or open them in a SARIF viewer.
-- [Use from a coding agent (MCP)](https://lgtmaybe.coles.codes/how-to/use-from-a-coding-agent-over-mcp/): Run lgtmaybe as an MCP server so Claude Code, Codex, ZCode, Oh My Pi and other agents can review your local changes as a tool call.
-- [Reduce review cost](https://lgtmaybe.coles.codes/how-to/reduce-review-cost/): Measure what a lgtmaybe review actually spends, then cut it - triage, static analysis, prompt caching, narrower lenses, and a hard token ceiling.
 - [Releasing](https://lgtmaybe.coles.codes/how-to/releasing/): Maintainer guide to publishing lgtmaybe with release-please, PyPI, GHCR, Homebrew, a Windows executable, and winget.
 - [Write the docs](https://lgtmaybe.coles.codes/how-to/write-docs/): How to write lgtmaybe's docs so an engineer new to the project can follow them, and the checks that keep them that way.
 
@@ -50,11 +50,11 @@
 
 ## Explanation
 
-- [What gets reviewed](https://lgtmaybe.coles.codes/explanation/what-gets-reviewed/): What lgtmaybe reviews and how it bounds the work - only changed lines, padded with surrounding context, never your whole repo.
+- [What gets reviewed](https://lgtmaybe.coles.codes/explanation/what-gets-reviewed/): Which changes lgtmaybe reviews, what it skips and how to read findings on a pull request or in the terminal.
 - [Feature completeness](https://lgtmaybe.coles.codes/explanation/feature-completeness/): How the feature-completeness lens finds the places a pull request forgot to update when it adds a member to a set, and why it stays quiet unless it can show you the file.
 - [Risk of change](https://lgtmaybe.coles.codes/explanation/risk-of-change/): How lgtmaybe sizes a pull request's risk of change - low, medium, high or critical - from blast radius, sensitive paths, size and tests, with no model call.
+- [How authentication works](https://lgtmaybe.coles.codes/explanation/auth-model/): Which credentials lgtmaybe needs to call your model, read a pull request and post a review.
+- [Data and privacy](https://lgtmaybe.coles.codes/explanation/data-and-privacy/): Which files and metadata reach your model, how lgtmaybe masks secrets and how to protect credentials on fork reviews.
+- [Trust and cost](https://lgtmaybe.coles.codes/explanation/trust-and-cost/): Who can start a GitHub review, how slash commands check permissions and how to limit model costs.
 - [Architecture](https://lgtmaybe.coles.codes/explanation/architecture/): lgtmaybe's hexagonal ports-and-adapters architecture, the review pipeline stages, and the per-lens fan-out.
 - [Recovery evidence](https://lgtmaybe.coles.codes/explanation/recovery-evidence/): The incidents and measurements behind lgtmaybe's recovery rules - the concurrency default, the reflection reserve, the rescue wave and the truncation ladder.
-- [Auth model](https://lgtmaybe.coles.codes/explanation/auth-model/): How lgtmaybe authenticates to each provider - keyless OIDC/WIF for cloud, ambient credentials, API keys only where unavoidable.
-- [Data and privacy](https://lgtmaybe.coles.codes/explanation/data-and-privacy/): What lgtmaybe sends to model providers, including optional context and specs, and how it redacts secrets before egress.
-- [Trust and cost](https://lgtmaybe.coles.codes/explanation/trust-and-cost/): How lgtmaybe's trigger gate and cost model work - who can start a review, and why opening it wide is a cost decision, not a security one.
