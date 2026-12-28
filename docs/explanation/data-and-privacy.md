@@ -1,13 +1,21 @@
 ---
-description: What lgtmaybe sends to model providers, including optional context and specs, and how it redacts secrets before egress.
+description: Which files and metadata reach your model, how lgtmaybe masks secrets and how to protect credentials on fork reviews.
 ---
 
 # Data and Privacy
 
-This page explains what lgtmaybe sends to a model
-[provider](../reference/glossary.md#provider), what it
-[redacts](../reference/glossary.md#redaction) first, how local mode differs, and
-how credentials are handled.
+lgtmaybe sends your diff and supporting context to the model
+[provider](../reference/glossary.md#provider) you choose. It
+[redacts](../reference/glossary.md#redaction) known secret patterns first.
+Context can include unchanged files, tests and linked issue text.
+
+- **Keeping code on your machine?** Run a [local model](#ollama-local-or-self-hosted).
+  Running the CLI locally with a hosted model still sends code to that provider.
+- **Using a hosted model?** Check the
+  [provider's data policy](#hosted-providers-data-handling) and
+  [what redaction covers](#secret-redaction-before-egress).
+- **Reviewing contributions from forks?** Check
+  [which workflow runs](#fork-pull-requests) before granting access to secrets.
 
 ## What Is Sent to the LLM Provider
 
@@ -15,7 +23,9 @@ Under the default `fast` [preset](../reference/glossary.md#preset), lgtmaybe
 makes five core review calls per diff [batch](../reference/glossary.md#batch).
 Under `full`, it makes one per built-in category. A matching committed spec or a linked issue adds
 a separate spec-review call, and a [reflection](../reference/glossary.md#reflection)
-pass follows. These calls can contain:
+pass follows. The sections below list the inputs each call can include.
+
+### Diff and Review Instructions
 
 - **The PR diff**: the unified diff of changed files, after generated files,
   lockfiles, minified assets, and vendored code have been skipped. File paths
@@ -58,6 +68,9 @@ pass follows. These calls can contain:
   through them. Only the redacted hints reach the model. A hint about a
   lockfile names the package, version and advisory; the lockfile text itself
   is never sent.
+
+### Specifications, Issues and Related Files
+
 - **Matching specification text**, when a repository has a supported spec
   workflow and the change matches a committed spec. The
   [spec lens](../reference/glossary.md#spec-lens) sends a bounded, redacted
@@ -83,6 +96,8 @@ pass follows. These calls can contain:
   or your checkout, bounded and redacted. See
   [sibling site](../reference/glossary.md#sibling-site).
 
+### Files in Your Local Checkout
+
 A local review reads extra files from your own checkout. It skips files that git
 ignores, such as a local `.env`, and everything inside `.git`. A symlink does not
 get around this. Files named in `directory_rules` follow the same rule, because the
@@ -90,6 +105,8 @@ branch you review can change that setting. A spec in one of the
 standard spec folders is still read, even when git ignores it. A folder named only
 in `spec_paths` follows the rule for ignored files. The branch can also change `.gitignore`, so check that
 file's diff before you review a branch you do not trust.
+
+### Triage and Review Metadata
 
 With `triage_model` set, one extra call sends the same redacted per-file diffs
 to the triage model, on the same provider. The triage model is a cheaper model
@@ -103,6 +120,8 @@ Review calls do not send:
 - Unrequested repository files or the whole repository
 - Committer identity or email addresses
 - Any other data from the repository's git history
+
+### Overviews and Slash Commands
 
 The [change overview](../reference/glossary.md#change-overview) (`/diagram`,
 `auto_diagram`) makes up to three calls: description,
@@ -240,14 +259,14 @@ lgtmaybe does not execute any code from the PR.
 
 ## Ollama: Local or Self-Hosted
 
-With `--provider ollama`, the diff and all other data go only to the ollama
-server you name with `--api-base` (default `http://localhost:11434`). If that
-server is on your machine, no data leaves it. If it is a remote host (a
-Tailscale peer, a self-hosted VM), data goes only to that host. The same holds
-for an `openai-compatible` server you run yourself.
+With `--provider ollama`, lgtmaybe sends model requests to the server at
+`--api-base` (default `http://localhost:11434`). If that server runs the
+model on your machine, the model requests stay there. Point it at a remote
+server and that server receives your code. The same applies to
+`openai-compatible` servers.
 
-lgtmaybe does not operate ollama. See ollama's own documentation for its data
-handling.
+Check how your server handles data. lgtmaybe does not operate it.
+See [Run Locally](../how-to/run-locally.md) for setup.
 
 ## Hosted Providers: Data Handling
 

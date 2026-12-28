@@ -4,24 +4,15 @@ description: Run your first lgtmaybe review locally with ollama, with no API key
 
 # Getting Started with lgtmaybe
 
-This tutorial walks you through your first review using **ollama**. ollama runs
-the model on your own machine, costs nothing, and needs no API keys. By the end
-you will have reviewed a branch and seen the findings in your terminal. You need
-no GitHub token and no pull request.
-
-Two words first:
-
-- A [finding](../reference/glossary.md#finding) is one issue the review
-  reports. It has a [severity](../reference/glossary.md#severity), a title and
-  an explanation, and sometimes a suggested fix.
-- A [lens](../reference/glossary.md#lens) is one focused review question, such
-  as "is this secure?". lgtmaybe runs several lenses and merges their findings.
+Run your first review in a git repository on your machine. The model runs
+locally with [ollama](https://ollama.com), so you need no API key, GitHub
+token or pull request.
 
 ## What You Need
 
-- Python 3.11 or later
-- [ollama](https://ollama.com) running locally
-- A local git repository with some changes on a branch to review
+- A git repository with changes since you branched off, or uncommitted edits.
+- ollama installed on your machine.
+- Python 3.11 or later if you install with pip.
 
 ## Step 1: Install lgtmaybe
 
@@ -37,12 +28,10 @@ brew trust MattJColes/tap   # current Homebrew requires trusting third-party tap
 brew install lgtmaybe
 ```
 
-[Install the CLI](../how-to/install-the-cli.md) explains three things: the
-`brew trust` step, the Windows (WinGet) install, and which providers the base
-install covers. API-key and local providers work out of the box. Keyless cloud
-providers need a `pip` extra.
+For Windows or help with `brew trust`, see
+[Install the CLI](../how-to/install-the-cli.md).
 
-Verify the install:
+Check that you can see the command list.
 
 ```bash
 lgtmaybe --help
@@ -51,23 +40,81 @@ lgtmaybe --help
 ## Step 2: Start ollama and Pull a Model
 
 ```bash
-ollama serve          # starts the local server on http://localhost:11434
-ollama pull qwen3.6:27b   # or any model you prefer
+ollama list
 ```
 
-Leave `ollama serve` running in a separate terminal.
+If you see a list, even an empty one, the server is running. If the command
+cannot connect, run `ollama serve` in a separate terminal and leave it open.
 
-## Step 3: Point lgtmaybe at ollama
+Back in your first terminal, download a model. The example uses a model that
+needs about 32 GB of memory. For a smaller machine, see
+[Which model, and will it fit?](../how-to/run-locally.md#which-model-and-will-it-fit)
+and use your chosen model name in both commands below.
 
-lgtmaybe has no built-in model, so tell it once which provider and model to
-use:
+```bash
+ollama pull qwen3.6:27b
+```
+
+<span id="step-4-review-your-changes"></span>
+
+## Step 3: Review Your Changes
+
+In your repository, run this command to review the commits on your branch.
+
+```bash
+lgtmaybe review --provider ollama --model qwen3.6:27b
+```
+
+If you see `nothing to review`, check which changes you wanted to include.
+For each case below, add the matching option to the command above.
+
+| What you want to review | Option |
+| --- | --- |
+| Only uncommitted edits, including new files that git does not ignore | `--uncommitted` |
+| Your branch commits and uncommitted edits together | `--working` |
+| Your branch commits compared with a specific branch, such as `main` | `--base main` |
+
+<span id="what-happened-under-the-hood"></span>
+
+By default, lgtmaybe looks for `origin/HEAD`, then `origin/main` or
+`origin/master`, then a local `main` or `master`. It sends the changes and
+surrounding lines to ollama.
+
+### Read the Result
+
+A [finding](../reference/glossary.md#finding) describes one potential problem.
+For example, this review found a missing check on line 14 of `src/app.py`.
+
+```console
+src/app.py:14  [MEDIUM] Missing None check before use (confidence 8/10)
+  find_user() returns None for an unknown id, so user.email raises AttributeError.
+
+1 finding · risk low (no risk signals) · provider ollama · model qwen3.6:27b · lgtmaybe 2.11.1
+```
+
+Check the line in your editor. Here, a caller tries to read `user.email`
+even when the lookup returns `None`. The [severity](../reference/glossary.md#severity)
+tells you how serious the problem is. The confidence score tells you how
+sure the reviewer is.
+
+The summary counts findings, rates the
+[risk of the change](../reference/glossary.md#risk-of-change) and names the
+provider, model and lgtmaybe version. A completed review with no findings
+can show the summary alone.
+
+<span id="step-3-point-lgtmaybe-at-ollama"></span>
+
+## Save Your Model for Next Time
+
+To run `lgtmaybe review` without the provider and model flags, save your
+defaults.
 
 ```bash
 lgtmaybe config init
 ```
 
-It finds the running ollama and the models you have pulled, so you only
-confirm:
+Accept `ollama` if prompted. If you see a different provider, answer `n`
+and choose `ollama` from the list. Select the model you just used.
 
 ```console
 Found ollama running at http://localhost:11434 (1 model pulled) - use ollama? [Y/n]:
@@ -79,107 +126,34 @@ Wrote /home/you/.config/lgtmaybe/config.yml
 Next: lgtmaybe review
 ```
 
-Press Enter twice. Before it writes anything, it sends the model one tiny
-request. A stopped server or a model you have not pulled fails here, not
-halfway through a review.
+lgtmaybe checks that the model answers before saving your settings.
+API keys stay in your environment. To use a server on another machine, see
+[Use a remote server](../how-to/run-locally.md#use-a-remote-server).
 
-The file holds only the provider and model. If you later use a hosted provider,
-its API key stays in your environment.
+<span id="step-5-change-the-output-format"></span>
 
-If ollama is on another machine, answer `n`, choose `ollama`, and enter its
-address. You can also skip `config init` and pass `--provider ollama --model
-qwen3.6:27b` to each command. Without either, `lgtmaybe review` stops straight
-away and tells you to run `config init`.
+## Next Steps
 
-## Step 4: Review Your Changes
+| To do this | Use |
+| --- | --- |
+| List common or advanced options | `lgtmaybe review --help` or `lgtmaybe review --help-all` |
+| Send a JSON array to another tool | `lgtmaybe review --json` (short for `--format json`) |
+| [Fix findings with an AI agent](../how-to/fix-findings-with-an-ai-agent.md) | `lgtmaybe review --format agent` |
+| [Upload findings to code scanning](../how-to/upload-findings-as-sarif.md) | `lgtmaybe review --format sarif` |
 
-From inside a git repo, on a branch with some changes, run:
+<span id="step-6-see-the-whole-change"></span>
 
-```bash
-lgtmaybe review
-```
+Run `lgtmaybe diagram` with the same branch or working tree options to
+[see a description, risks and diagrams](../how-to/generate-a-change-diagram.md).
 
-lgtmaybe diffs your current branch against the remote primary branch. It tries
-`origin/HEAD` first, then falls back to `origin/main` / `origin/master`, then a
-local `main` / `master`. It sends the diff, with some surrounding lines for
-context, to your local qwen3.6:27b model. Then it prints the findings to your
-terminal:
+To change which files or issues appear, [configure .lgtmaybe.yml](../how-to/configure-lgtmaybe-yml.md).
+For a closer look at the checks, read [What gets reviewed](../explanation/what-gets-reviewed.md).
 
-```console
-src/app.py:14  [MEDIUM] Missing None check before use (confidence 8/10)
-  find_user() returns None for an unknown id, so user.email raises AttributeError.
+<span id="step-7-post-reviews-on-real-pull-requests"></span>
 
-1 finding · risk low (no risk signals) · provider ollama · model qwen3.6:27b · lgtmaybe 2.11.1
-```
+### Post Reviews on Pull Requests
 
-Each finding shows its file and line, severity and title, then the explanation.
-The last line does three things:
-
-- counts the findings
-- rates the [risk of the change](../reference/glossary.md#risk-of-change)
-- names the model and lgtmaybe version
-
-Three flags change what gets reviewed:
-
-- `--working` reviews the whole worktree (your branch's commits plus
-  uncommitted edits).
-- `--uncommitted` reviews only the uncommitted edits.
-- `--base main` diffs against a different base.
-
-`lgtmaybe review --help` lists the everyday options. `--help-all` adds the
-advanced tuning ones.
-
-## Step 5: Change the Output Format
-
-`--format` controls what `review` prints. `--json` (shorthand for
-`--format json`) emits a JSON array ready to pipe into other tooling:
-
-```bash
-lgtmaybe review --json
-```
-
-`--format agent` prints the findings as correction instructions that an AI
-coding agent can read and apply. Use it for a local review-and-fix loop. See
-[Fix findings with an AI agent](../how-to/fix-findings-with-an-ai-agent.md).
-
-`--format sarif` prints a [SARIF](../reference/glossary.md#sarif) 2.1.0 log.
-You can upload it to GitHub code scanning or open it in an IDE. See
-[Upload findings as SARIF](../how-to/upload-findings-as-sarif.md).
-
-## Step 6: See the Whole Change
-
-`lgtmaybe diagram` sends the same local diff to three concurrent model calls.
-It prints the
-[**change overview**](../reference/glossary.md#change-overview):
-
-- a description of what you changed
-- a risk-of-change rating (computed locally, no model call)
-- a [**High Impact Areas**](../reference/glossary.md#high-impact-areas) section
-  calling out anything that could bite, such as infrastructure, security
-  posture, outage risk, migrations, or backups
-- a diagram of the components your change touches, plus a sequence diagram
-  when it alters a run-time flow
-
-```bash
-lgtmaybe diagram
-```
-
-It takes the same `--base` / `--working` / `--uncommitted` flags as `review`.
-
-Run `review` then `diagram` before you open a pull request. The first tells you
-what's wrong with the change. The second tells you what the change is and what
-it could break.
-
-The diagrams print as Mermaid source plus a text rendering for the terminal.
-Paste the Mermaid into a GitHub comment or [mermaid.live](https://mermaid.live)
-to see it drawn. See
-[Generate a change overview](../how-to/generate-a-change-diagram.md).
-
-## Step 7: Post Reviews on Real Pull Requests
-
-The CLI reviews local changes. To post inline comments and a summary on real
-pull requests, wire lgtmaybe into your code host. The review is the same on
-every host; only the setup differs:
+Choose your code host to set up inline comments and a summary.
 
 - **GitHub:** add the Action to your repo.
   See [Use as a GitHub Action](../how-to/use-as-github-action.md).
@@ -191,38 +165,3 @@ every host; only the setup differs:
   See [Review on Forgejo](../how-to/review-on-forgejo.md).
 - **Azure DevOps:** add an Azure Pipelines build validation policy.
   See [Review on Azure DevOps](../how-to/review-on-azure-devops.md).
-
-## What Happened Under the Hood
-
-lgtmaybe ran its pipeline over your local diff:
-
-1. **Fetch:** read the diff from your local repo with `git`.
-2. **Filter:** skipped generated files, binaries, and lockfiles. It
-   [redacted](../reference/glossary.md#redaction) anything that looked like a
-   secret.
-3. **Review:** sent five concurrent model calls, one per concern: security,
-   correctness, code health, artefacts (tests and documentation), and
-   architecture. This is the default `fast`
-   [preset](../reference/glossary.md#preset). Each call asked for findings as
-   JSON.
-4. **Parse and anchor:** validated each reply against the findings schema. It
-   pinned every finding to the changed line it quotes (its
-   [anchor](../reference/glossary.md#anchor)).
-5. **Reflect:** asked the model to audit its own findings
-   ([reflection](../reference/glossary.md#reflection)). It dropped the ones the
-   model could not stand behind.
-6. **Filter findings:** dropped defect findings with no concrete failure
-   scenario. It also dropped anything below the severity floor (`low` by
-   default).
-7. **Render:** printed the findings. The GitHub Action posts them to the pull
-   request instead.
-
-## Next Steps
-
-- To configure severity thresholds, path filters, and token caps, see
-  [Configure .lgtmaybe.yml](../how-to/configure-lgtmaybe-yml.md).
-- To use a cloud provider with no API keys, see
-  [Review with Bedrock OIDC](../how-to/review-with-bedrock-oidc.md) or
-  [Review with Vertex WIF](../how-to/review-with-vertex-wif.md).
-- To use lgtmaybe in a GitHub Actions workflow, see
-  [Use as a GitHub Action](../how-to/use-as-github-action.md).

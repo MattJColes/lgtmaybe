@@ -10,26 +10,32 @@ description: Post lgtmaybe reviews to Forgejo and Codeberg pull requests from Fo
     forgejo-runner 12, and the API calls on Forgejo 11. Tell us what breaks on
     your instance.
 
-Forgejo is a fork of Gitea, and it still speaks Gitea's API. So lgtmaybe
-reviews a Forgejo pull request through the same adapter it uses for Gitea. That
-covers Codeberg, which runs Forgejo. The review is the same as on any other
-host: the same [lenses](../reference/glossary.md#lens), the same
-[reflection](../reference/glossary.md#reflection) pass, the same findings.
+Use Forgejo Actions to post inline comments and a summary on Forgejo or
+Codeberg. Both use the Gitea API.
 
 ## Set It Up
 
-You need Forgejo 11 or later and a runner that can run Docker containers.
+The example needs Forgejo 11 or later and a Docker runner. For an LXC or
+host runner, use the [Python steps](#runners-without-docker).
+
+[Check who can write to the repository](#security) before adding secrets.
+Anyone who can push a branch can read them through a workflow. Keep
+`pull_request_target` so the review job uses the workflow on the base branch.
 
 1. **Create a token.** Sign in as a dedicated account with write access to the
-   reviewed repository only. Go to *Settings → Applications → Access Tokens*.
+   reviewed repository only. If you do not need slash commands, you can
+   [use the automatic token](#use-the-automatic-token-instead) instead.
+   For a dedicated account, go to *Settings → Applications → Access Tokens*.
    Create a token with the `write:repository`, `write:issue` and `read:user`
-   scopes. [Review on Gitea](review-on-gitea.md#set-it-up) explains why each
+   scopes. [Review on Gitea](review-on-gitea.md#why-the-token-needs-three-scopes) explains why each
    scope is needed. Add the token to your repository as a secret named
    `LGTMAYBE_FORGEJO_TOKEN`. Forgejo refuses secret names that start with
    `FORGEJO_`, `GITEA_` or `GITHUB_`.
 
-2. **Add a provider key.** Add the API key for your model as a second secret,
-   for example `ANTHROPIC_API_KEY`. Use a key with a spend limit.
+2. **Add the model key.** The example uses Anthropic. Add
+   `ANTHROPIC_API_KEY` as a second secret and set a spend limit with your
+   provider. For Forgejo 16 or later, you can also use
+   [keyless cloud access](#keyless-bedrock-azure-and-vertex).
 
 3. **Add the workflow.** Copy
    [`examples/forgejo/lgtmaybe.yml`](https://github.com/MattJColes/lgtmaybe/blob/main/examples/forgejo/lgtmaybe.yml)
@@ -41,9 +47,12 @@ You need Forgejo 11 or later and a runner that can run Docker containers.
    uses another label, change that one line. You can see each runner's labels
    under *Settings → Actions → Runners*.
 
-Open a pull request and the review runs. The example runs lgtmaybe's container
-image as the job container, with the same `action` command used on GitHub and
-Gitea. lgtmaybe reads `FORGEJO_SERVER_URL` to know which instance to post to.
+5. **Check the review.** Once the workflow is on the base branch, open a pull
+   request. Look for the `review` job in Actions and a summary on the pull
+   request. If the job stays queued, check the runner label.
+
+The example runs the same `action` command as GitHub and Gitea in a container.
+lgtmaybe reads `FORGEJO_SERVER_URL` to find your instance.
 It reads the event from `GITHUB_EVENT_NAME` and `GITHUB_EVENT_PATH`, or from
 their `FORGEJO_` names when a runner sets only those.
 
@@ -109,7 +118,8 @@ limit. A review that runs longer fails when they expire.
 ## Runners Without Docker
 
 A runner using the LXC or host backend ignores `container:`. Install lgtmaybe
-from PyPI in the job instead. The runner needs Python 3.11 or later:
+from PyPI in the job instead. The runner needs Python 3.11 or later.
+Pin the version so a new release cannot change the job between runs.
 
 ```yaml
     runs-on: your-runner-label
@@ -117,7 +127,7 @@ from PyPI in the job instead. The runner needs Python 3.11 or later:
       - name: Review
         run: |
           python3 -m venv /tmp/lgtmaybe
-          /tmp/lgtmaybe/bin/pip install --quiet 'lgtmaybe>=2,<3'
+          /tmp/lgtmaybe/bin/pip install --quiet 'lgtmaybe==4.13.1'
           /tmp/lgtmaybe/bin/python -m lgtmaybe action
         env:
           GITEA_TOKEN: ${{ secrets.LGTMAYBE_FORGEJO_TOKEN }}
@@ -150,18 +160,17 @@ same review locally and prints the findings. See
 
 ## What Works, and What Does Not
 
-Mostly the same as on Gitea, because it is the same adapter. Every lens,
-reflection, [redaction](../reference/glossary.md#redaction), static analysis, labels, the change overview, the
-`fail_on` gate and slash commands work.
-[Incremental review](../reference/glossary.md#incremental-review), 👎 feedback and symbol resolution do not.
-The [Gitea page](review-on-gitea.md#what-works-and-what-does-not) explains why
-for each one.
+Forgejo supports [lenses](../reference/glossary.md#lens),
+[reflection](../reference/glossary.md#reflection), [redaction](../reference/glossary.md#redaction)
+and static analysis. You can also use labels, the change overview, the
+`fail_on` gate and slash commands with a dedicated token.
 
-Resolve-on-fix never happens on Forgejo. Forgejo has no endpoint to resolve a
-review comment, so fixed findings' comments stay open for a person to close.
-This is the one place Forgejo differs from Gitea, which resolves them from 1.26.
+As on [Gitea](review-on-gitea.md#what-works-and-what-does-not), you cannot use
+[incremental review](../reference/glossary.md#incremental-review), 👎 feedback
+or symbol resolution.
 
-Forgejo's web page can mark a review conversation resolved, but its API
+**Close fixed threads by hand.** Gitea 1.26 and later can resolve comments
+automatically. Forgejo's web page can mark a review conversation resolved, but its API
 cannot. That needs a signed-in browser session, so an API token is turned
 away. No Forgejo release from 11 to 17 has a route for it. lgtmaybe's weekly
 Forgejo checks watch for one, so resolve-on-fix can follow when it lands.

@@ -1,5 +1,5 @@
 site_name: lgtmaybe
-site_description: AI code review for GitHub, GitLab, Gitea, Azure DevOps, and local Git diffs. Choose a hosted or local model; Bedrock, Vertex, and Azure support keyless cloud auth.
+site_description: AI code review for GitHub, GitLab, Gitea, Forgejo, Azure DevOps, and local Git diffs. Choose a hosted or local model; Bedrock, Vertex, and Azure support keyless cloud auth.
 site_url: https://lgtmaybe.coles.codes/
 repo_url: https://github.com/MattJColes/lgtmaybe
 repo_name: MattJColes/lgtmaybe
@@ -99,42 +99,43 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Tutorial:
-      - Getting started: tutorial/getting-started.md
+      - Your first local review: tutorial/getting-started.md
   - How-to:
-      - Install & run:
+      - Run a local review:
           - Install the CLI: how-to/install-the-cli.md
-          - Choose a review model: how-to/choose-a-review-model.md
+          - Review before you commit: how-to/review-before-you-commit.md
+          - Use from a coding agent (MCP): how-to/use-from-a-coding-agent-over-mcp.md
+      - Set up CI:
           - Use as a GitHub Action: how-to/use-as-github-action.md
           - Post as lgtmaybe[bot]: how-to/post-as-a-github-app.md
-          - Review on Azure DevOps: how-to/review-on-azure-devops.md
-          - Review on Forgejo: how-to/review-on-forgejo.md
-          - Review on Gitea: how-to/review-on-gitea.md
           - Review on GitLab: how-to/review-on-gitlab.md
-      - Cloud providers (API key):
+          - Review on Gitea: how-to/review-on-gitea.md
+          - Review on Forgejo or Codeberg (preview): how-to/review-on-forgejo.md
+          - Review on Azure DevOps: how-to/review-on-azure-devops.md
+      - Choose a model or server:
+          - Choose a review model: how-to/choose-a-review-model.md
+          - Run a local model (ollama, llama.cpp, vLLM): how-to/run-locally.md
+          - Other OpenAI-compatible servers: how-to/use-a-custom-openai-compatible-endpoint.md
+          - ChatGPT subscription (local only): how-to/review-with-a-chatgpt-subscription.md
+      - Connect with an API key:
           - Review with OpenAI: how-to/review-with-openai.md
           - Review with Claude (Anthropic): how-to/review-with-anthropic.md
           - Review with OpenRouter: how-to/review-with-openrouter.md
           - Review with z.ai (GLM): how-to/review-with-zai.md
-      - Subscription (local only):
-          - Review with a ChatGPT subscription: how-to/review-with-a-chatgpt-subscription.md
-      - Keyless cloud (OIDC/WIF):
+      - Connect with cloud credentials:
           - Review with Bedrock OIDC: how-to/review-with-bedrock-oidc.md
           - Review with Vertex WIF: how-to/review-with-vertex-wif.md
           - Review with Azure OpenAI: how-to/review-with-azure.md
-      - Local & self-hosted:
-          - Run locally (ollama, llama.cpp, vLLM): how-to/run-locally.md
-          - Other OpenAI-compatible servers: how-to/use-a-custom-openai-compatible-endpoint.md
-      - Configure & extend:
+      - Configure reviews:
           - Configure .lgtmaybe.yml: how-to/configure-lgtmaybe-yml.md
-          - Add a custom review lens: how-to/add-a-custom-lens.md
-          - Scope instructions to a directory: how-to/scope-review-instructions-to-a-directory.md
           - Calibrate reviews to your project: how-to/calibrate-reviews-to-your-project.md
+          - Scope instructions to a directory: how-to/scope-review-instructions-to-a-directory.md
+          - Add a custom review lens: how-to/add-a-custom-lens.md
+          - Reduce review cost: how-to/reduce-review-cost.md
+      - Use review results:
           - Generate a change overview: how-to/generate-a-change-diagram.md
           - Fix findings with an AI agent: how-to/fix-findings-with-an-ai-agent.md
-          - Review before you commit: how-to/review-before-you-commit.md
           - Upload findings as SARIF: how-to/upload-findings-as-sarif.md
-          - Use from a coding agent (MCP): how-to/use-from-a-coding-agent-over-mcp.md
-          - Reduce review cost: how-to/reduce-review-cost.md
       - Maintainers:
           - Releasing: how-to/releasing.md
           - Write the docs: how-to/write-docs.md
@@ -149,8 +150,8 @@ nav:
       - What gets reviewed: explanation/what-gets-reviewed.md
       - Feature completeness: explanation/feature-completeness.md
       - Risk of change: explanation/risk-of-change.md
-      - Architecture: explanation/architecture.md
-      - Recovery evidence: explanation/recovery-evidence.md
-      - Auth model: explanation/auth-model.md
+      - How authentication works: explanation/auth-model.md
       - Data and privacy: explanation/data-and-privacy.md
       - Trust and cost: explanation/trust-and-cost.md
+      - Architecture: explanation/architecture.md
+      - Recovery evidence: explanation/recovery-evidence.md

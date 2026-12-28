@@ -4,60 +4,39 @@ description: Configure lgtmaybe with a .lgtmaybe.yml file - provider, model, sev
 
 # Configure .lgtmaybe.yml
 
-Put a `.lgtmaybe.yml` file at the root of your repository to set how lgtmaybe
-reviews it. lgtmaybe reads the file from the directory it runs in. For both the
-CLI and the GitHub Action, that is the repo root. To read a different file, pass
-`--config PATH` (or the Action's `config_path` input). An explicit path must
-exist.
+Create `.lgtmaybe.yml` in the root of your repository. Start with one rule.
+For example, to show only high and critical findings, add this line:
 
-The file holds non-secret settings only. API keys stay in the environment or
-your CI secrets.
+```yaml
+min_severity: high
+```
+
+Run `lgtmaybe review` from the repository root with your usual model.
+The rule applies to local and CI reviews. Keep API keys in your environment
+or CI secrets.
+
+lgtmaybe looks for the file in its working directory. To use another file,
+pass `--config PATH` or set the GitHub Action's `config_path` input.
+The file must exist if you specify a path.
 
 ## Contents
 
-- [Full Example](#full-example)
-- [Field Reference](#field-reference)
-  - [provider](#provider)
-  - [model](#model)
-  - [fallback_model](#fallback_model)
-  - [min_severity](#min_severity)
-  - [include_paths / exclude_paths](#include_paths-exclude_paths)
-  - [max_files](#max_files)
-  - [max_input_tokens](#max_input_tokens)
-  - [preset](#preset)
-  - [categories](#categories)
-  - [context_lines](#context_lines)
-  - [function_context](#function_context)
-  - [timeout](#timeout)
-  - [structured_output](#structured_output)
-  - [reflect](#reflect)
-  - [min_confidence](#min_confidence)
-  - [drop_broad_findings](#drop_broad_findings)
-  - [mid_review_retrieval](#mid_review_retrieval)
-  - [related_tests](#related_tests)
-  - [feature_completeness](#feature_completeness)
-  - [spec_review](#spec_review)
-  - [incremental](#incremental)
-  - [static_analysis](#static_analysis)
-  - [triage_model](#triage_model)
-  - [auto_diagram](#auto_diagram)
-  - [auto_describe](#auto_describe)
-  - [high_impact](#high_impact)
-  - [high_impact_model](#high_impact_model)
-  - [risk](#risk)
-  - [pr_labels](#pr_labels)
-  - [finding_rules](#finding_rules)
-  - [co_change](#co_change)
-  - [summary_template](#summary_template)
-  - [resolve_fixed](#resolve_fixed)
-  - [extra_lenses](#extra_lenses)
-  - [lens_paths](#lens_paths)
-  - [directory_rules](#directory_rules)
-  - [project](#project)
-- [Precedence and CLI Overrides](#precedence-and-cli-overrides)
-- [Upgrading from 1.14](#upgrading-from-114)
+| I want to | Settings and examples |
+|---|---|
+| Set up a model | [Full example](#full-example), [provider](#provider), [model](#model), [fallback](#fallback_model), [local endpoint safety](#api_base-in-a-local-review) |
+| Limit the work | [File paths](#include_paths-exclude_paths), [file count](#max_files), [input size](#max_input_tokens), [timeout](#timeout), [incremental review](#incremental), [triage](#triage_model) |
+| Choose checks | [Presets](#preset), [categories](#categories), [related tests](#related_tests), [feature completeness](#feature_completeness), [specs](#spec_review), [static analysis](#static_analysis) |
+| Give the model context | [Nearby lines](#context_lines), [functions](#function_context), [extra files](#mid_review_retrieval) |
+| Filter results | [Severity](#min_severity), [confidence](#min_confidence), [reflection](#reflect), [broad findings](#drop_broad_findings), [finding rules](#finding_rules) |
+| Customise the review | [Project](#project), [directory rules](#directory_rules), [extra lenses](#extra_lenses), [lens paths](#lens_paths), [files that change together](#co_change) |
+| Control what gets posted | [Overview](#auto_diagram), [description](#auto_describe), [high impact areas](#high_impact), [impact model](#high_impact_model), [risk](#risk), [labels](#pr_labels), [summary](#summary_template), [thread resolution](#resolve_fixed) |
+| Troubleshoot settings | [Overrides](#precedence-and-cli-overrides), [structured output](#structured_output), [upgrading from 1.14](#upgrading-from-114) |
 
 ## Full Example
+
+This example reviews up to 30 files under `src/` and `lib/`. It checks
+security, correctness and tests. Change the [model](#model) and
+[provider](#provider) to match your account.
 
 ```yaml
 provider: openai
@@ -79,10 +58,8 @@ categories:
 
 ## Field Reference
 
-This page covers the fields most teams set. [Reference: Config](../reference/config.md)
-lists every field with its type and default, including the tuning knobs not
-described here (`max_tokens`, `reasoning_effort`, `temperature`, `language`,
-`fail_on`, `max_review_seconds`, `max_review_tokens` and others).
+This guide covers common settings. The [configuration reference](../reference/config.md)
+lists every field, its type and its default.
 
 Every key on this page is a top-level key. Some also belong to a group
 (`batching`, `limits` or `request`), and you may nest them under it instead.

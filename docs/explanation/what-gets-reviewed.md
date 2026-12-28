@@ -1,23 +1,27 @@
 ---
-description: What lgtmaybe reviews and how it bounds the work - only changed lines, padded with surrounding context, never your whole repo.
+description: Which changes lgtmaybe reviews, what it skips and how to read findings on a pull request or in the terminal.
 ---
 
 # What Gets Reviewed
 
-This page explains what lgtmaybe looks at, how it bounds the work, and what the
-output looks like on a pull or merge request and on the command line. Each kind
-of check below is a [lens](../reference/glossary.md#lens): one focused review
-question for the model.
+lgtmaybe reviews the lines you add, change or remove. Each
+[lens](../reference/glossary.md#lens) asks a focused question about the change.
+For example, could it [break existing behaviour](#correctness-logic) or
+[expose sensitive data](#security-review)?
+
+- **Reading a review?** See the [PR comments](#on-a-pull-or-merge-request),
+  [title and confidence score](#reading-the-title-line) or
+  [command-line output](#on-the-command-line).
+- **Checking coverage?** See [what gets skipped](#what-it-looks-at),
+  [how limits apply](#how-the-scope-is-bounded) and
+  [when lgtmaybe checks unchanged files](feature-completeness.md).
 
 ## What It Looks At
 
-lgtmaybe reviews the **diff of a pull request** (or a GitLab merge request): the
-lines it adds or changes, not the whole repository. It fetches that diff from
-your code host's REST API and **never checks out or runs the PR's code**. A
-malicious change therefore can't execute anything in the reviewer's environment.
-lgtmaybe treats the diff as untrusted input throughout, including against
-[prompt-injection](../reference/glossary.md#prompt-injection) attempts hidden in
-PR text.
+For a pull or merge request, lgtmaybe reads the diff through the code host's
+REST API. It never checks out or runs the proposed code. It treats PR text as
+untrusted input to guard against
+[prompt injection](../reference/glossary.md#prompt-injection).
 
 To review changes in context, lgtmaybe also pads each changed
 [hunk](../reference/glossary.md#hunk) with **surrounding lines** read from the
@@ -27,21 +31,19 @@ The padding is budget-scaled and capped by `context_lines` (default 20, `0`
 disables it). lgtmaybe fetches it read-only via the API and
 [redacts](../reference/glossary.md#redaction) it like the diff.
 
-Before the diff reaches the model it is cleaned:
+Before sending code to the model, lgtmaybe filters the diff.
 
-- **Non-reviewable files are skipped**: lockfiles, minified assets and
-  sourcemaps, vendored and build-output directories (`vendor/`,
-  `node_modules/`, `dist/`, `build/`, `third_party/`), generated code (protobuf
-  output, `.d.ts`, Dart `.g.dart`, test snapshots), generated LLM-index corpora
-  (`llms.txt` / `llms-full.txt`), and binaries. Reviewing them is noise and
-  wastes tokens.
-- **Oversized files are skipped**: a single file whose diff runs past
-  `max_file_diff_lines` (default 2000, `0` disables) is dropped and named in the
-  summary. Name matching only catches generated files whose name admits it; a
-  hand-named 154,000-line data blob is caught on size alone.
-- **Secrets are redacted**: anything that looks like a key, token, private key
-  or credential is stripped from the diff before it leaves your environment for
-  the provider.
+- **Generated files and binaries.** It skips lockfiles, minified assets,
+  source maps, generated code and model indexes (`llms.txt`, `llms-full.txt`).
+  Examples include protobuf output, `.d.ts`, Dart `.g.dart` and test snapshots.
+- **Dependencies and build output.** It skips directories such as `vendor/`,
+  `node_modules/`, `dist/`, `build/` and `third_party/`.
+- **Large files.** If a file's diff exceeds `max_file_diff_lines` (default
+  2,000), lgtmaybe skips the file and names it in the summary. Set the limit
+  to `0` to turn it off.
+- **Secrets.** lgtmaybe replaces values that match
+  [known secret patterns](data-and-privacy.md#secret-redaction-before-egress)
+  before sending the diff.
 
 By default lgtmaybe also runs any installed static-analysis tools, such as
 ruff, bandit, gitleaks and semgrep, over the changed files
@@ -793,23 +795,15 @@ path with no test or a new public surface left undocumented.
 
 ### On a Pull or Merge Request
 
-The rendering below is GitHub's. GitLab, Gitea and Azure DevOps show the same
-findings with
-the same badges; [how each host posts them](#how-each-host-posts) differs, and
-is covered at the end of this section.
+On GitHub, the review includes a summary naming the model and inline
+comments on changed lines. Each comment gives the severity in the title,
+explains the problem and may suggest a fix you can apply from the PR.
+[Other hosts](#how-each-host-posts) show the same findings and badges.
 
-lgtmaybe posts **one review** containing:
-
-- an **inline comment** on the exact changed line for each finding, and
-- a **summary** that names the model used.
-
-Each finding lands on the line that triggered it. Its severity is in the title
-and the explanation in the body. Where the fix is clear, it adds a suggested
-change you can commit straight from the PR.
-
-A finding the engine could not place on a changed line is listed in the summary
-instead of posted on a guessed line. It is listed only when it is serious enough
-(`unanchored_min_severity`, default `high`).
+When lgtmaybe cannot match a finding to a changed line, it can list the
+finding in the summary. The usual threshold is `unanchored_min_severity`
+(default `high`). [Feature completeness](feature-completeness.md) has
+separate rules for findings in unchanged files.
 
 ![An inline lgtmaybe review comment flagging a [MEDIUM] server-side request forgery (SSRF) risk where a user_id is concatenated into a URL, with a suggested validation fix](../assets/review-ssrf.png){ width="660" }
 
@@ -822,7 +816,7 @@ as history. Findings already posted are never posted twice.
 
 #### Reading the Title Line
 
-A comment's title line carries the finding's provenance in its brackets:
+Read the brackets from left to right for severity, category and confidence.
 
 ```
 **[HIGH · security · 80%] User input is concatenated into the SQL string**

@@ -4,40 +4,25 @@ description: Install the lgtmaybe CLI with pip (any OS), Homebrew (macOS/Linuxbr
 
 # Install the CLI
 
-Install the `lgtmaybe` command-line tool once, then point it at any provider.
-This page covers getting the CLI onto your machine. Choosing a model backend (a
-hosted API, keyless cloud, or a local model) comes after: see the
-[provider how-tos](../index.md#providers) and
-[Choose a review model](choose-a-review-model.md).
+Choose one install method. If you need keyless access to Bedrock, Vertex or
+Azure, start with the [pip extras](#cloud-providers-need-extras).
+
+| Your system | Install method |
+| --- | --- |
+| Any system with Python 3.11 or later | [pip](#install-pip) |
+| 64-bit Windows (x86_64) | [WinGet](#install-on-windows-winget) |
+| macOS or Linux with Homebrew | [Homebrew](#install-on-macos-homebrew) |
+
+After installation, [check the CLI](#check-the-install) and
+[configure a provider](#configure-a-provider).
 
 ## Install (pip)
 
-Works on any OS with Python 3.11+:
+Run this command in your Python environment.
 
 ```bash
 pip install lgtmaybe
 ```
-
-Verify it:
-
-```bash
-lgtmaybe --help
-```
-
-That prints the command list with usage examples. `<command> --help` lists a
-command's options. For `lgtmaybe review` it shows only the everyday ones and
-ends with a line pointing at `lgtmaybe review --help-all`, which lists the
-advanced tuning options too.
-
-To check which build you are running, for a bug report or a benchmark record:
-
-```bash
-lgtmaybe --version
-```
-
-It prints one line, `lgtmaybe <version>`, for every install method (pip,
-Homebrew, or the Windows executable). A source checkout that was never
-installed has no version metadata and prints `lgtmaybe unknown`.
 
 Upgrade later with `pip install --upgrade lgtmaybe`.
 
@@ -50,16 +35,15 @@ Install it by its exact package identifier:
 winget install --id MattJColes.lgtmaybe --exact
 ```
 
-Verify the command alias:
-
-```powershell
-lgtmaybe --help
-```
-
-Upgrade or uninstall it later with the same package identifier:
+To upgrade, run this command.
 
 ```powershell
 winget upgrade --id MattJColes.lgtmaybe --exact
+```
+
+To remove the CLI, run this command.
+
+```powershell
 winget uninstall --id MattJColes.lgtmaybe --exact
 ```
 
@@ -87,15 +71,11 @@ brew trust MattJColes/tap
 brew install lgtmaybe
 ```
 
-The middle step is required. Current Homebrew refuses to load a formula from a
-third-party tap until you explicitly **trust** it (`Error: Refusing to load
-formula … from untrusted tap`). You decide this once per machine, for every tap
-outside Homebrew's core, and a tap author cannot waive it for you. To trust
-only this formula instead of the whole tap, use
-`brew trust --formula MattJColes/tap/lgtmaybe`.
-
-`brew install MattJColes/tap/lgtmaybe` taps and installs in one line, but still
-needs the `brew trust` step first or it stops at the untrusted-tap error.
+If you see `Refusing to load formula … from untrusted tap`, run the
+`brew trust` command above. Homebrew requires this even if you use the full
+name, `brew install MattJColes/tap/lgtmaybe`. To trust only this formula,
+use `brew trust --formula MattJColes/tap/lgtmaybe` in place of the tap-wide
+trust command.
 
 Upgrade later with `brew upgrade lgtmaybe`.
 
@@ -104,12 +84,21 @@ If you tapped the earlier `MattJColes/lgtmaybe` name, switch over once with
 `brew trust MattJColes/tap`. Upgrades keep working on the old tap because GitHub
 redirects the renamed repo, so switching is optional tidying.
 
-Homebrew installs lgtmaybe into its own virtualenv, so it never touches your
-system or project Python. The formula installs lgtmaybe and its dependencies
-from prebuilt **PyPI wheels** (no compiling), so a first install takes about a
-minute, mostly download time. There is no prebuilt bottle, so it works on any
-architecture and macOS version. It also installs the `ast-grep` formula, which
-lgtmaybe uses for cross-file symbol resolution.
+Homebrew installs prebuilt PyPI wheels in a separate Python environment.
+It also installs `ast-grep` so lgtmaybe can find definitions in other files.
+
+## Check the Install
+
+```bash
+lgtmaybe --version
+lgtmaybe --help
+```
+
+You should see `lgtmaybe <version>` followed by the command list. An
+uninstalled source checkout can show `lgtmaybe unknown`.
+
+Use `lgtmaybe review --help` for everyday options and
+`lgtmaybe review --help-all` for advanced settings.
 
 ## Cloud Providers Need Extras
 
@@ -134,11 +123,12 @@ pip install 'lgtmaybe[bedrock]'   # or [vertex] / [azure]
 Or run them through the [GitHub Action](use-as-github-action.md), whose image
 bundles all three SDKs and handles the OIDC/WIF exchange for you.
 
-To use `--static-analysis` locally, install the tools it drives with
-`pip install 'lgtmaybe[static-analysis]'` (ruff, bandit, mypy, semgrep, and
-zizmor). You install gitleaks, osv-scanner, oasdiff and buf yourself, as
-separate binaries. Any tool that is not installed is skipped. The Action image
-bundles all of them.
+## Optional Tools
+
+For local static analysis, run `pip install 'lgtmaybe[static-analysis]'`.
+This installs ruff, bandit, mypy, semgrep and zizmor. Install gitleaks,
+osv-scanner, oasdiff and buf separately if you need them. lgtmaybe skips
+missing tools. The Action image includes them all.
 
 The Homebrew formula includes the MCP SDK for `lgtmaybe mcp`. For a Python
 install, use `pip install 'lgtmaybe[mcp]'`. The standalone Windows executable
@@ -147,28 +137,30 @@ does not include the SDK. See
 
 ## Configure a Provider
 
-lgtmaybe has no built-in model, so tell it which provider and model to use
-once:
+[Choose a review model](choose-a-review-model.md), then run the setup
+command to save your defaults.
 
 ```bash
 lgtmaybe config init
 ```
 
-It looks for a provider API key in your environment (`ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ZAI_API_KEY`), Azure, AWS or Google
-Cloud credentials, and a running ollama with its pulled models. It offers the
-first one it finds, suggests a current model, then checks the pair with one
-tiny request so a wrong key or model fails now rather than mid-review. It
-writes the provider and model to `~/.config/lgtmaybe/config.yml`; API keys stay
-in your environment and are never written. Pass `--no-verify` to skip the
-check, for example when you are offline.
+1. Choose a provider. lgtmaybe suggests the first one it detects from API
+   keys, cloud credentials or a running ollama. Answer `n` to pick another.
+2. Confirm the suggested model or enter its name. For Azure, enter your
+   deployment name.
+3. Look for `OK: the model answered.` lgtmaybe sends one short request before
+   it saves your settings. To skip this check offline, run
+   `lgtmaybe config init --no-verify`.
 
-Until a provider is configured (by `config init`, a `.lgtmaybe.yml`, or
-`--provider`/`--model`), `lgtmaybe review` stops at once with a pointer to
-`config init` instead of guessing a model.
+lgtmaybe saves the provider, model and any custom endpoint in
+`~/.config/lgtmaybe/config.yml`. API keys stay in your environment.
+
+You can skip setup if you supply the provider and model in
+[.lgtmaybe.yml](configure-lgtmaybe-yml.md) or pass `--provider` and `--model`
+to `lgtmaybe review`.
 
 ## Next Steps
 
-- Run your first local review: [Getting started](../tutorial/getting-started.md).
+- Run your first local review: [Getting started](../tutorial/getting-started.md#step-2-start-ollama-and-pull-a-model).
 - Diagram what a change touches: [Generate a change overview](generate-a-change-diagram.md).
 - Post reviews on real pull requests: [Use as a GitHub Action](use-as-github-action.md).

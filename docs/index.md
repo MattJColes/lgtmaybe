@@ -1,46 +1,39 @@
 ---
-description: AI code review on GitHub, GitLab, Gitea and Azure DevOps, or locally, with OpenAI, Claude, Bedrock, Vertex, Azure or local models. Keyless cloud auth.
+description: AI code review on GitHub, GitLab, Gitea, Forgejo and Azure DevOps, or locally, with OpenAI, Claude, Bedrock, Vertex, Azure or local models. Keyless cloud auth.
 ---
 
 <h1 class="hero">
   <img src="assets/readme-header.png" alt="lgtmaybe: AI code review. Your choice of model." width="100%">
 </h1>
 
-lgtmaybe reviews pull and merge requests on **GitHub, GitLab, Gitea, and Azure
-DevOps**, posting inline comments and one summary. Choose a hosted model,
-ollama, or another OpenAI-compatible endpoint.
+lgtmaybe reviews your Git diff. Run it in a terminal to see issues before
+you push, or set it up on your code host to post inline comments and a summary.
 
-It works before a pull request exists. Run `lgtmaybe review` on your
-branch, add a [pre-commit hook](how-to/review-before-you-commit.md), or
-[hand its findings to your coding agent](how-to/fix-findings-with-an-ai-agent.md)
-to fix. With a local model, your code stays local.
+[Try a local review](tutorial/getting-started.md) with ollama, or set up
+[GitHub Actions](how-to/use-as-github-action.md),
+[GitLab CI](how-to/review-on-gitlab.md), [Gitea](how-to/review-on-gitea.md),
+[Forgejo or Codeberg](how-to/review-on-forgejo.md) (preview) or
+[Azure Pipelines](how-to/review-on-azure-devops.md).
 
-It comments inline only on changed lines.
-It never checks out or runs the change, skips generated files and
-binaries, [redacts](reference/glossary.md#redaction) secrets, and treats
-author-supplied text as untrusted.
-
-It checks for:
+## What Gets Reviewed
 
 - **Correctness and security:** logic errors, missed `await`s, injection, auth mistakes, and leaked secrets.
 - **Code health:** performance problems, needless complexity, deprecations, and risky dependencies.
 - **Tests and documentation:** missing or weak tests, stale comments, and undocumented APIs.
 - **Intent:** whether the change does what its title, description, and commits say.
-- **Ponytail:** code you don't need, and simpler or standard-library ways to do the job.
-- **Architecture:** wrong-way dependencies and broken contracts that will be hard to undo.
+- **Ponytail:** code you can remove or replace with a standard library function.
+- **Architecture:** dependencies that cross boundaries and changes that break existing contracts.
 
-Each [finding](reference/glossary.md#finding) is graded `info` to `critical`.
-Findings on [unchanged files](explanation/feature-completeness.md) appear in the summary.
-A clean change gets a 👍 **LGTM!**.
+lgtmaybe skips generated files and binaries. It treats the author's text as
+untrusted and never checks out or runs pull request code. Read
+[Data and Privacy](explanation/data-and-privacy.md) to see what it
+[redacts](reference/glossary.md#redaction) and what reaches the model.
 
-![Example critical SQL injection finding at 90% confidence with a parameterised fix](assets/marketplace/marketplace-screenshot-1.png){ width="720" }
+## Understand the Change
 
-Slash commands refresh a review (`/review`, `/improve`), answer a question
-(`/ask`), or post a description (`/describe`) or
-[change overview](how-to/generate-a-change-diagram.md) (`/diagram`). The
-overview rates the risk of change, lists high-impact areas, and draws a
-flowchart, plus a sequence diagram when the change alters a runtime flow.
-`lgtmaybe diagram` prints a text version locally.
+A [change overview](how-to/generate-a-change-diagram.md) rates risk and lists
+the areas most likely to be affected. In this example, the order API now sends
+events to a queue. A new worker uses them to send confirmation emails.
 
 ```mermaid
 flowchart LR
@@ -57,26 +50,78 @@ flowchart LR
     worker -->|sends via| email
 ```
 
+Runtime changes also get a sequence diagram. Run `lgtmaybe diagram` for text.
+
+Where supported, comment `/review` or `/improve` to refresh the review,
+`/ask` to ask a question, `/describe` for a description or `/diagram` for
+an overview.
+
 ## Start here
 
 <div class="grid cards" markdown>
 
-- **Tutorial:** [Getting started](tutorial/getting-started.md): your first review with ollama, locally and free.
-- **How-to:** [install the CLI](how-to/install-the-cli.md), [choose a review model](how-to/choose-a-review-model.md), [run locally](how-to/run-locally.md), [Bedrock OIDC](how-to/review-with-bedrock-oidc.md), [Vertex WIF](how-to/review-with-vertex-wif.md), [Azure OpenAI](how-to/review-with-azure.md), [GitHub Action](how-to/use-as-github-action.md), [GitLab](how-to/review-on-gitlab.md), [Gitea](how-to/review-on-gitea.md), [Forgejo](how-to/review-on-forgejo.md), [Azure DevOps](how-to/review-on-azure-devops.md).
-- **Reference:** [Configuration](reference/config.md): every config field and schema.
-- **Explanation:** [What gets reviewed](explanation/what-gets-reviewed.md), [Architecture](explanation/architecture.md), [Auth model](explanation/auth-model.md), [Data & privacy](explanation/data-and-privacy.md).
+-   **Review a local branch**
+
+    [Install the CLI](how-to/install-the-cli.md) and
+    [run your first review](tutorial/getting-started.md) without an API key.
+
+-   **Choose a model**
+
+    [Compare models](how-to/choose-a-review-model.md) by cost and accuracy,
+    then [connect your provider](#providers).
+
+-   **Set review rules**
+
+    [Configure your repository](how-to/configure-lgtmaybe-yml.md) or
+    [look up a setting](reference/config.md).
+
+-   **Automate reviews**
+
+    [Check changes before you commit](how-to/review-before-you-commit.md)
+    or [control who can start a GitHub review](explanation/trust-and-cost.md).
 
 </div>
+
+## Read a Review
+
+Each [finding](reference/glossary.md#finding) is graded `info` to `critical`.
+Inline comments point to changed lines. Findings on [unchanged files](explanation/feature-completeness.md) appear in the summary.
+A clean change gets a 👍 **LGTM!**.
+
+![Example critical SQL injection finding at 90% confidence with a parameterised fix](assets/marketplace/marketplace-screenshot-1.png){ width="720" }
+
+[See what each check covers](explanation/what-gets-reviewed.md) or
+[pass findings to a coding agent](how-to/fix-findings-with-an-ai-agent.md).
+
+## Providers
+
+The [provider](reference/glossary.md#provider) connects lgtmaybe to a model.
+Follow the setup link for the service you use. The
+[authentication guide](explanation/auth-model.md) explains how lgtmaybe
+chooses credentials.
+
+| Setup guide | What you need |
+|---|---|
+| [`ollama`](how-to/run-locally.md) | A local server and a downloaded model |
+| [`openai-compatible`](how-to/use-a-custom-openai-compatible-endpoint.md) | An OpenAI-compatible `/v1` URL in `--api-base` and a key if the server requires one |
+| [`chatgpt`](how-to/review-with-a-chatgpt-subscription.md) | Run `lgtmaybe login chatgpt` with a Plus or Pro subscription. Local reviews only |
+| [`openai`](how-to/review-with-openai.md) | `OPENAI_API_KEY` |
+| [`anthropic`](how-to/review-with-anthropic.md) | `ANTHROPIC_API_KEY` |
+| [`openrouter`](how-to/review-with-openrouter.md) | `OPENROUTER_API_KEY` |
+| [`zai`](how-to/review-with-zai.md) | `ZAI_API_KEY` for GLM. Use `--api-base` for the China or coding plan endpoint |
+| [`bedrock`](how-to/review-with-bedrock-oidc.md) | AWS credentials, such as a role assumed through GitHub OIDC |
+| [`vertex`](how-to/review-with-vertex-wif.md) | Google Cloud credentials, such as Workload Identity Federation |
+| [`azure`](how-to/review-with-azure.md) | Your resource endpoint and either Microsoft Entra credentials or `AZURE_API_KEY` |
 
 ## What's New
 
 <!-- whats-new -->
 
-## How lgtmaybe compares
+## How lgtmaybe Compares
 
 Choose lgtmaybe if you want to keep the same review rules while changing
 [models](how-to/choose-a-review-model.md) or code hosts. For example, run
-Ollama on your laptop and use Bedrock in GitHub Actions with
+ollama on your laptop and use Bedrock in GitHub Actions with
 [keyless authentication](explanation/auth-model.md). You configure the
 provider and CI job. lgtmaybe posts findings and leaves approval to your team.
 
@@ -90,39 +135,12 @@ provider and CI job. lgtmaybe posts findings and leaves approval to your team.
 To compare review quality, try the same PRs with each tool. Include a known
 bug and a clean change so you can check both missed bugs and false alarms.
 
-## Providers
-
-| Provider | Auth |
-|---|---|
-| `openai` | `OPENAI_API_KEY` |
-| `anthropic` | `ANTHROPIC_API_KEY` |
-| `openrouter` | `OPENROUTER_API_KEY` |
-| `zai` | `ZAI_API_KEY` for GLM / Zhipu AI; optional `--api-base` for the China / coding-plan endpoint |
-| `chatgpt` | A ChatGPT Plus or Pro subscription, signed in with `lgtmaybe login chatgpt`; local reviews only |
-| `bedrock` | Ambient AWS creds via GitHub OIDC, no static key |
-| `vertex` | Ambient GCP creds via Workload Identity Federation, no key |
-| `azure` | Resource endpoint, plus `AZURE_API_KEY` or keyless Entra (Azure AD) creds via GitHub OIDC |
-| `ollama` | None: local only, zero cost |
-| `openai-compatible` | `--api-base` to any OpenAI `/v1` endpoint; key optional (placeholder for keyless local servers) |
-
 ## Sister Project
 
-lgtmaybe reads the diff.
-[feature-complete](https://feature-complete.coles.codes/) runs it. It restates
-what a pull request claims as numbered Given, When, Then criteria, boots the
-change in a sandbox with no secrets, and checks each criterion through a real
-browser, HTTP and a shell. Every criterion links to its proof, and a rule
-decides whether that proof is enough, not the model.
+lgtmaybe reads the diff. [feature-complete](https://feature-complete.coles.codes/)
+checks whether the running change does what the pull request promises.
+It tests each claim in a sandbox and links to the evidence.
 
-The two are built to sit on the same pull request. lgtmaybe runs on every pull
-request because it never runs the code. feature-complete costs more per run,
-so it runs on a trigger. Each tool edits only its own comments, and both use
-the same finding shape and severity scale. feature-complete is in development:
-its design is settled and its code is being written now.
-
-feature-complete has no release yet. It will ship as release binaries, a
-container image, a Homebrew formula in the same `MattJColes/tap`, a GitHub
-Action and a GitLab CI template.
-
-- [Relation to lgtmaybe](https://feature-complete.coles.codes/explanation/relation-to-lgtmaybe/): what each tool catches that the other cannot.
-- [Run alongside lgtmaybe](https://feature-complete.coles.codes/how-to/run-alongside-lgtmaybe/): both tools on one repository without clashing.
+feature-complete is still in development. You can
+[compare what the two tools check](https://feature-complete.coles.codes/explanation/relation-to-lgtmaybe/)
+or see [how they work together](https://feature-complete.coles.codes/how-to/run-alongside-lgtmaybe/).

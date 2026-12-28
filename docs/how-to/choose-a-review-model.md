@@ -5,13 +5,16 @@ description: Choose Sonnet 5.5 for everyday reviews, Gemini 4 Neon for maximum r
 # Choose a Review Model
 
 **Use Claude Sonnet 5.5 if you are not sure.** It raises few false alarms, and it
-passed our newest large-PR check.
+passed our newest large-PR check. The command below uses
+[OpenRouter](review-with-openrouter.md). Set `OPENROUTER_API_KEY` first.
+
+To keep the diff on your machine, skip to [Local Models](#local-models).
 
 ```bash
 lgtmaybe review --provider openrouter --model anthropic/claude-sonnet-5.5
 ```
 
-Pick something else when one thing matters more:
+Choose by the trade-off that matters most to your team.
 
 | You want | Use | Trade-off |
 |---|---|---|

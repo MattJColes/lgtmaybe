@@ -2,14 +2,41 @@
   <img src="docs/assets/readme-header.png" alt="lgtmaybe. AI code review. Your choice of model. A lighthouse shines across a bay at dusk." width="100%">
 </p>
 
-AI code review for **GitHub, GitLab, Gitea, and Azure DevOps**, or your local
-Git diff. Choose from seven hosted providers, ollama, or any OpenAI-compatible
-endpoint. A [finding](docs/reference/glossary.md#finding) is one issue the
-review reports. On a pull or merge request, lgtmaybe posts its findings as
-inline comments plus one summary. The CLI prints findings locally. Bedrock,
-Vertex, and Azure support keyless cloud auth.
+lgtmaybe reviews your Git diff in a terminal or posts inline comments and a
+summary on **GitHub, GitLab, Gitea, Forgejo (preview) and Azure DevOps**.
+Each [finding](docs/reference/glossary.md#finding) describes one issue.
 
-📖 **Full documentation:** <https://lgtmaybe.coles.codes/>
+[Try a local review](#quick-start-local-no-api-key) · [Set up CI](#where-it-posts) · [Choose a provider](#providers) · [Full documentation](https://lgtmaybe.coles.codes/)
+
+## Quick Start (Local, No API Key)
+
+[Start ollama and download a model](docs/tutorial/getting-started.md#step-2-start-ollama-and-pull-a-model).
+Then run these commands from a Git branch with commits to review.
+For Homebrew and WinGet, see [Install the CLI](docs/how-to/install-the-cli.md).
+
+```bash
+pip install lgtmaybe
+lgtmaybe config init
+lgtmaybe review
+```
+
+Choose ollama and the model you downloaded. `config init` detects local models
+and provider keys in your environment. It checks your choice with one short
+request and saves the provider and model. API keys stay in the environment.
+
+`lgtmaybe review` compares your branch with the primary branch and prints the
+results in your terminal. You need no GitHub token or pull request.
+
+| To do this | Run |
+|---|---|
+| Review only uncommitted edits | `lgtmaybe review --uncommitted` |
+| Include those edits with your branch commits | `lgtmaybe review --working` |
+| Skip setup and name a model for one run | `lgtmaybe review --provider ollama --model qwen3.6:27b` |
+| See a [change overview](docs/how-to/generate-a-change-diagram.md) | `lgtmaybe diagram` |
+| List commands or review options | `lgtmaybe --help`, `lgtmaybe review --help` or `lgtmaybe review --help-all` |
+
+[Compare models](docs/how-to/choose-a-review-model.md) or
+[run reviews from Git hooks](docs/how-to/review-before-you-commit.md).
 
 ## What It Reviews
 
@@ -46,7 +73,9 @@ model call. See [Data and Privacy](docs/explanation/data-and-privacy.md) for
 what lgtmaybe sends to a provider and how it handles
 [prompt injection](docs/reference/glossary.md#prompt-injection).
 
-**Fast by default.** A [preset](docs/reference/glossary.md#preset) sets how
+### How Many Calls a Review Uses
+
+A [preset](docs/reference/glossary.md#preset) sets how
 many model calls a review spends. The `fast` preset covers all ten everyday
 categories in five model calls:
 
@@ -65,7 +94,9 @@ concurrency limit. Providers that support
 [prompt caching](docs/reference/glossary.md#prompt-cache) reuse the diff prefix.
 Add `--profile` to see time and token use.
 
-**Large changes stay bounded.** The main controls are:
+### Limits for Large Changes
+
+The main controls are:
 
 - `max_files` (default 50) limits how many changed files are reviewed and
   reports the rest as skipped.
@@ -84,7 +115,9 @@ setting. For the measured recall and token cost of hunk-by-hunk review on a
 small local model, see
 [the recursive-review benchmark](DEVELOPMENT.md#benchmarking-the-recursive-rlm-walk).
 
-**What you get back.** Each finding has a file, line, severity, title,
+### Review Results
+
+Each finding has a file, line, severity, title,
 explanation, and sometimes a suggested fix:
 
 - **On a pull or merge request**, findings appear on the changed lines, with
@@ -136,56 +169,10 @@ feeds their results to the model as hints to confirm or discard. See
 A fuller walkthrough with example output is in
 [What gets reviewed](docs/explanation/what-gets-reviewed.md).
 
-## Quick Start (Local, No API Key)
-
-Start ollama and pull a model as shown in
-[Getting Started](docs/tutorial/getting-started.md). Then, from a Git branch
-with changes, review the diff against the primary branch:
-
-```bash
-pip install lgtmaybe        # or Homebrew/WinGet: see docs/how-to/install-the-cli.md
-
-lgtmaybe config init        # detects ollama or your API key, checks it, saves it
-lgtmaybe review
-```
-
-`config init` does four things:
-
-- It finds a running ollama (and its pulled models) or a provider API key in
-  your environment.
-- It suggests a current model.
-- It checks that model with one tiny request.
-- It saves the provider and model (never the key).
-
-You can skip it and pass `--provider ollama --model qwen3.6:27b` instead. With
-neither, `review` stops at once and says so rather than guessing a model.
-
-You need no GitHub token and no pull request: `lgtmaybe review` reads your
-local `git` diff and prints the findings. `lgtmaybe diagram` takes the same
-flags and prints the change overview. It shows what the change is, its
-high-impact areas, and a picture of the components it touches and the flow it
-alters. Run `review` then `diagram` before opening a pull request. See
-[Generate a change overview](docs/how-to/generate-a-change-diagram.md). To run
-the review from your Git hooks on every push, use the
-[pre-commit hooks](docs/how-to/review-before-you-commit.md).
-
-Three help commands show the options:
-
-- `lgtmaybe --help` lists every command with usage examples.
-- `lgtmaybe review --help` shows the everyday options.
-- `lgtmaybe review --help-all` adds the advanced tuning ones.
-
-To post reviews on real pull requests, set up the
-[GitHub Action](#use-as-a-github-action). On another host, use
-[GitLab CI](docs/how-to/review-on-gitlab.md),
-[Gitea Actions](docs/how-to/review-on-gitea.md),
-[Forgejo Actions](docs/how-to/review-on-forgejo.md) or
-[Azure Pipelines](docs/how-to/review-on-azure-devops.md).
-[Getting Started](docs/tutorial/getting-started.md) has the full walkthrough,
-and [Choose a review model](docs/how-to/choose-a-review-model.md) compares
-models.
-
 ## Providers
+
+Choose a hosted service, ollama or an OpenAI-compatible server. Bedrock,
+Vertex and Azure support keyless cloud authentication.
 
 | Provider | Auth | Guide |
 |---|---|---|
@@ -202,8 +189,8 @@ models.
 
 ## Where It Posts
 
-The model provider and the code host are independent choices: any provider
-above works on any host below.
+Choose your code host separately from your model. For CI, use a model the
+runner can reach. The ChatGPT subscription works only on your own machine.
 
 | Host | How it runs | Token | Guide |
 |---|---|---|---|
@@ -214,19 +201,17 @@ above works on any host below.
 | Azure DevOps | Azure Pipelines job (`lgtmaybe azure-pipelines`) | `SYSTEM_ACCESSTOKEN` or `AZURE_DEVOPS_TOKEN` | [Review on Azure DevOps](docs/how-to/review-on-azure-devops.md) |
 | None | `lgtmaybe review` on your local diff | n/a | [Install the CLI](docs/how-to/install-the-cli.md) |
 
-The review is the same everywhere: the same lenses, the same
-[reflection](docs/reference/glossary.md#reflection) pass (the model checks its
-own findings), and the same findings. What differs is what each host's API can
-do with the result:
+Each host uses the same review checks and
+[reflection](docs/reference/glossary.md#reflection) step, where the model checks
+its own findings. All five support inline comments and a summary.
 
-| | GitHub | GitLab | Gitea | Azure DevOps |
-|---|---|---|---|---|
-| Inline comments + summary | ✅ | ✅ | ✅ | ✅ |
-| Slash commands | ✅ | ✅ | ✅ | not yet |
-| Auto-resolve a fixed finding | ✅ | ✅ | ✅ 1.26+ | ✅ |
-| Incremental re-review | ✅ | ✅ | ✗ no compare diff | not yet |
-| Learn from 👎 on a finding | ✅ reactions | ✅ award emoji | ✗ | not yet |
-| Keyless cloud auth (OIDC/WIF) | ✅ | ✗ use an API key | ✗ use an API key | ✗ use an API key |
+| Feature | GitHub | GitLab | Gitea | Forgejo | Azure DevOps |
+|---|---|---|---|---|---|
+| Slash commands | Yes | Yes | Yes | Dedicated token | No |
+| Resolve fixed findings | Yes | Yes | 1.26+ | No | Yes |
+| Incremental review | Yes | Yes | No | No | No |
+| Learn from negative feedback | Reactions | Award emoji | No | No | No |
+| Built-in keyless cloud login | Yes | No | No | [16+ on public instances](docs/how-to/review-on-forgejo.md#keyless-bedrock-azure-and-vertex) | No |
 
 ## Documentation
 
