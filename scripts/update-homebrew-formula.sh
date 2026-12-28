@@ -26,50 +26,42 @@ OUT="${2:?usage: update-homebrew-formula.sh <version> <output-formula-path>}"
 VERSION="${VERSION#lgtmaybe-v}"
 VERSION="${VERSION#v}"
 
-# Resolve the sdist URL + sha256 for this version from PyPI. The formula still
+# Resolve this version's sdist and wheel (URL + sha256) from PyPI. The formula
 # carries the sdist as its `url`/`sha256` (Homebrew requires a checksummed
-# source); the install step pulls the dependency tree as wheels. The release
-# workflow can fire before PyPI's trusted-publishing job has finished, so poll
-# until the version is available rather than racing it.
+# source) and pip-installs the wheel. This can run before PyPI lists both files,
+# so poll the JSON API until it does.
 #
-# The JSON API is not what pip reads: the formula's `pip install` resolves from
-# the /simple/ index, which can lag the JSON API after an upload (2.15.1 failed
-# exactly that way). So wait until the simple index lists the sdist as well,
-# asking for a revalidated page the way pip does. The index varies on Accept and
-# the CDN caches each variant apart, so ask for the one pip reads: 4.8.1 and
-# 4.9.0 failed when curl's HTML page listed the release and pip's JSON did not.
-PIP_ACCEPT="Accept: application/vnd.pypi.simple.v1+json, application/vnd.pypi.simple.v1+html; q=0.1, text/html; q=0.01"
-pypi_json=""
+# The formula names the wheel by URL, not as `lgtmaybe==<version>`, because that
+# makes pip look the release up in the /simple/ index. PyPI's CDN caches that
+# index apart per Accept and Accept-Encoding, and per edge, so pip can read a
+# page without the release after a poll here saw it listed. Matching pip's
+# request headers was tried twice, and releases still failed.
+release_files=""
 for attempt in $(seq 1 60); do
-  # Captured, not piped into `grep -q`: under pipefail, grep exiting on the
-  # first match can SIGPIPE curl and fail the check it just passed.
-  if json="$(curl -fsSL "https://pypi.org/pypi/lgtmaybe/${VERSION}/json" 2>/dev/null)" \
-    && simple="$(curl -fsSL -H "Cache-Control: max-age=0" -H "$PIP_ACCEPT" "https://pypi.org/simple/lgtmaybe/" 2>/dev/null)" \
-    && grep -qF "lgtmaybe-${VERSION}.tar.gz" <<<"$simple"; then
-    pypi_json="$json"
+  if release_files="$(curl -fsSL "https://pypi.org/pypi/lgtmaybe/${VERSION}/json" 2>/dev/null \
+    | python3 -c '
+import json, sys
+files = {u["packagetype"]: u for u in json.load(sys.stdin)["urls"]}
+picked = [files["sdist"], files["bdist_wheel"]]
+print(*(value for f in picked for value in (f["url"], f["digests"]["sha256"])))
+' 2>/dev/null)"; then
     break
   fi
-  echo "lgtmaybe ${VERSION} not on PyPI's JSON API and simple index yet (attempt ${attempt}); waiting 10s…" >&2
+  release_files=""
+  echo "lgtmaybe ${VERSION} sdist and wheel not on PyPI yet (attempt ${attempt}); waiting 10s…" >&2
   sleep 10
 done
-if [ -z "$pypi_json" ]; then
-  echo "error: lgtmaybe ${VERSION} never appeared on both PyPI's JSON API and simple index" >&2
+if [ -z "$release_files" ]; then
+  echo "error: PyPI never listed both an sdist and a wheel for lgtmaybe ${VERSION}" >&2
   exit 1
 fi
 
-read -r SDIST_URL SDIST_SHA <<EOF
-$(printf '%s' "$pypi_json" | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-sdist = next(u for u in data["urls"] if u["packagetype"] == "sdist")
-print(sdist["url"], sdist["digests"]["sha256"])
-')
-EOF
+read -r SDIST_URL SDIST_SHA WHEEL_URL WHEEL_SHA <<<"$release_files"
 
 echo "lgtmaybe ${VERSION}: ${SDIST_URL}" >&2
 
-# Write the formula. `${SDIST_URL}`/`${SDIST_SHA}` are expanded by bash here;
-# `#{version}` is left literal for Ruby. The install builds an isolated venv and
+# Write the formula. The `${SDIST_*}`/`${WHEEL_*}` values are expanded by bash
+# here; Ruby's `#{...}` is left literal. The install builds an isolated venv and
 # installs lgtmaybe (which pulls its dependency wheels from PyPI).
 mkdir -p "$(dirname "$OUT")"
 cat > "$OUT" <<RUBY
@@ -100,10 +92,11 @@ class Lgtmaybe < Formula
     # virtualenv. --prefer-binary makes pip back off to the newest version
     # that has a macOS-compatible wheel instead of grabbing a newer sdist it
     # would then fail to compile. The venv is created plainly so ensurepip
-    # provides pip.
+    # provides pip. lgtmaybe itself is named by wheel URL, so a new release
+    # installs even while PyPI's index still serves a page without it.
     system "python3.12", "-m", "venv", libexec
     system libexec/"bin/python", "-m", "pip", "install", "--prefer-binary",
-           "lgtmaybe[mcp]==#{version}"
+           "lgtmaybe[mcp] @ ${WHEEL_URL}#sha256=${WHEEL_SHA}"
     bin.install_symlink libexec/"bin/lgtmaybe"
   end
 

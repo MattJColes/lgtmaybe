@@ -8,6 +8,7 @@ the install docs, because a mismatch between the two only shows up at release ti
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -120,45 +121,86 @@ def test_releasing_guide_names_the_tap_repo_to_create() -> None:
     assert "MattJColes/homebrew-lgtmaybe" not in guide
 
 
-def test_formula_generator_waits_for_the_simple_index() -> None:
-    """pip resolves from PyPI's /simple/ index, not the JSON API.
+_WHEEL_URL = "https://files.pythonhosted.org/packages/aa/lgtmaybe-9.9.9-py3-none-any.whl"
+_SDIST_URL = "https://files.pythonhosted.org/packages/bb/lgtmaybe-9.9.9.tar.gz"
 
-    The 2.15.1 release failed because the JSON API already listed the version
-    while the simple index still served the old file list, so the install gate's
-    `pip install lgtmaybe==2.15.1` found no such version. The generator must not
-    hand off until the index pip reads lists the release too.
+
+def _generate_formula(tmp_path: Path, *responses: list[dict]) -> tuple[str, list[str]]:
+    """Run the generator against canned PyPI replies; return the formula and URLs asked.
+
+    Each poll gets the next reply's file list. The last one repeats.
     """
-    script = (_ROOT / "scripts" / "update-homebrew-formula.sh").read_text(encoding="utf-8")
-
-    assert "https://pypi.org/simple/lgtmaybe/" in script
-    # pip asks for a revalidated page; poll the same way, or a cached page can
-    # read as ready (or stale) differently from what pip then gets.
-    assert "Cache-Control: max-age=0" in script
-    assert "lgtmaybe-${VERSION}.tar.gz" in script
-    # The wait happens before the formula is written, inside the polling loop.
-    assert script.index("pypi.org/simple/lgtmaybe/") < script.index('cat > "$OUT"')
-
-
-def test_formula_generator_polls_the_simple_index_variant_pip_reads() -> None:
-    """The simple index varies on Accept, and the CDN caches each variant apart.
-
-    4.8.1 and 4.9.0 failed the install gate after the wait loop passed: curl got
-    a fresh HTML page listing the release, while pip, asking for the JSON
-    variant, got a stale copy without it. Poll with pip's own Accept header.
-    """
-    script = (_ROOT / "scripts" / "update-homebrew-formula.sh").read_text(encoding="utf-8")
-
-    pip_accept = (
-        "application/vnd.pypi.simple.v1+json, "
-        "application/vnd.pypi.simple.v1+html; q=0.1, "
-        "text/html; q=0.01"
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for number, files in enumerate(responses, start=1):
+        (tmp_path / f"reply-{number}.json").write_text(
+            json.dumps({"urls": files}), encoding="utf-8"
+        )
+    log = tmp_path / "curl.log"
+    curl = stubs / "curl"
+    curl.write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "${{@: -1}}" >> "{log}"\n'
+        f'n=$(wc -l < "{log}"); n=$((n))\n'
+        f"[ $n -gt {len(responses)} ] && n={len(responses)}\n"
+        f'cat "{tmp_path}/reply-$n.json"\n',
+        encoding="utf-8",
     )
-    assert f"Accept: {pip_accept}" in script
+    sleep = stubs / "sleep"
+    sleep.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    for stub in (curl, sleep):
+        stub.chmod(0o755)
+    out = tmp_path / "lgtmaybe.rb"
+
+    subprocess.run(
+        ["bash", str(_ROOT / "scripts" / "update-homebrew-formula.sh"), "9.9.9", str(out)],
+        env={**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"},
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return out.read_text(encoding="utf-8"), log.read_text(encoding="utf-8").splitlines()
+
+
+_needs_bash = pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("bash") is None, reason="runs the bash generator"
+)
+_WHEEL = {"packagetype": "bdist_wheel", "url": _WHEEL_URL, "digests": {"sha256": "a" * 64}}
+_SDIST = {"packagetype": "sdist", "url": _SDIST_URL, "digests": {"sha256": "b" * 64}}
+
+
+@_needs_bash
+def test_formula_installs_the_release_by_wheel_url_not_index_lookup(tmp_path: Path) -> None:
+    """A fresh release must install before pip's view of the index catches up.
+
+    PyPI's CDN caches the simple index apart per Accept and Accept-Encoding, and
+    per edge, so no poll can prove what pip will read. 2.15.1, 4.8.1, 4.9.0,
+    4.13.1 and 4.13.2 all failed on `lgtmaybe==<version>` that way. An exact,
+    checksummed wheel URL never consults the index for lgtmaybe itself.
+    """
+    formula, asked = _generate_formula(tmp_path, [_WHEEL, _SDIST])
+
+    assert f'"lgtmaybe[mcp] @ {_WHEEL_URL}#sha256={"a" * 64}"' in formula
+    assert "lgtmaybe[mcp]==" not in formula
+    # Homebrew's own checksummed source stays the sdist.
+    assert f'url "{_SDIST_URL}"\n  sha256 "{"b" * 64}"' in formula
+    assert not any("/simple/" in url for url in asked)
+
+
+@_needs_bash
+def test_formula_generator_waits_until_both_files_are_uploaded(tmp_path: Path) -> None:
+    """The wheel is uploaded before the sdist, so a reply can hold only one."""
+    formula, asked = _generate_formula(tmp_path, [_WHEEL], [_WHEEL, _SDIST])
+
+    assert len(asked) == 2
+    assert _WHEEL_URL in formula
+    assert _SDIST_URL in formula
 
 
 def test_homebrew_installs_mcp_and_checks_the_server_handshake() -> None:
     script = (_ROOT / "scripts" / "update-homebrew-formula.sh").read_text(encoding="utf-8")
-    assert '"lgtmaybe[mcp]==#{version}"' in script
+    assert '"lgtmaybe[mcp] @ ${WHEEL_URL}#sha256=${WHEEL_SHA}"' in script
     _, workflow = read_workflow("homebrew.yml")
     steps = {step["name"]: step for step in workflow["jobs"]["formula"]["steps"]}
     run = steps["Smoke-test that the formula installs and runs"]["run"]

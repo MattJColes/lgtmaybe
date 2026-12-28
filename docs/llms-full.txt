@@ -7749,6 +7749,10 @@ wheels**. It has no per-dependency `resource` stanzas. Building from source is a
 dead end: litellm's dependency tree includes Rust sdists (tokenizers, hf-xet)
 that can't build in Homebrew's sandbox.
 
+The formula names lgtmaybe's own wheel by URL and checksum. PyPI's package index
+can lag for a few minutes after an upload, so asking `pip` for a version number
+can fail on a new release.
+
 The formula declares **`preserve_rpath`**. Homebrew then keeps the wheels'
 `@rpath` extension-dylib ids instead of failing to rewrite them ("Failed to fix
 install linkage"). It is a plain source formula with no bottle (no prebuilt
