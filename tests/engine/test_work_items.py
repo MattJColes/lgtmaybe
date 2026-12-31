@@ -243,6 +243,15 @@ class TestStatedBlock:
         assert block.count(_CUT) == 2
         assert count_tokens(block) <= 80
 
+    def test_blank_line_below_one_heading_does_not_hide_either_deferral(self) -> None:
+        details = "More details. " * 100
+        body = "## Tests\n" + "Test output.\n" * 100
+        body += f"## Later\nJSON export.\n{details}\n## Deferred\n\nXML export."
+        block = stated_block("Export", body, 80)
+        assert "## Later\nJSON export." in block and "## Deferred\n\nXML export." in block
+        assert block.count(_CUT) == 2
+        assert count_tokens(block) <= 80
+
     def test_custom_heading_preserves_explicit_deferral_after_long_details(self) -> None:
         prefix = "## Summary\nShip CSV.\n## Tests\n" + "Test output.\n" * 100
         body = prefix + "## Roadmap for v2\n\n- JSON is explicitly deferred to a separate PR."
