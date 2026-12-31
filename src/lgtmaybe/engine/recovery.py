@@ -372,6 +372,7 @@ class _Ladder:
         escalate_to: str | None,
         slice_hunks: bool = False,
         elapsed: float = 0.0,
+        input_tokens: int | None = None,
         recover: bool = True,
     ) -> _LensOutcome:
         """Work the truncation ladder for one cut-off lens call.
@@ -430,7 +431,14 @@ class _Ladder:
                 return completed, exhausted
             if recover and run.cfg.retry_raised_ceiling:
                 raised, raised_reason = self._retry_raised_ceiling(
-                    messages, response_format, batch_num, lens, exhausted, run, elapsed
+                    messages,
+                    response_format,
+                    batch_num,
+                    lens,
+                    exhausted,
+                    run,
+                    elapsed,
+                    input_tokens,
                 )
                 completed = completed + raised
                 if raised_reason is None:
@@ -660,6 +668,7 @@ class _Ladder:
         reason: str,
         run: _Run,
         elapsed: float,
+        input_tokens: int | None,
     ) -> _LensOutcome:
         """Re-run one lens once above the default output ceiling, at its own effort.
 
@@ -689,7 +698,9 @@ class _Ladder:
         ):
             return [], reason
         if run.budget_at is not None:
-            prompt = sum(count_tokens(message["content"]) for message in messages)
+            # Both retries repeat this prompt. The route may count more tokens
+            # than the message text alone, for example for the response schema.
+            prompt = max(input_tokens or 0, sum(count_tokens(m["content"]) for m in messages))
             both_calls = 2 * prompt + raised["max_tokens"] + default_ceiling
             if run.state.tokens_spent() + both_calls > run.budget_at:
                 return [], reason
@@ -1096,6 +1107,7 @@ class _Ladder:
                 # it is a guess.
                 slice_hunks=isinstance(exc, ProviderInputTooLarge),
                 elapsed=elapsed,
+                input_tokens=exc.input_tokens if isinstance(exc, ProviderTruncated) else None,
                 recover=recover,
             )
         return [], reason
@@ -1243,6 +1255,7 @@ class _Ladder:
             effort=effort,
             escalate_to=escalate_to,
             elapsed=elapsed,
+            input_tokens=result.input_tokens,
             recover=recover,
         )
 
