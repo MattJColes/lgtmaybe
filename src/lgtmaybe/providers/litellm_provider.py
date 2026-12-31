@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
+import re
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -836,6 +837,7 @@ class LiteLLMProvider:
         # `_route_prompts_schema`). A memo of the lookup only, like the one above.
         self._schema_prompted: dict[str, bool] = {}
         self._rejected_params: dict[str, set[str]] = {}
+        self._rejected_efforts: set[tuple[str, str]] = set()
         # Whether the factory withheld the configured `temperature` before this
         # client existed (see `note_withheld_temperature`): a build-time fact
         # about every call this instance makes, so each one reports it.
@@ -1499,6 +1501,9 @@ class LiteLLMProvider:
                 self._set_schema_mode(model, _SchemaMode.SCHEMA_EXPRESSIBLE, "expressible")
             for param in self._rejected_params.get(model, ()):
                 kwargs.pop(param, None)
+            effort = kwargs.get("reasoning_effort")
+            if isinstance(effort, str) and (model, effort) in self._rejected_efforts:
+                kwargs.pop("reasoning_effort")
             mode = self._mode_of(model)
             if mode is _SchemaMode.NONE:
                 self._strip_schema(kwargs)
@@ -1656,7 +1661,14 @@ class LiteLLMProvider:
             # A step-down retry sends its own level. Refusing that one says nothing
             # about the configured level, which later calls must still carry.
             if self.default_opts.get("reasoning_effort") in (None, refused):
-                self._rejected_params.setdefault(model, set()).add("reasoning_effort")
+                # A route that refuses "max" may still accept a lower effort.
+                # Only a refusal naming the value narrows the cache entry.
+                value = r"""\breasoning_effort['"]?\s*(?:does not support\s+|[:=]\s*)?['"]?(\w+)"""
+                match = re.search(value, str(exc), re.I)
+                if match and match[1].lower() == refused:
+                    self._rejected_efforts.add((model, refused))
+                else:
+                    self._rejected_params.setdefault(model, set()).add("reasoning_effort")
             return True
         # Both branches remember the outcome for this model's later calls, not
         # just this one: the lens fan-out sends the same shape N times, and
