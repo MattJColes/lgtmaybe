@@ -516,8 +516,11 @@ def test_an_unknown_category_is_still_rejected(tmp_path) -> None:
     cfg_file.write_text(
         "provider: ollama\nmodel: llama3\ncategories: [architecure]\n", encoding="utf-8"
     )
-    with pytest.raises(ValueError, match="architecure"):
+    # Rejected with the field and allowed values; the input echo pydantic adds
+    # is never shown, so a secret typed into a config field cannot leak.
+    with pytest.raises(ValueError, match="categories") as caught:
         load_config(config_path=cfg_file)
+    assert "architecure" not in str(caught.value)
 
 
 def test_co_change_rules_load_from_repo_config(tmp_path):
@@ -549,3 +552,15 @@ def test_a_co_change_rule_without_expect_fails_loudly(tmp_path):
 
     with pytest.raises(ValueError, match="expect"):
         load_config(config_path=cfg_file)
+
+
+def test_validation_error_does_not_echo_input_values(tmp_path) -> None:
+    """A stray secret key in a config file must not reach CLI/CI output."""
+    cfg_file = tmp_path / ".lgtmaybe.yml"
+    cfg_file.write_text(
+        "provider: openai\nmodel: gpt-5.5\napi_key: sk-super-secret\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="api_key") as caught:
+        load_config(config_path=cfg_file)
+    assert "sk-super-secret" not in str(caught.value)
+    assert "input_value" not in str(caught.value)

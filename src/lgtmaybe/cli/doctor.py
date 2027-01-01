@@ -23,7 +23,12 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from lgtmaybe.config import detect, provenance
-from lgtmaybe.config.loader import LOCAL_SETUP_HINT, ProviderNotConfigured, load_config
+from lgtmaybe.config.loader import (
+    LOCAL_SETUP_HINT,
+    ProviderNotConfigured,
+    format_validation_error,
+    load_config,
+)
 from lgtmaybe.core.models import Provider, ReviewConfig
 from lgtmaybe.providers.credentials import require_own_api_base, resolve_credentials
 from lgtmaybe.providers.factory import DEFAULT_OLLAMA_BASE
@@ -82,14 +87,7 @@ def checks(source: Path, user_config_path: Path) -> list[Check]:
 
 
 def _format(exc: ValidationError) -> str:
-    """Field and reason only: pydantic's own text echoes the input value, and a
-    config file may hold a key whose value must never reach a report."""
-    parts = []
-    for error in exc.errors():
-        where = ".".join(str(part) for part in error["loc"])
-        # A model-level validator has no field to name, so the message stands alone.
-        parts.append(f"{where}: {error['msg']}" if where else error["msg"])
-    return "; ".join(parts)
+    return format_validation_error(exc)
 
 
 def _provider_checks(cfg: ReviewConfig) -> list[Check]:
