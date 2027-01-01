@@ -774,3 +774,12 @@ def test_unterminated_key_with_added_lines_is_not_exponential(line_end: str) -> 
     start = time.perf_counter()
     assert redact(pathological) == pathological
     assert time.perf_counter() - start < 2.0
+
+
+def test_armored_pgp_private_key_block_is_redacted() -> None:
+    """PGP armour spells the marker ``PGP PRIVATE KEY BLOCK``."""
+    body = "lQOYBG" + "A" * 40
+    key = f"-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n{body}\n-----END PGP PRIVATE KEY BLOCK-----"
+    after = redact(key)
+    assert body not in after
+    assert "BEGIN PGP PRIVATE KEY" not in after

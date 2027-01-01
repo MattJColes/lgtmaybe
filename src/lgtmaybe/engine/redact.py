@@ -80,10 +80,12 @@ _PEM_HEADER = (
 _PEM_BASE64 = r"(?>=?[A-Za-z0-9+/]*={0,2})"  # may be empty: blank lines are allowed
 # Atomic: a `+` reads as a diff marker or as base64, and both end in the same place.
 _PEM_LINE = rf"(?>{_PEM_INDENT}(?:{_PEM_HEADER}|{_PEM_BASE64}))"
+# Armored PGP keys carry a `` BLOCK`` suffix on both markers.
+_PEM_BLOCK = r"(?: BLOCK)?"
 _PEM_PATTERN = re.compile(
-    rf"-----BEGIN {_PEM_KIND}PRIVATE KEY-----"
+    rf"-----BEGIN {_PEM_KIND}PRIVATE KEY{_PEM_BLOCK}-----"
     rf"(?:{_PEM_SEP}{_PEM_LINE})*?(?:{_PEM_SEP})?{_PEM_INDENT}"
-    rf"-----END {_PEM_KIND}PRIVATE KEY-----"
+    rf"-----END {_PEM_KIND}PRIVATE KEY{_PEM_BLOCK}-----"
 )
 
 
