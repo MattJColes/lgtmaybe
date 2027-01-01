@@ -231,6 +231,76 @@ class TestCheaperReflectSibling:
         pass, so those providers keep reflecting with the review model."""
         assert cheaper_reflect_sibling(provider, "claude-sonnet-4-6") is None
 
+    @pytest.mark.parametrize(
+        ("overrides", "expected"),
+        [
+            ({}, "claude-haiku-4-5"),
+            ({"reflect_model": "explicit-auditor"}, "explicit-auditor"),
+            ({"preset": ReviewPreset.full}, "claude-sonnet-4-6"),
+        ],
+        ids=["fast-default-sibling", "explicit-wins", "full-review-model"],
+    )
+    def test_reflection_call_uses_the_configured_auditor(
+        self, monkeypatch: pytest.MonkeyPatch, overrides: dict[str, object], expected: str
+    ) -> None:
+        import lgtmaybe.cli as cli_module
+
+        finding = ReviewFinding(
+            path="a.py",
+            line=1,
+            severity=Severity.high,
+            title="real bug",
+            body="definitely broken",
+            failure_scenario="When the changed path runs, it produces the reported failure.",
+        )
+        findings_text = json.dumps([finding.model_dump(mode="json")])
+
+        class _Recording(FakeProvider):
+            def complete(self, messages, model, **opts):  # type: ignore[override]
+                self.calls.append({"messages": messages, "model": model, "opts": opts})
+                if "auditing another reviewer" in messages[0]["content"]:
+                    return ProviderResult(text='{"0": true}', input_tokens=1, output_tokens=1)
+                return ProviderResult(text=findings_text, input_tokens=1, output_tokens=1)
+
+        provider = _Recording()
+        monkeypatch.setattr(cli_module, "build_provider", lambda *a, **k: provider)
+        monkeypatch.setattr(cli_module, "local_pr_context", lambda **_: _CTX)
+        cfg = ReviewConfig(
+            provider=Provider.anthropic,
+            model="claude-sonnet-4-6",
+            min_severity="info",
+            **overrides,  # type: ignore[arg-type]
+        )
+        cli_module.run_local_review(
+            cfg, cli_module.RuntimeOptions(api_key="test-key"), base=None, working=True
+        )
+        reflection_models = [
+            call["model"]
+            for call in provider.calls
+            if "auditing another reviewer" in call["messages"][0]["content"]
+        ]
+        assert reflection_models == [expected]
+        assert cfg.reflect_model == overrides.get("reflect_model")
+
+    def test_hosted_review_passes_the_sibling_to_the_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import lgtmaybe.cli as cli_module
+
+        captured: dict[str, object] = {}
+        monkeypatch.setattr(
+            cli_module,
+            "_build_context_or_fail",
+            lambda cfg, runtime: (object(), object(), object()),
+        )
+        monkeypatch.setattr(
+            cli_module, "run_review", lambda **kwargs: captured.update(cfg=kwargs["cfg"])
+        )
+        cfg = ReviewConfig(provider=Provider.anthropic, model="claude-sonnet-4-6")
+        cli_module.execute_review(cfg, cli_module.RuntimeOptions(api_key="test-key"))
+        assert captured["cfg"].reflect_model == "claude-haiku-4-5"  # type: ignore[union-attr]
+        assert cfg.reflect_model is None
+
 
 def test_lenses_narrow_dependency_health_when_a_scanner_covers_it() -> None:
     """Config-derived, not environment-derived.
