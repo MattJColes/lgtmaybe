@@ -726,61 +726,6 @@ def diagram(
     execute_local_diagram(cfg, runtime, base=base, working=working, uncommitted=uncommitted)
 
 
-@main.command("mcp")
-@model_options
-@model_call_options
-@click.option(
-    "--directory",
-    "-C",
-    default=None,
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="Repository to review, as if the server started there (like `git -C`) "
-    "[default: the directory the server starts in]",
-)
-def mcp_command(
-    provider: str | None,
-    model: str | None,
-    fallback_model: str | None,
-    api_key: str | None,
-    api_base: str | None,
-    config_path: str | None,
-    timeout: int | None,
-    num_ctx: int | None,
-    directory: Path | None,
-) -> None:
-    """Serve local reviews to a coding agent over MCP (stdio).
-
-    For Claude Code, Cursor and other Model Context Protocol clients: the agent
-    calls the review_changes tool (findings as JSON) or review_instructions
-    (fixes to apply) instead of running `lgtmaybe review` itself. The flags here
-    apply to every call; config and credentials load as they do for `review`.
-    Needs the MCP SDK: pip install 'lgtmaybe[mcp]'.
-    """
-    from lgtmaybe.cli import mcp_server
-
-    mcp_server.require_sdk()
-    if directory is not None:
-        os.chdir(directory)
-
-    def load_config(**overrides: Any) -> ReviewConfig:
-        return _load_local_cfg(
-            config_path,
-            api_key=api_key,
-            api_base=api_base,
-            provider=provider,
-            model=model,
-            timeout=timeout,
-            num_ctx=num_ctx,
-            **overrides,
-        )
-
-    # Fail at startup on a broken config, where the client shows the error,
-    # rather than on every tool call.
-    load_config()
-    runtime = _runtime(api_key, api_base, fallback_model)
-    mcp_server.serve(mcp_server.LocalReviewTools(load_config, runtime))
-
-
 @main.command()
 @click.argument("service", type=click.Choice(["chatgpt"]))
 def login(service: str) -> None:

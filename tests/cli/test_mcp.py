@@ -615,3 +615,144 @@ def test_the_preset_argument_states_the_fast_call_count() -> None:
     (field,) = typing.get_args(_PresetArg)[1:]
     assert "fast: five model calls" in field.description
     assert "four" not in field.description
+
+
+def test_agent_native_review_without_provider(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("mcp.server.mcpserver")
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init"], check=True)
+    (tmp_path / ".lgtmaybe.yml").write_text(
+        "categories: [correctness, security]\nstatic_analysis:\n  enabled: false\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", ".lgtmaybe.yml"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "--no-gpg-sign",
+            "-m",
+            "base",
+        ],
+        check=True,
+    )
+    server = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "lgtmaybe", "mcp", "--agent-native", "-C", str(tmp_path)],
+        env={"XDG_CONFIG_HOME": str(tmp_path / "xdg"), "APPDATA": str(tmp_path / "appdata")},
+    )
+
+    async def go() -> None:
+        async with Client(server, read_timeout_seconds=30) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            assert set(tools) == {"start_review", "submit_review", "cancel_review"}
+            assert "inherit the current session" in tools["start_review"].description
+            args = {"mode": "uncommitted", "min_severity": "high"}
+            empty = await client.call_tool("start_review", args)
+            assert empty.structured_content["status"] == "complete"
+            (tmp_path / "price.py").write_text(
+                'password = "secret-do-not-send"\ntotal = units + price\n', encoding="utf-8"
+            )
+            subprocess.run(["git", "add", "price.py"], check=True)
+            first = (await client.call_tool("start_review", args)).structured_content
+            assert first["status"] == "pending"
+            assert "total = units + price" in str(first["messages"])
+            assert "secret-do-not-send" not in str(first)
+            assert "findings" in first["response_schema"]["properties"]
+            assert (await client.call_tool("start_review", args)).is_error
+            submit = {"task_id": first["task_id"], "answer": {"wrong": []}}
+            invalid = await client.call_tool("submit_review", submit)
+            assert invalid.is_error and "Correct the answer" in invalid.content[0].text
+            finding = dict(
+                path="price.py",
+                line=1,
+                severity="high",
+                title="Wrong total",
+                body="Addition gives the wrong price.",
+                failure_scenario="Five units at 100 cents cost 105 cents instead of 500.",
+                anchor="total = units + price",
+            )
+            submit["answer"] = {
+                "findings": [
+                    finding,
+                    dict(finding, severity="low", line=1, anchor='password = "secret-do-not-send"'),
+                ]
+            }
+            second = (await client.call_tool("submit_review", submit)).structured_content
+            assert second["status"] == "pending"
+            assert (await client.call_tool("submit_review", submit)).is_error
+            final = await client.call_tool(
+                "submit_review", {"task_id": second["task_id"], "answer": {"findings": [finding]}}
+            )
+            audit = final.structured_content
+            assert "verdicts" in audit["response_schema"]["properties"]
+            result = await client.call_tool(
+                "submit_review",
+                {
+                    "task_id": audit["task_id"],
+                    "answer": {"verdicts": [{"index": 0, "keep": True, "confidence": 9}]},
+                },
+            )
+            data = result.structured_content
+            assert data["status"] == "complete" and not data["incomplete"]
+            assert [f["line"] for f in data["findings"]] == [2]
+            assert data["findings"][0]["confidence"] == 9
+            assert "agent-native" in data["summary"]
+            assert "openai-compatible" not in data["summary"]
+            pending = (await client.call_tool("start_review", args)).structured_content
+            cancelled = await client.call_tool("cancel_review", {})
+            assert cancelled.content[0].text == "Review cancelled."
+            idle = await client.call_tool("cancel_review", {})
+            assert idle.content[0].text == "No active review."
+            restarted = (await client.call_tool("start_review", args)).structured_content
+            assert restarted["status"] == "pending"
+            submit["task_id"] = pending["task_id"]
+            assert (await client.call_tool("submit_review", submit)).is_error
+
+    _run(go)
+
+
+def test_agent_native_rejects_explicit_credentials() -> None:
+    pytest.importorskip("mcp.server.mcpserver")
+    result = CliRunner().invoke(main, ["mcp", "--agent-native", "--api-key", "unused"])
+    assert result.exit_code == 2
+    assert "cannot be combined" in result.output
+
+
+def test_expired_agent_task_cannot_resume(monkeypatch) -> None:
+    from lgtmaybe.cli import agent_native
+    from lgtmaybe.core.models import ReviewResult
+
+    monkeypatch.setattr(agent_native, "_REPLY_SECONDS", 0)
+
+    def review(agent: agent_native.AgentReview) -> dict[str, Any]:
+        agent.complete([], "agent-native", response_format=ReviewResult)
+        pytest.fail("an expired task cannot complete")
+
+    run = agent_native.AgentReview(review)
+    task = run.advance()
+    with pytest.raises(RuntimeError, match="timed out"):
+        run.advance()
+    with pytest.raises(ValueError, match="expired"):
+        run.submit(task["task_id"], {"findings": []})
+
+
+def test_agent_passes_normalised_answer_to_engine() -> None:
+    from lgtmaybe.cli.agent_native import AgentReview
+    from lgtmaybe.core.models import ReflectionResult
+
+    def review(agent: AgentReview) -> dict[str, Any]:
+        result = agent.complete([], "agent-native", response_format=ReflectionResult)
+        return json.loads(result.text)
+
+    run = AgentReview(review)
+    task = run.advance()
+    run.submit(task["task_id"], {"verdicts": [{"index": "0", "keep": "false"}]})
+    assert run.advance()["verdicts"] == [{"index": 0, "keep": False}]

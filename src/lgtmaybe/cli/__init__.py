@@ -306,18 +306,28 @@ def build_provider_engine(
     cfg: ReviewConfig,
     runtime: RuntimeOptions,
     *,
+    agent: ProviderClient | None = None,
     fetch_file: FileFetcher | None = None,
     resolve_symbol: SymbolResolver | None = None,
     related_tests: ReferenceCorpus | None = None,
     sibling_sites: SiteCorpus | None = None,
 ) -> tuple[LLMReviewEngine, ProviderClient]:
-    """Resolve credentials and build the provider + engine from config + runtime.
+    """Use the supplied agent without credentials, else build the configured provider.
 
-    Shared by every path that needs to talk to the model — the GitHub gateway
-    wiring and the local review alike — so credential resolution and provider
-    options stay in exactly one place. Raises ValueError with an actionable
-    message when a required credential is missing.
+    Missing required credentials raise ValueError for both local and hosted reviews.
     """
+    provider = agent if agent is not None else _configured_provider(cfg, runtime)
+    engine = LLMReviewEngine(
+        provider,
+        fetch_file=fetch_file,
+        resolve_symbol=resolve_symbol,
+        related_tests=related_tests,
+        sibling_sites=sibling_sites,
+    )
+    return engine, provider
+
+
+def _configured_provider(cfg: ReviewConfig, runtime: RuntimeOptions) -> ProviderClient:
     # Fast preset: default the reflection audit to a cheaper sibling of the
     # review model when one is confidently resolvable (anthropic/openai only —
     # see cheaper_reflect_sibling). An explicit reflect_model always wins, and
@@ -401,7 +411,7 @@ def build_provider_engine(
             ),
         },
     )
-    provider = build_provider(
+    return build_provider(
         cfg.provider,
         cfg.model,
         api_key=auth.api_key,
@@ -417,14 +427,6 @@ def build_provider_engine(
         temperature=cfg.request.temperature,
         **extra,
     )
-    engine = LLMReviewEngine(
-        provider,
-        fetch_file=fetch_file,
-        resolve_symbol=resolve_symbol,
-        related_tests=related_tests,
-        sibling_sites=sibling_sites,
-    )
-    return engine, provider
 
 
 def build_review_context(
@@ -510,17 +512,11 @@ def run_local_review(
     base: str | None,
     working: bool,
     uncommitted: bool = False,
+    agent: ProviderClient | None = None,
 ) -> tuple[list[ReviewFinding], str]:
-    """Review the local git diff and RETURN the findings and summary.
+    """Return local findings and summary for the CLI or MCP, resetting profiling per run.
 
-    The one engine path behind every local review: the ``review`` command
-    prints what this returns, and the MCP server hands it to a coding agent.
-    Builds the provider straight from config/runtime (no token, no gateway) and
-    resets the profiler, so a long-lived caller measures each review alone.
-    A ``LocalGitError`` from building the context is converted here to a
-    ``click.ClickException``, so both callers (the ``review`` command and the
-    MCP tools) report the clean git message; every other failure propagates
-    for the caller to surface.
+    Git context errors become ClickExceptions. Other failures propagate to the caller.
     """
     profiler.reset()
     # Let ast-grep resolve a deferred symbol to its defining file by searching the
@@ -533,6 +529,7 @@ def run_local_review(
     engine, _provider = build_provider_engine(
         cfg,
         runtime,
+        agent=agent,
         fetch_file=lambda path: read_file(path),  # bound below, before the review starts
         resolve_symbol=resolve_symbol,
         related_tests=related_tests,
@@ -1198,9 +1195,9 @@ def config_cmd() -> None:
     """Manage the user-level config (set provider/model/api_base once, reuse everywhere)."""
 
 
-# Importing the commands module registers every command onto the groups above.
-# Done last so the logic functions the commands call are already defined.
+# Register commands after the groups and their callbacks are defined.
 from lgtmaybe.cli import commands as _commands  # noqa: E402,F401
+from lgtmaybe.cli import mcp_command as _mcp_command  # noqa: E402,F401
 
 __all__ = [
     "FAIL_ON_EXIT_CODE",

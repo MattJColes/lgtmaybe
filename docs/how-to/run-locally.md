@@ -4,6 +4,10 @@ description: Run lgtmaybe entirely on your own hardware with ollama, llama.cpp o
 
 # Run Locally
 
+For changes in a local repository, try [your coding agent](use-from-a-coding-agent-over-mcp.md)
+first if you already use one. Its provider receives the review input.
+For a review that stays on your machine, follow the CLI steps below.
+
 Run a model on your own machine to review a git diff without an API key or
 a hosted model. lgtmaybe prints the findings in your terminal.
 

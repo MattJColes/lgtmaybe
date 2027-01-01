@@ -1,0 +1,11 @@
+cli.mcp-server:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^build_server$' }
+  files: [src/lgtmaybe/cli/mcp_server.py]
+
+cli.agent-native:
+  rule:
+    kind: class_definition
+    has: { field: name, regex: '^AgentReview$' }
+  files: [src/lgtmaybe/cli/agent_native.py]

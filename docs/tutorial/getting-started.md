@@ -4,6 +4,9 @@ description: Run your first lgtmaybe review locally with ollama, with no API key
 
 # Getting Started with lgtmaybe
 
+Already use a coding agent? Start with [agent-native review](../how-to/use-from-a-coding-agent-over-mcp.md)
+to use your current provider. Follow this tutorial for a standalone CLI review.
+
 Run your first review in a git repository on your machine. The model runs
 locally with [ollama](https://ollama.com), so you need no API key, GitHub
 token or pull request.
