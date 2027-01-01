@@ -272,3 +272,20 @@ def test_a_hosted_review_reads_its_trusted_files_when_git_refuses_the_checkout(
 
     assert "tabs, never spaces" in prompts
     assert "the linked plan" in prompts
+
+
+def test_a_requested_path_differing_only_in_case_reaches_the_tracked_file(repo: Path) -> None:
+    """macOS volumes fold case while os.path.normcase does not; the tracked
+    file is still the one asked for."""
+    probe = repo / "CaseProbe.tmp"
+    probe.write_text("x", encoding="utf-8")
+    case_insensitive = (repo / "caseprobe.tmp").exists()
+    probe.unlink()
+    if not case_insensitive:
+        pytest.skip("case-sensitive filesystem")
+    _write(repo, "docs/Guide.md", "content\n")
+
+    visible = worktree.readable_filter(repo)
+
+    assert (repo / "docs/guide.md").exists()
+    assert visible((repo / "docs/guide.md").resolve())
