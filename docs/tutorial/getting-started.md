@@ -59,7 +59,7 @@ so the agent waits for each answer. For Pi, install `pi-subagents` with
 If you already have a rule that calls `review_changes`, replace it with
 [the new review instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review)
 to avoid running both reviews. See [setup and removal](../how-to/use-from-a-coding-agent-over-mcp.md#register-your-client)
-for manual setup or to undo the registration.
+for manual setup.
 
 Start a new session in the repository. Check that `lgtmaybe-native`
 offers `start_review`, `submit_review` and `cancel_review`. You can keep
@@ -97,6 +97,9 @@ subagent results. Restore multiplication in the practice example.
 
 You can stop here. To repeat this workflow after tests, see
 [the agent instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review).
+
+To disconnect a client later, use the same installation and client name.
+For example, run `lgtmaybe mcp uninstall codex` and restart Codex.
 
 ## Review with the Standalone CLI
 

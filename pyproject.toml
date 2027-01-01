@@ -9,6 +9,7 @@ authors = [{ name = "Matt Coles" }]
 dependencies = [
     "ast-grep-cli>=0.44.0",
     "click>=8.4.1",
+    "filelock>=4.3.3",
     "httpx>=0.28.1",
     # 1.101.0 corrected the bundled price map (69 output, 66 input, 37 cache-read
     # rates across 306 entries) and added per-entry `off_peak_pricing`, which

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import click
+from filelock import FileLock, Timeout
 
 _NAME = "lgtmaybe-native"
 _LENS = """---
@@ -169,26 +170,16 @@ def configure(client: str, *, remove: bool) -> None:
     try:
         if client == "opencode" and (path.suffix != ".json" or path.with_suffix(".jsonc").exists()):
             raise click.ClickException("Use manual setup for opencode.jsonc to preserve comments.")
-        with _exclusive_setup(path):
+        # The OS releases this lock even if setup exits without running cleanup.
+        lock = path.with_name(f".{path.name}.lgtmaybe.lock")
+        with FileLock(lock, timeout=0, fallback_to_soft=False):
             _configure(client, path, remove)
+    except Timeout as exc:
+        raise click.ClickException(
+            f"Setup in progress for {client}. Retry when it finishes."
+        ) from exc
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise click.ClickException(f"Could not configure {client} at {path}: {exc}") from exc
-
-
-@contextmanager
-def _exclusive_setup(path: Path) -> Iterator[None]:
-    # Serialize the read, server update and OMP reviewer rollback as one operation.
-    lock = path.with_name(f".{path.name}.lgtmaybe-lock")
-    try:
-        lock.mkdir(parents=True)
-    except FileExistsError as exc:
-        raise click.ClickException(
-            f"Setup in progress. Remove {lock} only if a previous setup was interrupted."
-        ) from exc
-    try:
-        yield
-    finally:
-        lock.rmdir()
 
 
 def _configure(client: str, path: Path, remove: bool) -> None:

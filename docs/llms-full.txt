@@ -213,7 +213,7 @@ so the agent waits for each answer. For Pi, install `pi-subagents` with
 If you already have a rule that calls `review_changes`, replace it with
 [the new review instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review)
 to avoid running both reviews. See [setup and removal](../how-to/use-from-a-coding-agent-over-mcp.md#register-your-client)
-for manual setup or to undo the registration.
+for manual setup.
 
 Start a new session in the repository. Check that `lgtmaybe-native`
 offers `start_review`, `submit_review` and `cancel_review`. You can keep
@@ -251,6 +251,9 @@ subagent results. Restore multiplication in the practice example.
 
 You can stop here. To repeat this workflow after tests, see
 [the agent instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review).
+
+To disconnect a client later, use the same installation and client name.
+For example, run `lgtmaybe mcp uninstall codex` and restart Codex.
 
 ## Review with the Standalone CLI
 
@@ -506,7 +509,10 @@ environment for both commands so they find the same settings.
 Start a new session and [try a review](#run-your-first-agent-native-review).
 To remove the registration, use the same installation of lgtmaybe and
 replace `install` with `uninstall`, for example `lgtmaybe mcp uninstall omp`.
-This also removes the blocking reviewer it created if you left it unchanged.
+For OMP, uninstall removes the blocking reviewer it created if you left it
+unchanged. It keeps an edited reviewer. Restart the client and check that
+`lgtmaybe-native` has disappeared from the server list. Remove any review
+instructions you added to `CLAUDE.md` or `AGENTS.md` yourself.
 
 If an existing entry differs, check the client config before retrying.
 For OpenCode with `opencode.jsonc`, merge the server entry by hand to keep
@@ -520,7 +526,10 @@ client uses API billing, this flag does not switch it to a subscription.
 lgtmaybe never reads your subscription token or calls a model provider
 in this mode.
 
-Run the command for your client from the Git repository you want to review.
+**Already ran `lgtmaybe mcp install`?** Skip the `mcp add` command.
+Use `mcp get` below to check the registration.
+
+For manual setup, run these commands from the repository you want to review.
 The name `lgtmaybe-native` lets you keep an existing provider server too.
 
 **Claude Code**
@@ -552,6 +561,10 @@ command. If you need to switch, [choose a provider and model](#choose-a-provider
 in the client. Each client chooses how to authenticate and which
 model to use for a subagent. A role with its own model can override the
 parent's choice. Check the child session if you need both to match.
+
+**Already ran `lgtmaybe mcp install`?** Skip the JSON examples and the
+OMP reviewer file below. For Pi, check [subagent support](#enable-pi-subagents).
+Then [try a review](#run-your-first-agent-native-review).
 
 **Oh My Pi (OMP) and Pi**
 
@@ -591,14 +604,14 @@ Return only the JSON object for the supplied schema.
 Ask OMP to use the `lens` agent via `task` with a fresh ID for each request.
 Check that each result says `completed` before OMP submits it.
 
-**Enable Pi subagents**
+### Enable Pi Subagents
 
 In Pi, install `pi-subagents` with
 `pi install npm:pi-subagents` if you need delegation. To expose the tools
 directly in Pi, add `"toolExposure": {"*": "direct"}` beside `"args"`.
 Ask Pi to run the reviewer with `async: false` so it waits for the answer.
 
-**OpenCode**
+### OpenCode
 
 Merge this entry into the `mcp` section of `opencode.json`.
 
@@ -936,6 +949,17 @@ prompt would break the client's connection. See
 [Review with a ChatGPT Subscription](review-with-a-chatgpt-subscription.md).
 
 ## Troubleshooting
+
+- **The CLI does not list `install`.** Check `lgtmaybe mcp --help` in the
+  shell you use for setup. [Upgrade your installation](../tutorial/getting-started.md#1-install-mcp-support)
+  to a version with the command, or use the manual setup above.
+- **Setup says "Setup in progress".** Wait for the other install or uninstall
+  to finish and retry. If you interrupted it, rerun the same command.
+  The operating system releases the lock when the process exits. Leave
+  the hidden `.lock` file in place.
+- **Setup says the existing entry differs.** Check which lgtmaybe executable
+  and client profile you used. Setup preserves customised entries. If you
+  moved the executable, update its path in the client settings.
 
 - **The client says the server failed to start.** Run the same command in a
   terminal. A missing extra or a broken config prints its reason and exits.
