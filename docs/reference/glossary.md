@@ -133,8 +133,9 @@ AWS, lgtmaybe's role needs only permission to call the model
 
 Reviewing only the commits pushed since the last completed review, instead of
 the whole pull request again. lgtmaybe finds where it left off from a
-[watermark](#watermark). It is on by default when you push new commits to a pull
-request in GitHub Actions or GitLab CI.
+[watermark](#watermark). It runs by default on follow-up pushes in GitHub Actions,
+GitLab CI, Gitea Actions and Forgejo Actions (including Codeberg).
+If lgtmaybe cannot verify the changes, it reviews the whole pull request.
 
 ## Lens
 
