@@ -413,6 +413,11 @@ def reverse_patch(head: str, patch: str) -> str | None:
     cursor = 0  # head lines consumed so far
     lines = patch.removesuffix("\n").split("\n")
     i = 0
+    # Which side's final line the patch says has no trailing newline. A marker
+    # after a "-" or context line is the old side; after a "+" is the new side.
+    old_no_newline = False
+    new_no_newline = False
+    last_mark = ""
     while i < len(lines):
         hunk = parse_hunk_header(lines[i])
         i += 1
@@ -433,8 +438,13 @@ def reverse_patch(head: str, patch: str) -> str | None:
             line = lines[i]
             i += 1
             if line.startswith("\\"):  # "\ No newline at end of file"
+                if last_mark in ("-", " "):
+                    old_no_newline = True
+                elif last_mark == "+":
+                    new_no_newline = True
                 continue
             mark, text = line[:1], line[1:]
+            last_mark = mark
             on_head = cursor < len(head_lines) and head_lines[cursor] == text
             if mark == "-" and old_left:
                 base.append(text)
@@ -449,5 +459,19 @@ def reverse_patch(head: str, patch: str) -> str | None:
                 new_left -= 1
             else:
                 return None
+        # A marker for the hunk's final line follows the last "content" line,
+        # where the counters are already zero and the loop above has stopped.
+        while i < len(lines) and lines[i].startswith("\\"):
+            if last_mark in ("-", " "):
+                old_no_newline = True
+            elif last_mark == "+":
+                new_no_newline = True
+            i += 1
     base.extend(head_lines[cursor:])
-    return "\n".join(base) + ("\n" if base and head.endswith("\n") else "")
+    if not base:
+        return ""
+    # The base ends with a newline unless the patch marked the old side's final
+    # line as unterminated. With no marker at all, the untouched tail decides:
+    # the last line was the same before and after.
+    newline = not old_no_newline and (head.endswith("\n") or new_no_newline)
+    return "\n".join(base) + ("\n" if newline else "")
