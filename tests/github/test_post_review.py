@@ -2117,3 +2117,33 @@ def test_rejected_new_head_inline_finding_remains_in_fresh_native_summary() -> N
     assert payload["commit_id"] == "b" * 40
     assert "Import order" in payload["body"]
     assert payload["comments"] == []
+
+
+@respx.mock
+def test_a_relative_next_link_is_resolved_against_the_response_url() -> None:
+    """RFC 8288 permits a relative Link target; httpx hands it back unresolved."""
+    page2_url = f"/repos/{REPO}/pulls/{PR_NUMBER}/reviews?page=2"
+    respx.route(method="POST", url="https://api.github.com/graphql").mock(
+        return_value=httpx.Response(
+            200, json={"data": {"viewer": {"login": "github-actions[bot]"}}}
+        )
+    )
+    respx.route(method="GET", url=REVIEWS_URL).mock(
+        side_effect=[
+            httpx.Response(200, json=[], headers={"Link": f'<{page2_url}>; rel="next"'}),
+            httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 7,
+                        "body": f"Old summary {MARKER}\n<!-- lgtmaybe-reviewed:abc123 -->",
+                        "user": {"login": "github-actions[bot]"},
+                    }
+                ],
+            ),
+        ]
+    )
+
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw.last_reviewed_sha() == "abc123"
