@@ -193,6 +193,25 @@ def _diff_refusal_reason(resp: httpx.Response) -> str:
     return f"{message.strip()} (HTTP 406 from {resp.request.url})"
 
 
+def _rate_limited(resp: httpx.Response) -> bool:
+    """Whether GitHub answered a request with a rate-limit signal."""
+    if resp.status_code == 429:
+        return True
+    if resp.status_code != 403:
+        return False
+    return bool(resp.headers.get("retry-after")) or (
+        resp.headers.get("x-ratelimit-remaining") == "0"
+    )
+
+
+def _retry_after(resp: httpx.Response) -> float:
+    """Seconds GitHub asked us to wait, best-effort (0 when unstated/unparsable)."""
+    try:
+        return float(resp.headers.get("retry-after", "0"))
+    except ValueError:
+        return 0.0
+
+
 class RestGitHubGateway:
     """GitHub REST adapter.
 
@@ -1235,8 +1254,11 @@ class RestGitHubGateway:
     def _get_file_content(self, path: str, ref: str) -> str | None:
         """Return the raw text of *path* at *ref*, or None if it can't be fetched.
 
-        Deleted/renamed-away files (404) and any other fetch error degrade to
-        None so the engine simply reviews the bare diff for that file.
+        Deleted/renamed-away files (404) and transient fetch errors degrade to
+        None so the engine simply reviews the bare diff for that file. A
+        rate-limited read (429, or 403 with the rate-limit headers) is retried
+        once honouring Retry-After; an auth failure (401/403) is raised rather
+        than silently reported as a missing file.
         """
         path = path.removeprefix("./")
         if not is_repository_path(path):
@@ -1246,16 +1268,32 @@ class RestGitHubGateway:
         # path and swallowing the `?ref=` query — a request that 404s and reads
         # exactly like a deleted file.
         url = f"{self._api}/contents/{quote(path)}?ref={ref}"
-        try:
-            resp = self._client.get(
-                url,
-                headers={**self._headers, "Accept": "application/vnd.github.v3.raw"},
-                timeout=_TIMEOUT,
-            )
-            resp.raise_for_status()
-        except httpx.HTTPError:
-            return None
-        return resp.text
+        for attempt in range(2):
+            try:
+                resp = self._client.get(
+                    url,
+                    headers={**self._headers, "Accept": "application/vnd.github.v3.raw"},
+                    timeout=_TIMEOUT,
+                )
+            except httpx.HTTPError:
+                return None
+            if resp.status_code == 404:
+                return None
+            if _rate_limited(resp) and attempt == 0:
+                time.sleep(min(_retry_after(resp), 60))
+                continue
+            if resp.status_code == 401 or (resp.status_code == 403 and not _rate_limited(resp)):
+                resp.raise_for_status()
+            if resp.is_error:
+                _log.warning(
+                    "reading %s at %s failed (%s); reviewing the diff without it",
+                    path,
+                    ref,
+                    resp.status_code,
+                )
+                return None
+            return resp.text
+        return None
 
     def _fetch_commit_subjects(self) -> list[str]:
         """First line of each commit message on the PR (the commit "name").
