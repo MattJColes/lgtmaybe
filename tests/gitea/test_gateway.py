@@ -267,6 +267,7 @@ class TestPostReview:
         listed = respx.get(f"{PR_URL}/reviews/5/comments").mock(
             return_value=httpx.Response(
                 200,
+                headers={"X-Total-Count": "50"},
                 json=[
                     *[{"body": "human comment"} for _ in range(49)],
                     {"body": f"old text\n<!-- lgtmaybe-finding:{already} -->"},
@@ -1466,3 +1467,64 @@ def test_partial_listing_cannot_establish_completion() -> None:
         ]
     )
     assert _gateway(httpx.Client()).last_reviewed_sha() is None
+
+
+class TestPagination:
+    @respx.mock
+    def test_conversation_comments_are_read_across_pages(self) -> None:
+        """Busy PRs exceed one page; a truncated list hides our overview comment."""
+        respx.get(f"{API}/issues/{PR_NUMBER}/comments").mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "3"},
+                    json=[
+                        {"id": 1, "body": "first", "user": {"login": "bot"}},
+                        {"id": 2, "body": "second", "user": {"login": "bot"}},
+                    ],
+                ),
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "3"},
+                    json=[{"id": 3, "body": "third", "user": {"login": "bot"}}],
+                ),
+            ]
+        )
+        gateway = _gateway(httpx.Client())
+
+        assert gateway.list_conversation_comments() == [
+            ("bot", "first"),
+            ("bot", "second"),
+            ("bot", "third"),
+        ]
+
+    @respx.mock
+    def test_own_review_comments_are_read_across_pages(self) -> None:
+        """A review with more comments than one page must not hide later finding ids."""
+        respx.get(f"{API}/user").mock(return_value=httpx.Response(200, json={"login": BOT}))
+        respx.get(f"{PR_URL}/reviews").mock(
+            return_value=httpx.Response(
+                200,
+                headers={"X-Total-Count": "1"},
+                json=[{"id": 7, "user": {"login": BOT}}],
+            )
+        )
+        respx.get(f"{PR_URL}/reviews/7/comments").mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "2"},
+                    json=[{"id": 1, "body": "first"}],
+                ),
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "2"},
+                    json=[{"id": 2, "body": "second"}],
+                ),
+            ]
+        )
+        gateway = _gateway(httpx.Client())
+
+        comments = gateway._own_review_comments()
+
+        assert [c["body"] for c in comments] == ["first", "second"]
