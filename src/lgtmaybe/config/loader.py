@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import ValidationError
 
 from lgtmaybe.config import store
 from lgtmaybe.core.models import ReviewConfig
@@ -26,6 +27,17 @@ from lgtmaybe.core.models import ReviewConfig
 # a different configuration surface (the Action's inputs, GitLab CI) swap this
 # line for their own via ``ProviderNotConfigured.message``.
 LOCAL_SETUP_HINT = "run `lgtmaybe config init`, or pass `--provider`/`--model`."
+
+
+def format_validation_error(exc: ValidationError) -> str:
+    """Field and reason only: pydantic's own text echoes the input value, and a
+    config file may hold a key whose value must never reach output."""
+    parts = []
+    for error in exc.errors():
+        where = ".".join(str(part) for part in error["loc"])
+        # A model-level validator has no field to name, so the message stands alone.
+        parts.append(f"{where}: {error['msg']}" if where else error["msg"])
+    return "; ".join(parts)
 
 
 class ProviderNotConfigured(ValueError):
@@ -110,7 +122,10 @@ def load_config(
     if missing:
         raise ProviderNotConfigured(missing)
 
-    cfg = ReviewConfig.model_validate(merged)
+    try:
+        cfg = ReviewConfig.model_validate(merged)
+    except ValidationError as exc:
+        raise ValueError(format_validation_error(exc)) from exc
     from_file = file_data.get("api_base") and not cli_inputs.get("api_base")
     if vet_file_api_base is not None and from_file:
         vet_file_api_base(cfg, user_data.get("api_base"))
