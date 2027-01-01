@@ -369,6 +369,12 @@ class TestOllama:
         config = resolve_credentials(Provider.ollama)
         assert "localhost" in (config.api_base or "")
 
+    def test_ollama_reads_ollama_api_base_from_the_environment(self, monkeypatch) -> None:
+        """The env var is a supported endpoint; the default must not override it."""
+        monkeypatch.setenv("OLLAMA_API_BASE", "http://gpu-box:11434")
+        config = resolve_credentials(Provider.ollama)
+        assert config.api_base == "http://gpu-box:11434"
+
 
 _GCP_ENV_VARS = (
     "GOOGLE_APPLICATION_CREDENTIALS",
