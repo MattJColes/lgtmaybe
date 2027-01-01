@@ -463,3 +463,44 @@ def test_findings_from_a_retry_are_ordinary_findings() -> None:
     assert isinstance(findings[0], ReviewFinding)
     assert findings[0].severity is Severity.high
     assert findings[0].category, "stamped with its originating lens, like any other"
+
+
+def _reasoning_bound() -> ProviderTruncated:
+    return ProviderTruncated(
+        "response hit the 32768-token `max_tokens` ceiling",
+        text="",
+        reasoning_tokens=32100,
+        output_tokens=32768,
+        input_tokens=6281,
+    )
+
+
+class _RetryTruncatesWithThinking(RecoveringFakeProvider):
+    """Prose under the schema; the schema-less retry truncates reasoning-bound,
+    and the adapter would happily step the effort down or turn it off."""
+
+    def lower_reasoning_effort(self) -> dict[str, Any] | None:
+        return {"reasoning_effort": "low"}
+
+    def disable_reasoning(self) -> dict[str, Any] | None:
+        return {"reasoning_effort": "none"}
+
+    def complete(self, messages, model, **opts):  # type: ignore[override]
+        self.calls.append({"messages": messages, "model": model, "opts": opts})
+        if _is_repair(messages):
+            return ProviderResult(text="still prose, sorry", input_tokens=5, output_tokens=5)
+        if opts.get("response_format") is None:
+            raise _reasoning_bound()
+        return ProviderResult(text="prose, always prose", input_tokens=50, output_tokens=20)
+
+
+def test_the_schema_less_retry_does_not_cascade_into_effort_retries() -> None:
+    """`recover=False` marks a call that may not start another recovery; the
+    lower-effort ladder and its reasoning-off step must respect it."""
+    provider = _RetryTruncatesWithThinking()
+
+    with pytest.raises(ReviewIncompleteError):
+        LLMReviewEngine(provider).review(_CTX, _cfg())
+
+    assert len(_lens_calls(provider)) == 2
+    assert all(c["opts"].get("reasoning_effort") is None for c in provider.calls)

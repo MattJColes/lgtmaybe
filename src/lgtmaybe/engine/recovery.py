@@ -443,6 +443,11 @@ class _Ladder:
                 completed = completed + raised
                 if raised_reason is None:
                     return completed, None
+            if not recover:
+                # This call IS a recovery (schema-less retry, raised ceiling,
+                # fallback) and may not start another: stepping it down could
+                # cascade two more full-diff calls beyond the one-attempt bound.
+                return completed, exhausted
             retried, retry_reason = self._retry_lower_effort(
                 messages, response_format, batch_num, lens, exhausted, run, on_oversized
             )
