@@ -246,7 +246,9 @@ def find_existing_overview(
         return "the PR description"
     for author, body in comments:
         if _DIAGRAM_FENCE.search(body):
-            return f"a comment by `{author}`" if author else "a comment"
+            # Host-supplied: Azure returns a user-controlled display name, so
+            # escape it as an inert code span rather than interpolating it raw.
+            return f"a comment by {code_span(author)}" if author else "a comment"
     return None
 
 
