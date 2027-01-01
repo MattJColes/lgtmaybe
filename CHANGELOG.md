@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.16.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.15.0...lgtmaybe-v4.16.0) (2027-01-01)
+
+
+### Features
+
+* **mcp:** register lgtmaybe-reviewer for Hermes, DeepSeek Harness and Antigravity ([#1157](https://github.com/MattJColes/lgtmaybe/issues/1157)) ([608c1e6](https://github.com/MattJColes/lgtmaybe/commit/608c1e62ef77a3ddfdff872e6a5161b46855dc5e))
+* **mcp:** register reviews for ZCode, Zed, VS Code and WebStorm ([#1159](https://github.com/MattJColes/lgtmaybe/issues/1159)) ([eedc8b9](https://github.com/MattJColes/lgtmaybe/commit/eedc8b9aa5ef3b13757104c44712595acde7115e))
+
+
+### Bug Fixes
+
+* **mcp:** keep review tools out of OMP lens subagents ([#1160](https://github.com/MattJColes/lgtmaybe/issues/1160)) ([bb8e8a7](https://github.com/MattJColes/lgtmaybe/commit/bb8e8a7847b151136b2fe1c207d347e52fc0386d))
+
 ## [4.15.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.14.0...lgtmaybe-v4.15.0) (2027-01-01)
 
 
