@@ -83,24 +83,22 @@ def _read(path: Path) -> dict[str, Any]:
     return data
 
 
+def _external_client(path: Path) -> bool:
+    cwd = Path.cwd()
+    if not path.is_absolute() or path.parent.resolve() == cwd:
+        return False
+    resolved = path.resolve()
+    return not any(
+        (root / ".git").exists() and (path.is_relative_to(root) or resolved.is_relative_to(root))
+        for root in (cwd, *cwd.parents)
+    )
+
+
 def _client_command(client: str, command: list[str], remove: bool) -> None:
     scope = ["--scope", "user"] if client == "claude" else []
     action = "remove" if remove else "add"
     executable = shutil.which(client)
-    cwd = Path.cwd()
-    repo = next((p for p in (cwd, *cwd.parents) if (p / ".git").exists()), None)
-    if (
-        not executable
-        or not Path(executable).is_absolute()
-        or Path(executable).parent.resolve() == cwd
-        or (
-            repo
-            and (
-                Path(executable).is_relative_to(repo)
-                or Path(executable).resolve().is_relative_to(repo)
-            )
-        )
-    ):
+    if not executable or not _external_client(Path(executable)):
         raise click.ClickException(f"Install {client} in a directory on PATH outside this folder.")
     args = [executable, "mcp", action, *scope, _NAME]
     if not remove:

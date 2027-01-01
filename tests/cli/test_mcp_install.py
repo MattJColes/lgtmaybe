@@ -240,10 +240,13 @@ def test_omp_failed_reviewer_write_leaves_no_partial_file(home, monkeypatch):
     assert not any(p.is_file() for p in home.rglob("*"))
 
 
-def test_rejects_project_client_on_path(home, monkeypatch):
+@pytest.mark.parametrize("nested", [True, False])
+def test_rejects_project_client_on_path(home, monkeypatch, nested):
     repo = home / "repo"
     (repo / ".git").mkdir(parents=True)
     (repo / "src").mkdir()
+    if nested:
+        (repo / "src/.git").touch()
     monkeypatch.chdir(repo / "src")
     monkeypatch.setattr(shutil, "which", lambda name: str(repo / "bin" / name))
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unexpected launch"))
@@ -301,3 +304,11 @@ def test_omp_profile(home, monkeypatch):
     result = CliRunner().invoke(main, ["mcp", "install", "omp"])
     assert result.exit_code == 0, result.output
     assert (home / ".custom/profiles/work/agent/agents/lens.md").exists()
+
+
+@pytest.mark.parametrize("variable", ["PI_CONFIG_DIR", "PI_PROFILE", "OMP_PROFILE"])
+def test_invalid_omp_paths_leave_home_untouched(home, monkeypatch, variable):
+    monkeypatch.setenv(variable, "../outside")
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1
+    assert not list(home.iterdir())
