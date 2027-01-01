@@ -566,6 +566,7 @@ class LLMReviewEngine:
             and failed_calls == total_calls
             and not all_findings
             and not prepared.scan_findings
+            and not co_change
         ):
             # The most common error, not the last — see _build_notices.
             detail = Counter(errors).most_common(1)[0][0] if errors else "no usable output"
