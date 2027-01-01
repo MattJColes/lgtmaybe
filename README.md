@@ -3,7 +3,7 @@
 </p>
 
 lgtmaybe reviews your Git diff in a terminal or posts inline comments and a
-summary on **GitHub, GitLab, Gitea, Forgejo (preview) and Azure DevOps**.
+summary on **GitHub, GitLab, Gitea, Forgejo and Azure DevOps**.
 Each [finding](docs/reference/glossary.md#finding) describes one issue.
 
 [Try a local review](#quick-start-local-no-api-key) · [Set up CI](#where-it-posts) · [Choose a provider](#providers) · [Full documentation](https://lgtmaybe.coles.codes/)
