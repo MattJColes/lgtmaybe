@@ -120,8 +120,10 @@ def _remove_lens(reviewer: Path | None) -> None:
 
 
 @contextmanager
-def _stage(path: Path, content: str) -> Iterator[Path]:
-    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+def _stage(path: Path, content: str, *, newline: str | None = None) -> Iterator[Path]:
+    tmp = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline=newline, dir=path.parent, delete=False
+    )
     staged = Path(tmp.name)
     try:
         with tmp:
@@ -216,7 +218,9 @@ def _yaml_config(client: str, path: Path, remove: bool) -> bool:
     yaml.preserve_quotes = True
     try:
         text = (original or b"").decode("utf-8")
-        data = yaml.load(text)
+        # YAML retains CRLF in comments, so translate newlines only once on write.
+        newline = "\r\n" if "\r\n" in text else "\n"
+        data = yaml.load(text.replace("\r\n", "\n"))
         if data is None and text.strip():
             raise click.ClickException(f"Expected a YAML document in {path}.")
         entry = _registration(client, _command())
@@ -251,7 +255,7 @@ def _yaml_config(client: str, path: Path, remove: bool) -> bool:
         yaml.dump(data, output)
     except YAMLError as exc:
         raise click.ClickException(f"Could not safely edit YAML in {path}.") from exc
-    with _stage(path, output.getvalue()) as staged:
+    with _stage(path, output.getvalue(), newline=newline) as staged:
         if (path.read_bytes() if path.exists() else None) != original:
             raise click.ClickException(f"{path} changed during setup. Retry the command.")
         staged.replace(path)

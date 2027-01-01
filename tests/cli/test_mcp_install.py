@@ -352,7 +352,8 @@ CliRunner().invoke(main, ["mcp", "install", "pi"])
 
 
 @pytest.mark.parametrize("client", ["hermes", "dsh"])
-def test_yaml_client_lifecycle(home, monkeypatch, client):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_yaml_client_lifecycle(home, monkeypatch, client, newline):
     import yaml
 
     root = home / "custom settings"
@@ -364,7 +365,8 @@ def test_yaml_client_lifecycle(home, monkeypatch, client):
         if client == "hermes"
         else "- id: other\n  config: {value: keep}\n"
     ) + "# keep comments\n"
-    file.write_text(original, encoding="utf-8")
+    before = original.replace("\n", newline).encode("utf-8")
+    file.write_bytes(before)
     runner = CliRunner()
     for _ in range(2):
         result = runner.invoke(main, ["mcp", "install"], input=client + "\n")
@@ -385,7 +387,7 @@ def test_yaml_client_lifecycle(home, monkeypatch, client):
     for _ in range(2):
         result = runner.invoke(main, ["mcp", "uninstall", client])
         assert result.exit_code == 0, result.output
-        assert file.read_text(encoding="utf-8") == original
+        assert file.read_bytes() == before
 
 
 @pytest.mark.parametrize(
