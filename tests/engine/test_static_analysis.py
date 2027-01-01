@@ -1503,3 +1503,22 @@ def test_findings_are_relativised_under_a_symlinked_temp_dir(monkeypatch, tmp_pa
     findings = run_static_analysis(FILES, _cfg(tools=[StaticAnalysisTool.ruff]))
 
     assert [f.path for f in findings] == ["src/app.py"]
+
+
+def test_an_unwritable_corpus_path_is_skipped_not_fatal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path the OS refuses (e.g. a Windows device name) must degrade to no
+    hints for that file, never fail the review."""
+    original = Path.write_text
+
+    def refuse_aux(self: Path, *args: object, **kwargs: object) -> int:
+        if self.name == "aux.py":
+            raise OSError("reserved device name")
+        return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", refuse_aux)
+
+    written = write_corpus(tmp_path, {"aux.py": "x = 1\n", "src/app.py": "y = 2\n"})
+
+    assert written == ["src/app.py"]

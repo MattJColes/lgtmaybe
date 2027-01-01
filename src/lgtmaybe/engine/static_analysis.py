@@ -513,8 +513,18 @@ def write_corpus(root: Path, file_contents: dict[str, str]) -> list[str]:
             _log.info("withholding tool config from the corpus", extra={"path": path})
             continue
         target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            # A PR-authored path this OS cannot create (a Windows device name,
+            # an over-long name) must degrade to no hints for that file, never
+            # fail the review.
+            _log.warning(
+                "skipping static-analysis path that could not be written",
+                extra={"path": path, "error": str(exc)[:200]},
+            )
+            continue
         written.append(path)
     return written
 
