@@ -5384,3 +5384,11 @@ def test_malformed_summary_template_falls_back_instead_of_crashing() -> None:
     _findings, summary = engine.review(_CTX_WITH_CONTENT, cfg)
 
     assert "provider ollama · model llama3" in summary
+
+
+def test_a_single_parameter_arrow_redeclaration_is_rejected() -> None:
+    """tree-sitter tolerates early errors; `x => { const x = 1 }` is a SyntaxError."""
+    from lgtmaybe.engine._syntax import checked_tree
+
+    assert checked_tree("javascript", b"const f = x => { const x = 1; return x; };") is None
+    assert checked_tree("javascript", b"const f = (x) => { const x = 1; return x; };") is None
