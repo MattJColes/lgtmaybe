@@ -68,6 +68,19 @@ def test_running_ollama_is_detected_with_its_pulled_models() -> None:
     assert "2 models" in found[0].reason
 
 
+def test_ollama_api_base_in_env_is_the_probed_endpoint() -> None:
+    probed: list[str] = []
+
+    def probe(base: str) -> tuple[str, ...]:
+        probed.append(base)
+        return ("m",)
+
+    found = _detect({"OLLAMA_API_BASE": "http://gpu-box:11434"}, probe_ollama=probe)
+
+    assert probed == ["http://gpu-box:11434"]
+    assert found[0].api_base == "http://gpu-box:11434"
+
+
 def test_azure_endpoint_in_env_is_detected_with_its_base() -> None:
     found = _detect({"AZURE_API_BASE": "https://res.openai.azure.com"})
 

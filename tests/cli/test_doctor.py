@@ -186,6 +186,19 @@ def test_api_key_in_the_environment_resolves(
     assert "sk-test-value" not in result.output
 
 
+def test_lgtmaybe_api_key_override_resolves_like_review_does(
+    home: Path, monkeypatch: pytest.MonkeyPatch, no_model_call: None
+) -> None:
+    """`review --api-key` reads LGTMAYBE_API_KEY; doctor must accept it too."""
+    _configured(home, provider="openai", model="gpt-5.5")
+    monkeypatch.setenv("LGTMAYBE_API_KEY", "sk-override")
+
+    result = CliRunner().invoke(main, ["doctor"])
+
+    assert result.exit_code == 0, result.output
+    assert "sk-override" not in result.output
+
+
 def test_unreachable_api_base_is_named(
     home: Path, monkeypatch: pytest.MonkeyPatch, no_model_call: None
 ) -> None:

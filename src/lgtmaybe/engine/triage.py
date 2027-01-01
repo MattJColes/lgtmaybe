@@ -26,6 +26,7 @@ from lgtmaybe.core.models import ReviewConfig
 from lgtmaybe.core.ports import ProviderClient
 from lgtmaybe.core.schemas import TriageResult
 
+from .compress import count_tokens
 from .injection import neutralise
 from .parse import parse_structured
 from .profiling import timed_complete
@@ -69,6 +70,10 @@ _MAX_SKIPPABLE_LINES = 200
 # Triage is a cheap skim, so each candidate file's patch is truncated before
 # prompting — enough to recognise formatting-only churn, not a deep read.
 _MAX_PATCH_LINES = 80
+
+# Room for the verdict instruction, the per-file headings and token estimation
+# slack on top of the system prompt.
+_TRIAGE_OVERHEAD = 200
 
 _TRIAGE_SYSTEM = """\
 You are a fast pull-request triage filter deciding which changed files need a deep code \
@@ -165,12 +170,23 @@ def _ask_triage(
     provider: ProviderClient,
 ) -> dict[str, tuple[bool, int]] | None:
     """One triage completion over *candidates*; ``{path: (review, risk)}`` or None."""
-    blocks = []
+    # Fit the candidates inside the request budget. A file left out of the
+    # prompt gets no verdict and defaults to "review" below, the safe direction.
+    budget = cfg.batching.max_input_tokens - count_tokens(_TRIAGE_SYSTEM) - _TRIAGE_OVERHEAD
+    blocks: list[str] = []
+    used = 0
     for path, patch in candidates:
         lines = patch.splitlines()
         if len(lines) > _MAX_PATCH_LINES:
             lines = [*lines[:_MAX_PATCH_LINES], f"… [{len(lines) - _MAX_PATCH_LINES} more lines]"]
-        blocks.append(f"### {path}\n" + "\n".join(lines))
+        block = f"### {path}\n" + "\n".join(lines)
+        cost = count_tokens(block)
+        if used + cost > budget:
+            break
+        blocks.append(block)
+        used += cost
+    if not blocks:
+        return None
     # The patches are already redacted with the diff; neutralise marker forgery
     # so triage content can't fake the diff/intent/hints blocks either.
     user = neutralise("\n\n".join(blocks)) + "\n\nReturn the triage verdict JSON object."

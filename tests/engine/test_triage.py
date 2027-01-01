@@ -351,3 +351,24 @@ def test_a_finding_mode_scan_hit_escalates_past_triage(monkeypatch) -> None:  # 
     )
 
     assert [(f.path, f.line) for f in findings] == [("docs/readme.md", 2)]
+
+
+def test_the_triage_prompt_stays_inside_the_input_budget() -> None:
+    """Many candidate files must be trimmed to the request budget; the files
+    left out default to 'review', the safe direction."""
+    from lgtmaybe.engine.compress import count_tokens
+    from lgtmaybe.engine.triage import _TRIAGE_SYSTEM
+
+    provider = FakeProvider(findings=[])
+    patch = "@@ -1 +1,81 @@\n" + "".join(f"+line_{n} = {n}\n" for n in range(80))
+    candidates = [(f"src/mod_{i}.py", patch) for i in range(100)]
+
+    reviewed, skipped = triage_files(
+        candidates, [], _cfg(triage_model="cheap", max_input_tokens=2000), provider
+    )
+
+    assert provider.calls, "a triage call spoke"
+    messages = provider.calls[0]["messages"]
+    total = count_tokens(_TRIAGE_SYSTEM) + count_tokens(messages[-1]["content"])
+    assert total <= 2000
+    assert len(reviewed) + len(skipped) == len(candidates)

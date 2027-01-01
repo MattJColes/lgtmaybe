@@ -162,15 +162,16 @@ def detect(
     if chatgpt_probe(env):
         found.append(Detection(Provider.chatgpt, "ChatGPT sign-in from 'lgtmaybe login chatgpt'"))
 
-    models = probe(DEFAULT_OLLAMA_BASE)
+    ollama_base = env.get("OLLAMA_API_BASE") or DEFAULT_OLLAMA_BASE
+    models = probe(ollama_base)
     if models is not None:
         count = f"{len(models)} model{'' if len(models) == 1 else 's'} pulled"
         found.append(
             Detection(
                 Provider.ollama,
-                f"ollama running at {DEFAULT_OLLAMA_BASE} ({count})",
+                f"ollama running at {ollama_base} ({count})",
                 models=models,
-                api_base=DEFAULT_OLLAMA_BASE,
+                api_base=ollama_base,
             )
         )
 

@@ -3214,3 +3214,12 @@ def test_the_grounding_block_including_wrapper_and_headers_fits_its_budget() -> 
 
     assert block
     assert count_tokens(block) <= budget
+
+
+def test_a_deferral_row_without_keep_is_kept_and_asks_for_its_files() -> None:
+    from lgtmaybe.engine.reflect import _parse_verdicts
+
+    verdicts = _parse_verdicts('{"verdicts": [{"index": 0, "needs": ["other.py"]}]}')
+
+    assert verdicts[0].needs == ("other.py",)
+    assert verdicts[0].keep is True

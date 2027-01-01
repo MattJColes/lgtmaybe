@@ -369,9 +369,10 @@ def _build_notices(state: _NoticeState) -> list[str]:
             state.unbatched_hints_dropped,
             lambda count: (
                 f"🧰 {count} static-analysis hint{_plural(count)} skipped: "
-                f"{_plural(count, 'it is', 'they are')} on dependency lockfiles or manifests "
-                "the diff does not show, and no security or correctness review call ran to "
-                "read them. Add `security` to `categories`, or set the tool to `finding` in "
+                f"{_plural(count, 'it is', 'they are')} on files no review call read "
+                "(lockfiles, manifests or files the cap or triage dropped), and no "
+                "security or correctness review call ran to read them. Add `security` "
+                "to `categories`, or set the tool to `finding` in "
                 "`static_analysis.tool_mode` to post them directly."
             ),
         ),
@@ -421,7 +422,7 @@ def _summary_line(
                 stack=stack_segment,
                 temperature=temperature,
             )
-        except (KeyError, IndexError, ValueError) as exc:
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
             _log.warning(
                 "summary_template failed to format — using the default",
                 extra={"error": str(exc)},

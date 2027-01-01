@@ -17,6 +17,7 @@ Nothing here prints a credential: the credential check reports the resolver's ow
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -151,7 +152,13 @@ def _credentials(cfg: ReviewConfig) -> tuple[Check, str | None]:
     worth probing: a provider can read it from its own environment variable.
     """
     try:
-        auth = resolve_credentials(cfg.provider, api_base=cfg.api_base)
+        # The review commands accept this generic override via --api-key; doctor
+        # must read it too or it fails a setup review accepts.
+        auth = resolve_credentials(
+            cfg.provider,
+            api_key=os.environ.get("LGTMAYBE_API_KEY"),
+            api_base=cfg.api_base,
+        )
     except ValueError as exc:  # The resolver's contract: its message is the report.
         return Check(False, f"credentials: {exc}"), cfg.api_base
     # Bedrock hands its chain to the AWS SDK, which resolves at call time, so
