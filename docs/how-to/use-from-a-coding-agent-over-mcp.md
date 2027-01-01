@@ -24,6 +24,7 @@ output (stdio).
 ## Contents
 
 - [Install the MCP Extra](#install-the-mcp-extra)
+- [Register Your Client](#register-your-client)
 - [Use Your Claude Code or Codex Plan](#use-your-claude-code-or-codex-plan)
 - [Use Oh My Pi, Pi or OpenCode](#use-oh-my-pi-pi-or-opencode)
 - [Choose a Provider and Model](#choose-a-provider-and-model)
@@ -51,6 +52,34 @@ instead of the standalone executable, which omits the SDK.
 ```bash
 pip install 'lgtmaybe[mcp]'
 ```
+
+## Register Your Client
+
+Run `lgtmaybe mcp install` and select a client. To skip the prompt, use
+one command from this table.
+
+| Client | Register for your user account |
+| --- | --- |
+| Claude Code | `lgtmaybe mcp install claude` |
+| Codex | `lgtmaybe mcp install codex` |
+| Oh My Pi | `lgtmaybe mcp install omp` |
+| Pi | `lgtmaybe mcp install pi` |
+| OpenCode | `lgtmaybe mcp install opencode` |
+
+Claude Code and Codex use their own CLI, so put that command on your PATH.
+For the other clients the installer updates the user JSON file. It adds a
+blocking `lens` reviewer for OMP. For Pi, [enable subagents](#use-oh-my-pi-pi-or-opencode)
+if needed. The installer leaves your model, credentials and agent
+instructions alone.
+
+Start a new session and [try a review](#run-your-first-agent-native-review).
+To remove the registration, use the same installation of lgtmaybe and
+replace `install` with `uninstall`, for example `lgtmaybe mcp uninstall omp`.
+This also removes the blocking reviewer it created if you left it unchanged.
+
+If an existing entry differs, check the client config before retrying.
+For OpenCode with `opencode.jsonc`, merge the server entry by hand to keep
+your comments. The next sections show manual setup if you need it.
 
 ## Use Your Claude Code or Codex Plan
 

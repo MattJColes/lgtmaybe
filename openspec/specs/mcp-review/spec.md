@@ -75,3 +75,18 @@ model credentials or call a model backend. Only one review runs per server.
 #### Scenario: Abandoned review
 - **WHEN** the client calls `cancel_review`, disconnects or leaves a task unanswered for ten minutes
 - **THEN** the server releases the review and refuses any later answer to that task
+
+### Requirement: Register agent-native reviews
+
+`lgtmaybe mcp install [client]` SHALL register the agent-native server for
+the user and prompt for the client when omitted. It MUST preserve unrelated
+settings and reject conflicting registrations.
+<!-- anchor: cli.mcp-install -->
+
+#### Scenario: Install twice
+- **WHEN** a user installs twice for claude, codex, omp, pi or opencode
+- **THEN** one lgtmaybe-native entry starts the server without provider flags
+
+#### Scenario: Remove the OMP registration
+- **WHEN** the user runs `lgtmaybe mcp uninstall omp`
+- **THEN** remove the registration and the unchanged blocking reviewer created by install

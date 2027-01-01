@@ -9,3 +9,9 @@ cli.agent-native:
     kind: class_definition
     has: { field: name, regex: '^AgentReview$' }
   files: [src/lgtmaybe/cli/agent_native.py]
+
+cli.mcp-install:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^configure$' }
+  files: [src/lgtmaybe/cli/mcp_install.py]
