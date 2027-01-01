@@ -144,3 +144,10 @@ def test_plain_line_carries_no_control_characters() -> None:
     out = PlainFormatter().format(record)
 
     assert out == "lgtmaybe: dropped a[2Jb (title=c]0;ownedde)"
+
+
+def test_redact_secrets_scrubs_registered_values_outside_logging() -> None:
+    from lgtmaybe.core.logging import redact_secrets, register_secret
+
+    register_secret("sk-outside-log-456")
+    assert "sk-outside-log-456" not in redact_secrets("bad key: sk-outside-log-456")

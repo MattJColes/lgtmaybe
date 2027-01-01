@@ -45,6 +45,7 @@ from lgtmaybe.cli import doctor as doctor_module
 from lgtmaybe.cli.shadow import ShadowCheck
 from lgtmaybe.config import detect, provenance, store
 from lgtmaybe.config.loader import LOCAL_SETUP_HINT, ProviderNotConfigured, load_config
+from lgtmaybe.core.logging import redact_secrets
 from lgtmaybe.core.models import Provider, RequestConfig, ReviewConfig, ReviewPreset, Severity
 from lgtmaybe.core.ports import ProviderTruncated
 from lgtmaybe.providers import federation
@@ -118,7 +119,7 @@ def _load_cfg(
     except ProviderNotConfigured as exc:
         raise click.ClickException(exc.message(setup_hint)) from exc
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
 
 
 def _load_local_cfg(
@@ -745,7 +746,7 @@ def login(service: str) -> None:
     try:
         path = chatgpt.login()
     except chatgpt.ChatGPTLoginError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     click.echo(f"Signed in to ChatGPT. Token stored at {path}")
     click.echo("Review with: lgtmaybe review --provider chatgpt --model gpt-5.5")
 
@@ -785,7 +786,7 @@ def _federate_or_fail() -> None:
     try:
         updates = federation.federate_ci_credentials(os.environ)
     except federation.FederationError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     os.environ.update(updates)
 
 
@@ -942,7 +943,7 @@ def config_show(defaults: bool) -> None:
         resolved = provenance.resolve(config_path=source.resolve(), user_config_path=user_config)
     except ValueError as exc:
         # Same handling as doctor: a file that will not parse is reported, not raised.
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     origins = {
         provenance.REPO_LAYER: f"repo {source}",
         provenance.USER_LAYER: f"user {user_config}",
@@ -1024,7 +1025,7 @@ def config_get(key: str) -> None:
     try:
         value = store.get_key(key)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     if value is not None:
         click.echo(str(value))
 
@@ -1037,7 +1038,7 @@ def config_set(key: str, value: str) -> None:
     try:
         coerced = store.set_key(key, value)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     click.echo(f"{key} = {coerced}")
     if store.is_advanced(key):
         click.echo(f"note: {key} is an advanced knob; see {store.CONFIG_REFERENCE_URL}")
@@ -1178,7 +1179,7 @@ def doctor(ctx: click.Context) -> None:
     except ValueError as exc:
         # A file that will not parse is the answer to "why doesn't it work", so
         # it is reported like one rather than raised as a traceback.
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     click.echo("lgtmaybe doctor")
     click.echo("")
     click.echo("Config")

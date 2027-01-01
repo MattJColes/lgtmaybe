@@ -40,6 +40,11 @@ def _redact(text: str) -> str:
     return text
 
 
+def redact_secrets(text: str) -> str:
+    """Redact registered secrets from text that bypasses the log formatters."""
+    return _redact(text)
+
+
 def _redact_value(value: Any) -> Any:
     return _redact(value) if isinstance(value, str) else value
 

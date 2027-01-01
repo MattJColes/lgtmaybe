@@ -35,7 +35,7 @@ from lgtmaybe.cli.shadow import ShadowCheck, run_shadow_checks
 from lgtmaybe.core.comment import neutralise_comments
 from lgtmaybe.core.forge import GHES_UNSUPPORTED, Forge, PRLocator, token_env_vars
 from lgtmaybe.core.forge import parse_pr_url as locate_pr
-from lgtmaybe.core.logging import get_logger, register_secret
+from lgtmaybe.core.logging import get_logger, redact_secrets, register_secret
 from lgtmaybe.core.models import (
     PRContext,
     Provider,
@@ -545,7 +545,7 @@ def run_local_review(
     except LocalGitError as exc:
         # Converted at this seam so both callers of this function (the review
         # command and the MCP tools) report the clean message, not a prefix.
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     # An empty diff has nothing to review: no model call, and never a 👍 LGTM.
     # Checked after the provider is built so a config error still surfaces first.
     if (nothing := _no_local_changes(ctx, base=base, uncommitted=uncommitted)) is not None:
@@ -590,7 +590,7 @@ def execute_local_review(
                 status = "partial" if INCOMPLETE_MARKER in summary else "completed"
                 audit.emit("run_finished", status=status)
     except Exception as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
 
     # json and sarif carry findings only, so the summary that says a lens or the
     # dependency scan failed would otherwise be lost; stderr keeps stdout parseable.
@@ -664,7 +664,7 @@ def execute_local_diagram(
         _engine, provider = build_provider_engine(cfg, runtime)
         body = build_overview(ctx, cfg, provider)
     except Exception as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
 
     click.echo(strip_control_characters(flatten_details(body)))
 
@@ -674,7 +674,7 @@ def _local_context(*, base: str | None, working: bool, uncommitted: bool) -> PRC
     try:
         return local_pr_context(base=base, working=working, uncommitted=uncommitted)
     except Exception as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
 
 
 def _no_local_changes(ctx: PRContext, *, base: str | None, uncommitted: bool) -> str | None:
@@ -711,7 +711,7 @@ def _build_context_or_fail(
     try:
         return build_review_context(cfg, runtime)
     except Exception as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(redact_secrets(str(exc))) from exc
 
 
 def execute_review(
@@ -767,7 +767,7 @@ def execute_review(
         return
     except Exception as exc:
         _post_failure(github, exc)
-        raise click.ClickException(f"review failed: {exc}") from exc
+        raise click.ClickException(f"review failed: {redact_secrets(str(exc))}") from exc
 
     if runtime.profile:
         click.echo(profiler.render())
@@ -831,7 +831,7 @@ def execute_comment(event: dict[str, Any], cfg: ReviewConfig, runtime: RuntimeOp
         return
     except Exception as exc:
         _post_failure(github, exc)
-        raise click.ClickException(f"/{parsed.name} failed: {exc}") from exc
+        raise click.ClickException(f"/{parsed.name} failed: {redact_secrets(str(exc))}") from exc
 
 
 def _post_skipped(github: ReviewGateway, exc: DiffUnavailable) -> None:
@@ -858,7 +858,7 @@ def _post_skipped(github: ReviewGateway, exc: DiffUnavailable) -> None:
 def _post_failure(github: ReviewGateway, exc: Exception) -> None:
     """Post a short failure notice to the PR; never raise from here."""
     # An error can quote PR content, which must not open one of our markers.
-    reason = neutralise_comments(str(exc))
+    reason = neutralise_comments(redact_secrets(str(exc)))
     # Name the version: unlike the summary line this notice carries no model,
     # so without it a failure report says nothing about what was running.
     _post_notice(github, f"⚠️ lgtmaybe review failed: {reason}\n\n_lgtmaybe {package_version()}_")
