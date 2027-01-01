@@ -539,6 +539,8 @@ class RestGitHubGateway:
         inline, demoted, broad = self._partition_findings(findings, commentable)
         comments = [comment for comment, _finding in inline]
 
+        existing = self._find_existing_review_entry()
+
         def build_body(demoted_findings: list[ReviewFinding]) -> str:
             # A watermark is only ever the one appended below, so any in the
             # content is stripped rather than left for a reader to take as ours.
@@ -552,14 +554,22 @@ class RestGitHubGateway:
                 _REVIEWED_DIFF_MARKER,
             )
             body = f"{content}\n\n{self._marker}"
-            if reviewed_sha:
-                body += f"\n{reviewed_marker(reviewed_sha)}"
-                if submission.diff_fingerprint:
-                    body += f"\n{reviewed_diff_marker(submission.diff_fingerprint)}"
+            # The update edits the existing review in place, so an unmarked post
+            # (an incomplete run) keeps the head the last completed run recorded
+            # instead of erasing it: those commits were reviewed, and nothing
+            # since was. Same carry-forward as GitLab and Gitea.
+            watermark = reviewed_sha
+            fingerprint = submission.diff_fingerprint
+            if watermark is None and existing is not None:
+                watermark = last_match(_REVIEWED_MARKER, existing[1])
+                fingerprint = last_match(_REVIEWED_DIFF_MARKER, existing[1]) if watermark else None
+            if watermark:
+                body += f"\n{reviewed_marker(watermark)}"
+                if fingerprint:
+                    body += f"\n{reviewed_diff_marker(fingerprint)}"
             return body
 
         body = build_body(demoted)
-        existing = self._find_existing_review_entry()
 
         reviews_url = f"{self._pr_api}/reviews"
 

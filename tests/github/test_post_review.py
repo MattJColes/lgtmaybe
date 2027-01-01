@@ -2076,7 +2076,11 @@ def test_incomplete_new_head_does_not_create_a_complete_native_summary() -> None
 
     gateway.post_review(submission([], "<!-- lgtmaybe-incomplete -->"))
 
-    assert "lgtmaybe-reviewed:" not in json.loads(update.calls[0].request.content)["body"]
+    # No new head is stamped by an incomplete run, and the prior watermark is
+    # carried forward rather than erased by the in-place edit.
+    body = json.loads(update.calls[0].request.content)["body"]
+    assert f"lgtmaybe-reviewed:{'a' * 40}" in body
+    assert "lgtmaybe-reviewed:new" not in body
     assert not create.called
 
 
