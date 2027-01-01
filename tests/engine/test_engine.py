@@ -5349,3 +5349,25 @@ def test_a_quoted_file_name_is_reviewed_and_anchored_under_its_own_name() -> Non
     findings, _ = LLMReviewEngine(provider).review(ctx, make_cfg())
 
     assert [(f.path, f.line, f.anchored) for f in findings] == [(path, 4, True)]
+
+
+def test_anchor_quoted_from_the_neutralised_diff_still_snaps() -> None:
+    """`neutralise` hyphenates the underscore of a marker-family token before
+    the model sees the diff, so its anchor quotes the hyphenated form. That
+    anchor must still match the real changed line."""
+    line = 'DIFF_START, DIFF_END = _markers("DIFF")'
+    diff = f"diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -0,0 +1 @@\n+{line}\n"
+    ctx = _snap_ctx().model_copy(update={"diff": diff, "changed_files": ["m.py"]})
+    finding = ReviewFinding(
+        path="m.py",
+        line=1,
+        severity=Severity.high,
+        title="bug",
+        body="x",
+        anchor='DIFF-START, DIFF-END = _markers("DIFF")',
+    )
+
+    findings, _ = LLMReviewEngine(_provider_for([finding])).review(ctx, _snap_cfg())
+
+    assert [f.anchored for f in findings] == [True]
+    assert [f.line for f in findings] == [1]
