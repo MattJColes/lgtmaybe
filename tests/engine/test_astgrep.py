@@ -129,8 +129,25 @@ def test_symbol_rule_yaml_unchanged_by_the_shared_table() -> None:
         assert sorted(_LANGS[language].kinds) == sorted(old_kinds)
         if _LANGS[language].named_extra:
             # Python ORs in module/class-level constants, whose name is on
-            # `left`; the `name`-field branch is still the old rule.
-            assert "field: name, regex: ^foo$" in rule_yaml(language, old_kinds, "foo")
+            # `left`; pin the whole rule so a mis-indented alternative fails.
+            assert rule_yaml(language, old_kinds, "foo") == (
+                "id: lgtmaybe-find-def\n"
+                "language: python\n"
+                "rule:\n"
+                "  any:\n"
+                "    - all:\n"
+                "        - any: [{kind: function_definition}, {kind: class_definition}]\n"
+                "        - has: {field: name, regex: ^foo$, stopBy: end}\n"
+                "    - kind: assignment\n"
+                "      has: {field: left, kind: identifier, regex: ^foo$}\n"
+                "      inside:\n"
+                "        kind: expression_statement\n"
+                "        inside:\n"
+                "          any:\n"
+                "            - {kind: module}\n"
+                "            - kind: block\n"
+                "              inside: {kind: class_definition}\n"
+            )
             continue
         assert _sorted_kinds(rule_yaml(language, _LANGS[language].kinds, "foo")) == _sorted_kinds(
             _old_symbol_rule(language, old_kinds, "foo")
