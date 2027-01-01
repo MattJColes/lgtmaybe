@@ -53,8 +53,8 @@ You can also name the client directly. For example, run
 `vscode` and `webstorm`.
 
 The installer registers `lgtmaybe-reviewer` for your user account. It keeps
-your current provider and model. For Oh My Pi it adds a blocking reviewer,
-so the agent waits for each answer. For Pi, install `pi-subagents` with
+your current provider and model. In Oh My Pi, the parent waits for each
+`lens` reviewer and the reviewer has no MCP access. For Pi, install `pi-subagents` with
 `pi install npm:pi-subagents` if you need delegation.
 
 If you already have a rule that calls `review_changes`, replace it with
@@ -76,7 +76,9 @@ change a line that calculates an invoice total from
 Review my uncommitted changes with lgtmaybe-reviewer. Leave files alone.
 Call start_review with mode "uncommitted" and preset "fast".
 For each pending task, give its messages and response_schema to a fresh
-read-only subagent using the session model. Wait for its JSON answer.
+read-only subagent using the session model. Only the parent calls review
+tools. Each subagent returns JSON without calling tools or delegating.
+Wait for its answer, including during reflection.
 Call submit_review with that answer and the matching task_id.
 Repeat until complete. Show the findings, summary and incomplete flag.
 If you cannot delegate, call cancel_review and tell me why.

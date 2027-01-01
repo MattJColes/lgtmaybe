@@ -638,8 +638,7 @@ def test_agent_native_review_without_provider(tmp_path, monkeypatch) -> None:
             "user.email=test@example.org",
             "commit",
             "--no-gpg-sign",
-            "-m",
-            "base",
+            "--message=base",
         ],
         check=True,
     )
@@ -653,6 +652,7 @@ def test_agent_native_review_without_provider(tmp_path, monkeypatch) -> None:
         async with Client(server, read_timeout_seconds=30) as client:
             tools = {t.name: t for t in (await client.list_tools()).tools}
             assert set(tools) == {"start_review", "submit_review", "cancel_review"}
+            assert "Only the parent" in tools["start_review"].description
             assert "inherit the current session" in tools["start_review"].description
             args = {"mode": "uncommitted", "min_severity": "high"}
             empty = await client.call_tool("start_review", args)
