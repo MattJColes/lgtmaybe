@@ -596,16 +596,6 @@ class RestGitHubGateway:
             existing is not None and reviewed_sha is not None and existing[2] != reviewed_sha
         )
         if existing is not None and not new_commit:
-            # Update the existing review body (inline comments cannot be changed
-            # through this endpoint, but the summary is updated).
-            update_url = f"{reviews_url}/{existing[0]}"
-            resp = self._client.put(
-                update_url,
-                headers=self._json_headers,
-                json={"body": body},
-                timeout=_TIMEOUT,
-            )
-            resp.raise_for_status()
             # The review-update endpoint can't add inline comments, so post the
             # NEW findings (fingerprints not already on the PR) as individual
             # review comments — otherwise a re-run's fresh findings would only
@@ -614,15 +604,16 @@ class RestGitHubGateway:
             # PR's current head: an incomplete run stamps no watermark, but the
             # findings its successful calls produced are real and still belong
             # inline — anchoring them to nothing silently dropped them (#443).
+            # Posted BEFORE the body edit: a failed comment then leaves the old
+            # summary untouched instead of half-replacing it.
             rejected = self._post_new_inline_comments(inline, reviewed_sha or self._anchor_sha())
-            if rejected:
-                resp = self._client.put(
-                    update_url,
-                    headers=self._json_headers,
-                    json={"body": build_body([*demoted, *rejected])},
-                    timeout=_TIMEOUT,
-                )
-                resp.raise_for_status()
+            resp = self._client.put(
+                f"{reviews_url}/{existing[0]}",
+                headers=self._json_headers,
+                json={"body": build_body([*demoted, *rejected])},
+                timeout=_TIMEOUT,
+            )
+            resp.raise_for_status()
         else:
             # A first post, or a completed review at a new commit: a fresh native
             # review, which (unlike the update endpoint) carries inline comments —

@@ -2147,3 +2147,35 @@ def test_a_relative_next_link_is_resolved_against_the_response_url() -> None:
     gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
 
     assert gw.last_reviewed_sha() == "abc1234"
+
+
+@respx.mock
+def test_a_failed_inline_comment_leaves_the_existing_summary_untouched() -> None:
+    """Comments post before the body edit, so a comment failure does not leave
+    a replaced summary missing the finding it was about to attach."""
+    existing = [
+        {
+            "id": 99,
+            "body": f"Old summary {MARKER}",
+            "commit_id": "headsha123",
+            "user": {"login": "github-actions[bot]"},
+        }
+    ]
+    respx.route(method="GET", url=REVIEWS_URL).mock(return_value=httpx.Response(200, json=existing))
+    put = respx.route(method="PUT", url=f"{REVIEWS_URL}/99").mock(
+        return_value=httpx.Response(200, json={"id": 99})
+    )
+    respx.route(method="GET", url=REVIEW_COMMENTS_URL + "?per_page=100").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+    respx.route(method="POST", url=REVIEW_COMMENTS_URL).mock(
+        return_value=httpx.Response(500, json={"message": "boom"})
+    )
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    with pytest.raises(httpx.HTTPStatusError):
+        gw.post_review(
+            submission(FINDINGS, "1 finding", diff=SAMPLE_DIFF, completed_sha="headsha123")
+        )
+
+    assert not put.called
