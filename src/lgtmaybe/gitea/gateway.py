@@ -24,10 +24,8 @@ switch on the GitHub one:
    changed. A server without the endpoint (Forgejo, older Gitea) answers 404 and
    the comments stay open.
 
-Also deliberately absent: incremental review (older compare APIs return only
-commit metadata)
-and base-branch checkout for symbol resolution. Both are optional capabilities,
-so the CLI simply runs a full review without them.
+Incremental review checks commit ancestry before comparing the two pinned
+trees. Base-branch checkout for symbol resolution remains unavailable.
 """
 
 from __future__ import annotations
@@ -43,13 +41,18 @@ import httpx
 from lgtmaybe.core.comment import (
     DESCRIBE_MARKER_FAMILY,
     DIAGRAM_MARKER_FAMILY,
+    DIAGRAMMED_MARKER,
+    REVIEWED_MARKER,
     current_finding_keys,
+    diagrammed_marker,
     finding_keys,
     marker,
     partition_findings,
     render_broad,
     render_demoted,
     render_inline_body,
+    reviewed_marker,
+    strip_markers,
     unposted,
 )
 from lgtmaybe.core.diff import (
@@ -213,10 +216,7 @@ class GiteaGateway:
         every inline comment it made last time. Last, our comments whose finding
         is now fixed are resolved, after everything else posted.
 
-        No watermark is written, since incremental review is not offered. The
-        submission's ``completed_sha`` is the gate for resolve-on-fix instead: a
-        partial run or a failure notice is missing findings, not reporting them
-        fixed, so neither may resolve a comment.
+        A partial run keeps the prior watermark and resolves nothing.
         """
         findings, summary, diff = submission.findings, submission.summary, submission.diff
         if diff is None and findings:
@@ -248,12 +248,15 @@ class GiteaGateway:
             resp.raise_for_status()
 
         body = f"{summary}{render_demoted(demoted)}{render_broad(broad)}\n\n{self._marker}"
-        self._upsert_comment(body, self._marker)
+        self._upsert_comment(body, self._marker, submission.completed_sha)
         if resolving:
+            if submission.incremental_scope is not None:
+                comments = [c for c in comments if c.get("path") in submission.incremental_scope]
             self._resolve_fixed_comments(findings, comments)
 
     def post_issue_comment(self, body: str) -> None:
-        """Post a standalone comment to the PR conversation."""
+        """A standalone reply must never stamp a completed review."""
+        body = strip_markers(strip_markers(body, REVIEWED_MARKER), DIAGRAMMED_MARKER)
         resp = self._client.post(
             f"{self._issue_api}/comments",
             headers=self._headers,
@@ -277,12 +280,25 @@ class GiteaGateway:
         self._upsert_comment(f"{body}\n\n{self._describe_marker}", self._describe_marker)
 
     def post_diagram_comment(self, body: str, *, completed_sha: str | None = None) -> None:
-        """Upsert the change diagram in its own marker family.
+        """Stamp the overview only after it completes."""
+        self._upsert_comment(
+            f"{body}\n\n{self._diagram_marker}", self._diagram_marker, completed_sha
+        )
 
-        ``completed_sha`` is accepted and ignored: it exists to drive incremental
-        review, which this adapter does not offer.
-        """
-        self._upsert_comment(f"{body}\n\n{self._diagram_marker}", self._diagram_marker)
+    def last_reviewed_sha(self) -> str | None:
+        return self.last_completed_sha(diagram_required=False)
+
+    def last_completed_sha(self, *, diagram_required: bool) -> str | None:
+        """A required overview can lag behind the summary after a failed run."""
+        try:
+            summary_id, reviewed = self._find_comment(self._marker)
+            if not diagram_required or summary_id is None:
+                return reviewed
+            _, diagrammed = self._find_comment(self._diagram_marker)
+            return diagrammed
+        except (httpx.HTTPError, ValueError) as exc:
+            _log.info("reading completion failed — full review: %s", exc)
+            return None
 
     def list_conversation_comments(self) -> list[tuple[str, str]]:
         """Every PR conversation comment as ``(author, body)``, oldest first."""
@@ -564,9 +580,19 @@ class GiteaGateway:
             return False
         return line_changed(before, after, line)
 
-    def _upsert_comment(self, body: str, family: str) -> None:
-        """Edit our previous comment in this marker family, or post a new one."""
-        existing_id = self._find_comment(family)
+    def _upsert_comment(self, body: str, family: str, completed_sha: str | None = None) -> None:
+        """Carry the previous stamp forward on a partial or manual update."""
+        existing_id, previous = self._find_comment(family)
+        if family != self._describe_marker:
+            pattern, stamp = (
+                (REVIEWED_MARKER, reviewed_marker)
+                if family == self._marker
+                else (DIAGRAMMED_MARKER, diagrammed_marker)
+            )
+            body = strip_markers(body, pattern)
+            sha = completed_sha or previous
+            if sha:
+                body += f"\n{stamp(sha)}"
         if existing_id is not None:
             resp = self._client.patch(
                 f"{self._api}/issues/comments/{existing_id}",
@@ -583,17 +609,17 @@ class GiteaGateway:
             )
         resp.raise_for_status()
 
-    def _find_comment(self, family: str) -> int | None:
-        """The id of our existing comment in ``family``, or None.
-
-        Ours means written by the posting identity — a stranger's comment that
-        carries our marker is never edited (it would 403, or worse, succeed).
-        """
-        for comment in self._list(f"{self._issue_api}/comments"):
-            if family in (comment.get("body") or "") and self._is_ours(comment):
-                comment_id = comment.get("id")
-                return int(comment_id) if comment_id is not None else None
-        return None
+    def _find_comment(self, family: str) -> tuple[int | None, str | None]:
+        """Only the footer after our own marker can stamp a completed head."""
+        pattern = DIAGRAMMED_MARKER if family == self._diagram_marker else REVIEWED_MARKER
+        for comment in self._paginate(f"{self._issue_api}/comments"):
+            _, marker_text, footer = (comment.get("body") or "").rpartition(family)
+            if not marker_text or comment.get("id") is None or not self._is_ours(comment):
+                continue
+            match = pattern.fullmatch(footer.strip())
+            if not footer.strip() or match:
+                return int(comment["id"]), match[1] if match else None
+        return None, None
 
     def _comparison(
         self, base: str, head: str, merge_base: str, count: int | None
@@ -609,34 +635,64 @@ class GiteaGateway:
             # Older servers ignore output=diff. A rename can be two tree paths.
             if not merge_base:
                 raise RuntimeError("Gitea comparison requires the PR merge base")
-            before, after = self._tree(merge_base), self._tree(head)
-            paths = sorted(
-                path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
-            )
-            shas = {
-                tree[path][0]
-                for path in paths
-                for tree in (before, after)
-                if path in tree and tree[path][1] != "160000"
-            }
-            with ThreadPoolExecutor(max_workers=_CONTENT_FETCH_WORKERS) as pool:
-                blobs = dict(zip(shas, pool.map(self._blob, shas), strict=True))
-            return [
-                (path, self._patch(path, before.get(path), after.get(path), blobs))
-                for path in paths
-            ]
+            return self._tree_patches(merge_base, head)
 
         patches = split_by_file(response.text, None)
         if count is not None and len(patches) != count:
             raise RuntimeError("Gitea comparison is incomplete: changed file count mismatch")
         return patches
 
+    def compare_diff(self, base_sha: str, head_sha: str) -> str | None:
+        """Only a complete linear push can safely narrow the review."""
+        try:
+            data = self._get_json(
+                f"{self._api}/compare/{base_sha}...{head_sha}?files=false&verification=false"
+            )
+            commits = data["commits"]
+            if not commits or len(commits) != data["total_commits"]:
+                raise ValueError("incomplete commit list")
+            parents: dict[str, str] = {}
+            for commit in commits:
+                (parent,) = commit["parents"]
+                sha, parent_sha = commit["sha"], parent["sha"]
+                if not isinstance(sha, str) or not isinstance(parent_sha, str) or sha in parents:
+                    raise ValueError("invalid or duplicate commit")
+                parents[sha] = parent_sha
+            current = head_sha
+            while current != base_sha:
+                current = parents.pop(current)
+            if parents:
+                raise ValueError("unexpected commits outside the push")
+            return "".join(patch for _, patch in self._tree_patches(base_sha, head_sha))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            _log.info("incremental comparison failed — full review: %s", exc)
+            return None
+
+    def _tree_patches(self, base: str, head: str) -> list[tuple[str, str]]:
+        before, after = self._tree(base), self._tree(head)
+        paths = sorted(
+            path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
+        )
+        shas = {
+            tree[path][0]
+            for path in paths
+            for tree in (before, after)
+            if path in tree and tree[path][1] != "160000"
+        }
+        with ThreadPoolExecutor(max_workers=_CONTENT_FETCH_WORKERS) as pool:
+            blobs = dict(zip(shas, pool.map(self._blob, shas), strict=True))
+        return [
+            (path, self._patch(path, before.get(path), after.get(path), blobs)) for path in paths
+        ]
+
     def _tree(self, commit: str) -> dict[str, tuple[str, str]]:
         files: dict[str, tuple[str, str]] = {}
         page = 1
         while True:
             data = self._get_json(f"{self._api}/git/trees/{commit}?recursive=true&page={page}")
-            entries = data.get("tree") or []
+            entries = data["tree"]
+            if not isinstance(entries, list):
+                raise RuntimeError("Gitea tree is incomplete")
             for entry in entries:
                 path = entry["path"]
                 if not path or has_unsafe_path_chars(path) or path in files:

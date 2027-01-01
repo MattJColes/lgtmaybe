@@ -102,11 +102,16 @@ Gitea's workflow `if:` cannot read the commenter's role the way GitHub's
 permission API. Anyone else's command is ignored with a log line, exits
 successfully, and makes no model call.
 
+On a push, [incremental review](../reference/glossary.md#incremental-review) compares
+the last completed commit with the new head. lgtmaybe checks that each commit
+leads back to the previous one, then compares both file trees. A merge, a
+rewritten history or an incomplete comparison triggers a full review. Use
+`/review full` to request one. A `fail_on` gate always checks the whole PR.
+
 These are unavailable on Gitea, and lgtmaybe skips them rather than failing:
 
 | Not available | Why | What happens instead |
 |---|---|---|
-| Incremental review | Older servers return only comparison metadata. Full reviews use the merge-base and head trees on those servers | Every run is a full review |
 | Resolve-on-fix before Gitea 1.26 | The resolve-comment endpoint arrived in 1.26 | Fixed findings' comments stay open |
 | 👎 feedback (`learn_feedback`) | Not implemented in the Gitea adapter | A downvoted finding can be posted again on a later run |
 | Symbol resolution | No base-branch clone in the Gitea adapter | Reflection judges cross-file findings without the symbol's definition |

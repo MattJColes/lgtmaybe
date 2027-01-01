@@ -2088,11 +2088,16 @@ Gitea's workflow `if:` cannot read the commenter's role the way GitHub's
 permission API. Anyone else's command is ignored with a log line, exits
 successfully, and makes no model call.
 
+On a push, [incremental review](../reference/glossary.md#incremental-review) compares
+the last completed commit with the new head. lgtmaybe checks that each commit
+leads back to the previous one, then compares both file trees. A merge, a
+rewritten history or an incomplete comparison triggers a full review. Use
+`/review full` to request one. A `fail_on` gate always checks the whole PR.
+
 These are unavailable on Gitea, and lgtmaybe skips them rather than failing:
 
 | Not available | Why | What happens instead |
 |---|---|---|
-| Incremental review | Older servers return only comparison metadata. Full reviews use the merge-base and head trees on those servers | Every run is a full review |
 | Resolve-on-fix before Gitea 1.26 | The resolve-comment endpoint arrived in 1.26 | Fixed findings' comments stay open |
 | 👎 feedback (`learn_feedback`) | Not implemented in the Gitea adapter | A downvoted finding can be posted again on a later run |
 | Symbol resolution | No base-branch clone in the Gitea adapter | Reflection judges cross-file findings without the symbol's definition |
@@ -2325,9 +2330,11 @@ Forgejo supports [lenses](../reference/glossary.md#lens),
 and static analysis. You can also use labels, the change overview, the
 `fail_on` gate and slash commands with a dedicated token.
 
-As on [Gitea](review-on-gitea.md#what-works-and-what-does-not), you cannot use
-[incremental review](../reference/glossary.md#incremental-review), 👎 feedback
-or symbol resolution.
+On Forgejo and Codeberg, pushes use the same
+[incremental review](../reference/glossary.md#incremental-review) as Gitea.
+If the server cannot verify the changes since the last completed review,
+lgtmaybe reviews the whole PR. The two-push test runs on Forgejo 11 and 17.
+You cannot use 👎 feedback or symbol resolution.
 
 **Close fixed threads by hand.** Gitea 1.26 and later can resolve comments
 automatically. Forgejo's web page can mark a review conversation resolved, but its API
@@ -5283,7 +5290,7 @@ Action input: `spec_review`.
 
 ### incremental
 
-Commit-scoped review on GitHub, also called
+Commit-scoped review on GitHub, GitLab, Gitea, Forgejo and Codeberg, also called
 [incremental review](../reference/glossary.md#incremental-review). On a re-run, lgtmaybe reads a
 hidden [watermark](../reference/glossary.md#watermark) from its own summary comment. The watermark
 is the [head SHA](../reference/glossary.md#head-sha) its last completed review covered. lgtmaybe then
@@ -13000,8 +13007,8 @@ feature at all.
 | `SupportsLabels` | ✅ | ✅ | ✅ | not yet |
 | `SupportsChecks`: check run / commit status | ✅ | ✅ | ✅ | not yet |
 | `SupportsThreadResolution`: auto-resolve a fixed finding | ✅ GraphQL | ✅ REST | ✗ no API | not yet |
-| `SupportsIncremental`: review only new commits | ✅ | ✅ | ✗ no compare diff | not yet |
-| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | not yet | ✗ no compare diff | not yet |
+| `SupportsIncremental`: review only new commits | ✅ | ✅ | ✅ | not yet |
+| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | not yet | not yet | not yet |
 | `SupportsScanManifests`: fetch dependency manifests for scanning | ✅ | ✅ | ✅ | ✅ |
 | `SupportsPermissions`: only writers run slash commands | ✅ | ✗ no slash commands | ✅ | ✗ no slash commands |
 | `SupportsFeedback`: learn from 👎 reactions | ✅ | ✅ award emoji | ✗ | not yet |

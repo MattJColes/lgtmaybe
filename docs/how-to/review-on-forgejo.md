@@ -165,9 +165,11 @@ Forgejo supports [lenses](../reference/glossary.md#lens),
 and static analysis. You can also use labels, the change overview, the
 `fail_on` gate and slash commands with a dedicated token.
 
-As on [Gitea](review-on-gitea.md#what-works-and-what-does-not), you cannot use
-[incremental review](../reference/glossary.md#incremental-review), 👎 feedback
-or symbol resolution.
+On Forgejo and Codeberg, pushes use the same
+[incremental review](../reference/glossary.md#incremental-review) as Gitea.
+If the server cannot verify the changes since the last completed review,
+lgtmaybe reviews the whole PR. The two-push test runs on Forgejo 11 and 17.
+You cannot use 👎 feedback or symbol resolution.
 
 **Close fixed threads by hand.** Gitea 1.26 and later can resolve comments
 automatically. Forgejo's web page can mark a review conversation resolved, but its API
