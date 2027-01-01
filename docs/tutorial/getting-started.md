@@ -23,26 +23,37 @@ including code from your repository.
 
 ### 1. Install MCP Support
 
-With Python 3.11 or later, run:
+**Already use the CLI?** Run `lgtmaybe mcp --help`. If it lists
+`--agent-native` and you installed with Homebrew, go straight to
+[connecting your agent](#2-connect-your-agent). Homebrew includes MCP
+support. You can keep your existing CLI settings.
 
-```bash
-pip install 'lgtmaybe[mcp]'
-lgtmaybe mcp --help
-```
+| Your install | What to run |
+| --- | --- |
+| Older Homebrew version | `brew update && brew upgrade MattJColes/tap/lgtmaybe` |
+| New Homebrew install | Follow the [Homebrew steps](../how-to/install-the-cli.md#install-on-macos-homebrew). |
+| Python 3.11 or later, new or existing install | `pip install --upgrade 'lgtmaybe[mcp]'` |
+| Windows standalone executable | Use the Python install above for MCP. |
 
-Check that the help lists `--agent-native`. The
-[Homebrew package](../how-to/install-the-cli.md#install-on-macos-homebrew)
-includes MCP support. On Windows, use pip for MCP.
+Check `lgtmaybe mcp --help` again after upgrading. You need a version
+that lists `--agent-native`. The coding agent starts the server for you.
+You can skip `lgtmaybe config init` and the model download.
 
 ### 2. Connect Your Agent
 
-In the repository, run the command for your client.
+In the repository, run the command for your client once. The name
+`lgtmaybe-native` lets you keep an existing `lgtmaybe` server. If you
+already have a rule that calls `review_changes`, replace that rule with
+[the new review instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review)
+to avoid running both reviews.
 
 **Claude Code**
 
 ```bash
 claude mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
 ```
+
+To use the server across all projects, add `--scope user` after `mcp add` instead.
 
 **Codex**
 
