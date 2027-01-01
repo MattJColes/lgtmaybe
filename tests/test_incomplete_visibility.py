@@ -162,6 +162,20 @@ def test_total_failure_notice_is_visible() -> None:
     assert "provider quota exhausted" in github.comments[0]
 
 
+def test_failure_notice_redacts_registered_secrets() -> None:
+    """A provider 401 can echo the key; the notice is posted to everyone on the PR."""
+    from lgtmaybe.core.logging import register_secret
+
+    register_secret("sk-super-secret-123")
+    github = FakeGitHub(_CTX)
+
+    _post_failure(github, RuntimeError("Incorrect API key provided: sk-super-secret-123"))
+
+    assert github.comments, "a failed review must be visible on the PR"
+    assert "sk-super-secret-123" not in github.comments[0]
+    assert "REDACTED" in github.comments[0]
+
+
 def test_failure_notice_names_the_version() -> None:
     """The failure notice is the post most likely to start a bug report, and
     it names no model — so the version is the only handle it can carry."""

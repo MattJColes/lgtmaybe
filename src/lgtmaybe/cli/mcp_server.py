@@ -36,6 +36,7 @@ from pydantic import Field
 from lgtmaybe import cli
 from lgtmaybe.cli.agent_native import AgentReview
 from lgtmaybe.cli.render import findings_payload, render_findings, strip_hidden_markers
+from lgtmaybe.core.logging import redact_secrets
 from lgtmaybe.core.models import ReviewConfig, ReviewFinding
 from lgtmaybe.core.version import package_version
 from lgtmaybe.engine import INCOMPLETE_MARKER, request_interrupt
@@ -190,7 +191,7 @@ class LocalReviewTools:
             try:
                 self._active.submit(task_id, answer)
             except ValueError as exc:
-                raise ReviewToolError(str(exc)) from exc
+                raise ReviewToolError(redact_secrets(str(exc))) from exc
             return self._advance(self._active)
 
     def _advance(self, review: AgentReview) -> dict[str, Any]:
@@ -289,7 +290,7 @@ def build_server(tools: LocalReviewTools) -> MCPServer:
         try:
             return call()
         except ReviewToolError as exc:
-            raise ToolError(str(exc)) from exc
+            raise ToolError(redact_secrets(str(exc))) from exc
 
     if tools.agent_native:
 
