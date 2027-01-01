@@ -633,3 +633,37 @@ def test_a_rate_limited_file_read_is_retried_once() -> None:
     gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
 
     assert gw._get_file_content("src/app.py", "abc123") == "value = 1\n"
+
+
+@respx.mock
+def test_a_second_rate_limited_read_degrades_instead_of_raising() -> None:
+    _contents_route("src/app.py").mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "0"}),
+            httpx.Response(429, headers={"Retry-After": "0"}),
+        ]
+    )
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw._get_file_content("src/app.py", "abc123") is None
+
+
+@respx.mock
+def test_a_403_rate_limit_is_retried_too() -> None:
+    _contents_route("src/app.py").mock(
+        side_effect=[
+            httpx.Response(403, headers={"X-RateLimit-Remaining": "0", "Retry-After": "0"}),
+            httpx.Response(200, text="value = 1\n"),
+        ]
+    )
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw._get_file_content("src/app.py", "abc123") == "value = 1\n"
+
+
+@respx.mock
+def test_a_5xx_file_read_degrades_to_none() -> None:
+    _contents_route("src/app.py").mock(return_value=httpx.Response(500))
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw._get_file_content("src/app.py", "abc123") is None

@@ -1280,7 +1280,9 @@ class RestGitHubGateway:
             if resp.status_code == 404:
                 return None
             if _rate_limited(resp) and attempt == 0:
-                time.sleep(min(_retry_after(resp), 60))
+                # One bounded retry: a file read is best-effort context, so a
+                # long Retry-After blocks a fan-out worker for no guarantee.
+                time.sleep(min(_retry_after(resp), 5))
                 continue
             if resp.status_code == 401 or (resp.status_code == 403 and not _rate_limited(resp)):
                 resp.raise_for_status()
