@@ -1449,6 +1449,7 @@ bedrock = [
 ]
 mcp = [
     { name = "mcp" },
+    { name = "ruamel-yaml" },
 ]
 static-analysis = [
     { name = "bandit" },
@@ -1474,6 +1475,7 @@ dev = [
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pytest" },
     { name = "respx" },
+    { name = "ruamel-yaml" },
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
@@ -1500,6 +1502,7 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'static-analysis'", specifier = ">=1.11" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "ruamel-yaml", marker = "extra == 'mcp'", specifier = ">=0.17.40" },
     { name = "ruff", marker = "extra == 'static-analysis'", specifier = ">=0.5" },
     { name = "semgrep", marker = "extra == 'static-analysis'", specifier = ">=1.60" },
     { name = "tenacity", specifier = ">=9.2.1" },
@@ -1524,6 +1527,7 @@ dev = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },
     { name = "pytest", specifier = ">=8" },
     { name = "respx", specifier = ">=0.23.1" },
+    { name = "ruamel-yaml", specifier = ">=0.17.40" },
     { name = "ruff", specifier = ">=0.5" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260518" },
 ]

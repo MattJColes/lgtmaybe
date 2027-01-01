@@ -81,6 +81,7 @@ static-analysis = [
 # against the 2.x API (`MCPServer`; 1.x called it `FastMCP`), hence the floor.
 mcp = [
     "mcp>=2.3,<3",
+    "ruamel.yaml>=0.17.40",
 ]
 
 [project.scripts]
@@ -104,6 +105,7 @@ dev = [
     # The `mcp` extra, so the MCP server's in-process and stdio round-trip
     # tests run in the CI gate rather than skipping.
     "mcp>=2.3,<3",
+    "ruamel.yaml>=0.17.40",
     "pytest>=8",
     "ruff>=0.5",
     "mypy>=1.10",

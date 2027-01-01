@@ -26,6 +26,8 @@ def home(tmp_path, monkeypatch):
         "OPENCODE_CONFIG_DIR",
         "CLAUDE_CONFIG_DIR",
         "CODEX_HOME",
+        "HERMES_HOME",
+        "DSH_HOME",
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(sys, "argv", [str(tmp_path / "bin" / "lgtmaybe")])
@@ -36,6 +38,7 @@ def home(tmp_path, monkeypatch):
     ("client", "location", "key"),
     [
         ("pi", ".pi/agent/mcp.json", "mcpServers"),
+        ("antigravity", ".gemini/config/mcp_config.json", "mcpServers"),
         ("omp", ".omp/agent/mcp.json", "mcpServers"),
         ("opencode", ".config/opencode/opencode.json", "mcp"),
     ],
@@ -49,7 +52,7 @@ def test_install_repeat_and_remove(home, client, location, key):
     for _ in range(2):
         result = runner.invoke(main, ["mcp", "install", client])
         assert result.exit_code == 0, result.output
-        server = json.loads(file.read_text(encoding="utf-8"))[key]["lgtmaybe-native"]
+        server = json.loads(file.read_text(encoding="utf-8"))[key]["lgtmaybe-reviewer"]
         command = [sys.argv[0], "mcp", "--agent-native"]
         if client == "opencode":
             assert server == {"type": "local", "command": command, "enabled": True}
@@ -65,7 +68,7 @@ def test_install_repeat_and_remove(home, client, location, key):
     assert not reviewer.exists()
 
 
-@pytest.mark.parametrize("original", ["{broken", "[]", '{"mcpServers":{"lgtmaybe-native":{}}}'])
+@pytest.mark.parametrize("original", ["{broken", "[]", '{"mcpServers":{"lgtmaybe-reviewer":{}}}'])
 def test_refuses_to_overwrite_client_config(home, original):
     file = home / ".pi/agent/mcp.json"
     file.parent.mkdir(parents=True)
@@ -106,7 +109,7 @@ def test_prompt_registers_with_client_cli(home, monkeypatch, client):
             "mcp",
             "add",
             *scope,
-            "lgtmaybe-native",
+            "lgtmaybe-reviewer",
             "--",
             sys.argv[0],
             "mcp",
@@ -173,12 +176,12 @@ def test_uninstall_uses_client_cli(home, monkeypatch, client):
             "env": {},
         }
         (home / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"lgtmaybe-native": entry}}), encoding="utf-8"
+            json.dumps({"mcpServers": {"lgtmaybe-reviewer": entry}}), encoding="utf-8"
         )
     else:
         (home / ".codex").mkdir()
         (home / ".codex/config.toml").write_text(
-            f"[mcp_servers.lgtmaybe-native]\ncommand = {command}\n"
+            f"[mcp_servers.lgtmaybe-reviewer]\ncommand = {command}\n"
             'args = ["mcp", "--agent-native"]\n',
             encoding="utf-8",
         )
@@ -189,7 +192,7 @@ def test_uninstall_uses_client_cli(home, monkeypatch, client):
     result = CliRunner().invoke(main, ["mcp", "uninstall", client])
     assert result.exit_code == 0, result.output
     scope = ["--scope", "user"] if client == "claude" else []
-    assert commands == [[executable, "mcp", "remove", *scope, "lgtmaybe-native"]]
+    assert commands == [[executable, "mcp", "remove", *scope, "lgtmaybe-reviewer"]]
 
 
 def test_failed_write_leaves_no_reviewer(home, monkeypatch):
@@ -213,7 +216,7 @@ def test_omp_uninstall_keeps_edited_reviewer(home):
     assert result.exit_code == 0, result.output
     assert reviewer.read_text(encoding="utf-8") == "custom"
     config = json.loads((home / ".omp/agent/mcp.json").read_text(encoding="utf-8"))
-    assert "lgtmaybe-native" not in config["mcpServers"]
+    assert "lgtmaybe-reviewer" not in config["mcpServers"]
 
 
 def test_omp_failed_reviewer_write_leaves_no_partial_file(home, monkeypatch):
@@ -306,11 +309,11 @@ def test_custom_paths(home, monkeypatch, client, variable, suffix):
     assert runner.invoke(main, ["mcp", "install", client]).exit_code == 0
     data = json.loads(config.read_text(encoding="utf-8"))
     if client == "opencode":
-        assert data["mcp"]["lgtmaybe-native"]["command"][0] == command
+        assert data["mcp"]["lgtmaybe-reviewer"]["command"][0] == command
     else:
-        assert data["mcpServers"]["lgtmaybe-native"]["command"] == command
+        assert data["mcpServers"]["lgtmaybe-reviewer"]["command"] == command
     assert runner.invoke(main, ["mcp", "uninstall", client]).exit_code == 0
-    assert "lgtmaybe-native" not in config.read_text(encoding="utf-8")
+    assert "lgtmaybe-reviewer" not in config.read_text(encoding="utf-8")
     assert not (home / "lower priority").exists()
     assert not (home / "other directory").exists()
 
@@ -345,4 +348,91 @@ CliRunner().invoke(main, ["mcp", "install", "pi"])
     assert child.returncode == 42
     result = CliRunner().invoke(main, ["mcp", "install", "pi"])
     assert result.exit_code == 0, result.output
-    assert "lgtmaybe-native" in (home / ".pi/agent/mcp.json").read_text(encoding="utf-8")
+    assert "lgtmaybe-reviewer" in (home / ".pi/agent/mcp.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("client", ["hermes", "dsh"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_yaml_client_lifecycle(home, monkeypatch, client, newline):
+    import yaml
+
+    root = home / "custom settings"
+    root.mkdir()
+    monkeypatch.setenv(client.upper() + "_HOME", str(root))
+    file = root / ("config.yaml" if client == "hermes" else "cordis.patch.yml")
+    original = (
+        "model: keep\nmcp_servers:\n  other: {command: keep}\n"
+        if client == "hermes"
+        else "- id: other\n  config: {value: keep}\n"
+    ) + "# keep comments\n"
+    before = original.replace("\n", newline).encode("utf-8")
+    file.write_bytes(before)
+    runner = CliRunner()
+    for _ in range(2):
+        result = runner.invoke(main, ["mcp", "install"], input=client + "\n")
+        assert result.exit_code == 0, result.output
+        data = yaml.safe_load(file.read_text(encoding="utf-8"))
+        entry = {"command": sys.argv[0], "args": ["mcp", "--agent-native"]}
+        if client == "hermes":
+            assert data["mcp_servers"]["lgtmaybe-reviewer"] == entry
+        else:
+            assert len(data) == 2
+            assert data[0]["insert"] == [
+                {
+                    "id": "lgtmaybe-reviewer",
+                    "name": "@deepseek-ai/dsh-mcp-client",
+                    "config": {"serverName": "lgtmaybe-reviewer", "transport": "stdio", **entry},
+                }
+            ]
+    for _ in range(2):
+        result = runner.invoke(main, ["mcp", "uninstall", client])
+        assert result.exit_code == 0, result.output
+        assert file.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("client", "location", "initial"),
+    [
+        ("hermes", ".hermes/config.yaml", ""),
+        ("hermes", ".hermes/config.yaml", "mcp_servers: {}\n"),
+        ("dsh", ".dsh/cordis.patch.yml", "# patches\n[]\n"),
+    ],
+)
+def test_yaml_install_keeps_edited_entry(home, client, location, initial):
+    file = home / location
+    if initial:
+        file.parent.mkdir()
+        file.write_text(initial, encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(main, ["mcp", "install", client])
+    assert result.exit_code == 0, result.output
+    edited = file.read_text(encoding="utf-8").replace("--agent-native", "--custom")
+    file.write_text(edited, encoding="utf-8")
+    for action in ("install", "uninstall"):
+        result = runner.invoke(main, ["mcp", action, client])
+        assert result.exit_code == 1, result.output
+        assert file.read_text(encoding="utf-8") == edited
+
+
+@pytest.mark.parametrize(
+    ("client", "location", "original"),
+    [
+        ("hermes", ".hermes/config.yaml", "mcp_servers: {}\nmcp_servers: {}\n"),
+        ("hermes", ".hermes/config.yaml", "other: &shared {}\nmcp_servers: *shared\n"),
+        ("dsh", ".dsh/cordis.patch.yml", "- insert: [{config: {serverName: lgtmaybe-reviewer}}]\n"),
+        (
+            "dsh",
+            ".dsh/cordis.patch.yml",
+            "- id: mcp-manager\n  config: {servers: {lgtmaybe-reviewer: {}}}\n",
+        ),
+        ("dsh", ".dsh/cordis.patch.yml", "- insert: broken\n"),
+    ],
+)
+def test_unsafe_yaml_stays_unchanged(home, client, location, original):
+    file = home / location
+    file.parent.mkdir()
+    file.write_text(original, encoding="utf-8")
+    for action in ("install", "uninstall"):
+        result = CliRunner().invoke(main, ["mcp", action, client])
+        assert result.exit_code == 1 and "Error" in result.output
+        assert file.read_text(encoding="utf-8") == original

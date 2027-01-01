@@ -21,7 +21,8 @@ pip install 'lgtmaybe[mcp]'
 ```
 
 Homebrew already includes MCP support. Run this command once and pick
-Claude Code, Codex, Oh My Pi, Pi or OpenCode.
+Claude Code, Codex, Oh My Pi, Pi, OpenCode, Hermes Agent, DeepSeek Harness
+or Google Antigravity.
 
 ```bash
 lgtmaybe mcp install
@@ -29,7 +30,7 @@ lgtmaybe mcp install
 
 Start a new session in your repository and ask:
 
-> Review my uncommitted changes with lgtmaybe-native. Use a fresh read-only
+> Review my uncommitted changes with lgtmaybe-reviewer. Use a fresh read-only
 > subagent for each task. Submit each answer until the review is complete.
 > Report the findings and any gaps. Leave the files alone.
 
@@ -283,7 +284,7 @@ the docs root.
 - [Fix findings with an AI agent](docs/how-to/fix-findings-with-an-ai-agent.md)
 - [Review before you commit (pre-commit hooks)](docs/how-to/review-before-you-commit.md)
 - [Upload findings as SARIF](docs/how-to/upload-findings-as-sarif.md)
-- [Review with your Claude Code or Codex session over MCP, without a separate API key](docs/how-to/use-from-a-coding-agent-over-mcp.md)
+- [Review with your coding agent over MCP, without a separate API key](docs/how-to/use-from-a-coding-agent-over-mcp.md)
 - [Reduce review cost](docs/how-to/reduce-review-cost.md)
 - [Releasing (maintainers)](docs/how-to/releasing.md)
 
