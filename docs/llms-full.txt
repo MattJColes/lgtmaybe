@@ -10710,7 +10710,8 @@ copy on your own machine may score lower.
 On 23 December 2026 we ran Muse and Swift-Qwen4 on Basalt 0.11.0. Each had the same 48 GB
 NVIDIA card to itself and handled eight requests at once.
 
-We tested Swift Flash-Next and NemoChonk Nano from 27 to 30 December.
+From 27 to 30 December we tested Swift Flash-Next and NemoChonk Nano on
+lgtmaybe 4.12.0.
 On large PRs, only 42.2% and 40.0% of their review lenses returned usable
 results. That lowers their scores, even when they raise few false alarms.
 
@@ -10745,7 +10746,8 @@ fewer of them, so it finishes sooner. On large PRs it writes 1.5 times more.
 ### Mistral 5 on lgtmaybe 4.10.0
 
 On 22 December we tested both models on long horizon v4.1. Each caught seven
-test gaps but missed too many bugs to pass the large-PR check.
+test gaps but missed too many bugs to pass the large-PR check. The benchmark
+has no small-change results for either Mistral 5 model.
 
 | Model | Score | Handles large PRs | Test gaps caught | Est. cost / 1k lines | Recall | Precision | False positives |
 |---|---:|---|---:|---:|---:|---:|---:|
@@ -10832,10 +10834,17 @@ The benchmark shows this pattern but not why the models behave this way.
 ## Source and Limits
 
 These results come from lgtmaybe 4.1.0 and 4.1.1 runs on 15 to 19 December 2026,
-and lgtmaybe 4.8.1 runs on 20 December 2026. On 22 December we tested Sonnet 5.6 on
-4.9.1 and local models on 4.9.3 and 4.10.0. We ran more local models on
-4.12.0 from 23 to 30 December 2026. DeepSeek v4.1 Flash was
-rerun on 4.12.0 on 24 December 2026.
+and lgtmaybe 4.8.1 runs on 20 December 2026. The later runs used these versions.
+
+| December 2026 | lgtmaybe | Models |
+|---|---|---|
+| 22 | 4.9.1 | Sonnet 5.6 |
+| 22 | 4.9.3 | Swift-Qwen4 (long horizon v3) |
+| 22 | 4.10.0 | Mistral 5 Flash and Nano |
+| 23 | 4.12.0 | Muse Glimmer 1.5 and Swift-Qwen4 |
+| 24 | 4.12.0 | DeepSeek v4.1 Flash |
+| 27 and 28 | 4.12.0 | NemoChonk Nano |
+| 29 and 30 | 4.12.0 | Swift Flash-Next |
 
 The
 [benchmark repository][bench] holds the live leaderboard,
