@@ -237,10 +237,11 @@ def test_omp_failed_reviewer_write_leaves_no_partial_file(home, monkeypatch):
     assert result.exit_code == 1 and "disk full" in result.output
     assert not (home / ".omp/agent/agents/lens.md").exists()
     assert not (home / ".omp/agent/mcp.json").exists()
-    assert not any(p.is_file() for p in home.rglob("*"))
+    lock = home / ".omp/agent/.mcp.json.lgtmaybe.lock"
+    assert not any(p.is_file() and p != lock for p in home.rglob("*"))
 
 
-@pytest.mark.parametrize("nested", [True, False])
+@pytest.mark.parametrize("nested", [True, False, "symlink"])
 def test_rejects_project_client_on_path(home, monkeypatch, nested):
     repo = home / "repo"
     (repo / ".git").mkdir(parents=True)
@@ -248,7 +249,17 @@ def test_rejects_project_client_on_path(home, monkeypatch, nested):
     if nested:
         (repo / "src/.git").touch()
     monkeypatch.chdir(repo / "src")
-    monkeypatch.setattr(shutil, "which", lambda name: str(repo / "bin" / name))
+    executable = repo / "bin" / "codex"
+    if nested == "symlink":
+        executable.parent.mkdir()
+        executable.touch()
+        link = home / "external"
+        try:
+            link.symlink_to(executable)
+        except OSError as exc:
+            pytest.skip(f"Symlinks unavailable: {exc}")
+        executable = link
+    monkeypatch.setattr(shutil, "which", lambda name: str(executable))
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unexpected launch"))
     result = CliRunner().invoke(main, ["mcp", "install", "codex"])
     assert result.exit_code == 1 and "PATH" in result.output
@@ -267,7 +278,7 @@ def test_concurrent_omp_uninstall_cannot_remove_new_reviewer(home, monkeypatch):
     monkeypatch.setattr(Path, "replace", replace)
     result = CliRunner().invoke(main, ["mcp", "install", "omp"])
     assert result.exit_code == 0, result.output
-    assert results[0].exit_code == 1
+    assert results[0].exit_code == 1 and "Setup in progress" in results[0].output
     assert (home / ".omp/agent/agents/lens.md").exists()
 
 
@@ -283,6 +294,10 @@ def test_concurrent_omp_uninstall_cannot_remove_new_reviewer(home, monkeypatch):
 )
 def test_custom_paths(home, monkeypatch, client, variable, suffix):
     root = home / "custom settings" if suffix else home / "custom file.json"
+    if client == "opencode":
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "lower priority"))
+        if variable == "OPENCODE_CONFIG":
+            monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(home / "other directory"))
     monkeypatch.setenv(variable, str(root))
     command = str(home / "my tools" / "lgtmaybe")
     monkeypatch.setattr(sys, "argv", [command])
@@ -296,6 +311,8 @@ def test_custom_paths(home, monkeypatch, client, variable, suffix):
         assert data["mcpServers"]["lgtmaybe-native"]["command"] == command
     assert runner.invoke(main, ["mcp", "uninstall", client]).exit_code == 0
     assert "lgtmaybe-native" not in config.read_text(encoding="utf-8")
+    assert not (home / "lower priority").exists()
+    assert not (home / "other directory").exists()
 
 
 def test_omp_profile(home, monkeypatch):
@@ -312,3 +329,20 @@ def test_invalid_omp_paths_leave_home_untouched(home, monkeypatch, variable):
     result = CliRunner().invoke(main, ["mcp", "install", "omp"])
     assert result.exit_code == 1
     assert not list(home.iterdir())
+
+
+def test_install_recovers_after_abrupt_exit(home):
+    # Stop at publication, while setup holds the lock, bypassing Python cleanup.
+    script = """
+import os
+from pathlib import Path
+from click.testing import CliRunner
+from lgtmaybe.cli import main
+Path.replace = lambda *args: os._exit(42)
+CliRunner().invoke(main, ["mcp", "install", "pi"])
+"""
+    child = subprocess.run([sys.executable, "-c", script], timeout=30, check=False)
+    assert child.returncode == 42
+    result = CliRunner().invoke(main, ["mcp", "install", "pi"])
+    assert result.exit_code == 0, result.output
+    assert "lgtmaybe-native" in (home / ".pi/agent/mcp.json").read_text(encoding="utf-8")

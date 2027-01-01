@@ -1428,6 +1428,7 @@ source = { editable = "." }
 dependencies = [
     { name = "ast-grep-cli" },
     { name = "click" },
+    { name = "filelock" },
     { name = "httpx" },
     { name = "litellm" },
     { name = "pydantic" },
@@ -1490,6 +1491,7 @@ requires-dist = [
     { name = "bandit", marker = "extra == 'static-analysis'", specifier = ">=1.7" },
     { name = "boto3", marker = "extra == 'bedrock'", specifier = ">=1.34" },
     { name = "click", specifier = ">=8.4.1" },
+    { name = "filelock", specifier = ">=4.3.3" },
     { name = "google-auth", marker = "extra == 'vertex'", specifier = ">=2.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "litellm", marker = "python_full_version < '3.14'", specifier = ">=1.113.0" },
