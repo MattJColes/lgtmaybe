@@ -472,3 +472,20 @@ def test_a_removed_line_cannot_make_a_modified_file_count_as_added(tmp_path: Pat
     result = assess_risk(ctx, _cfg(), tmp_path)
 
     assert result.unassessed == ["core.py"]
+
+
+def test_an_added_core_path_is_high(tmp_path: Path) -> None:
+    """A new file has no importers yet, but the team marked its path core."""
+    root = _write(tmp_path, {"src/shared/__init__.py": ""})
+    result = assess_risk(
+        _ctx(("src/shared/new.py", 1, "added")), _cfg(core_paths=["src/shared/**"]), root
+    )
+    assert result.level == "high"
+    assert "`src/shared/new.py` is a configured core path" in _texts(result)
+
+
+def test_an_unassessed_core_path_is_high_without_a_checkout(tmp_path: Path) -> None:
+    """No checkout means no importer count, but core_paths still applies."""
+    result = assess_risk(_ctx(("src/shared/clock.py", 1)), _cfg(core_paths=["src/shared/**"]), None)
+    assert result.level == "high"
+    assert "src/shared/clock.py" not in result.unassessed

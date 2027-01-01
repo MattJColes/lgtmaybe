@@ -307,49 +307,68 @@ def _blast_radius(
     """
     from .engine import passes_path_filters  # engine imports this module
 
+    core_paths = {f for f in files if _is_core_path(f, cfg, passes_path_filters)}
     code = [f for f in files if _is_code(f) and f not in added]
     supported = [f for f in code if f.lower().endswith(_PY_EXTS + _JS_EXTS)]
-    unassessed = [f for f in code if f not in supported]
+    unassessed = [f for f in code if f not in supported and f not in core_paths]
     measurable: list[str] = []
     for path in supported:
         exists = root is not None and (root / path).is_file()
         if exists or (path in deleted and root is not None and root.is_dir()):
             measurable.append(path)
-        else:
+        elif path not in core_paths:
             unassessed.append(path)
 
     counts: dict[str, int] = {}
     if measurable and root is not None:
         scanned = _count_importers(measurable, set(files), root, scanner)
         if scanned is None:
-            unassessed += measurable
+            unassessed += [p for p in measurable if p not in core_paths]
         else:
             counts = scanned
 
-    ranked: list[tuple[int, RiskReason]] = []
-    for path in measurable:
-        count = counts.get(path, 0)
-        core = bool(cfg.risk.core_paths) and passes_path_filters(
-            path, include=cfg.risk.core_paths, exclude=[]
-        )
+    ranked: list[tuple[int, int, RiskReason]] = []
+    for index, path in enumerate(files):
+        core = path in core_paths
+        if core:
+            # A core path is high whatever its importer count — and even when it
+            # is new or there is no checkout to measure it in.
+            count = counts.get(path, 0)
+            text = f"{code_span(path)} is a configured core path"
+            text += f", imported by {count} file{'s' if count != 1 else ''}" if count else ""
+            ranked.append(
+                (
+                    count,
+                    index,
+                    RiskReason(factor="blast_radius", key="blast_radius", level="high", text=text),
+                )
+            )
+            continue
+        if path not in measurable or path not in counts:
+            continue
+        count = counts[path]
         level: RiskLevel | None = (
-            "high"
-            if core or count >= _HIGH_IMPORTERS
-            else "medium"
-            if count >= _MEDIUM_IMPORTERS
-            else None
+            "high" if count >= _HIGH_IMPORTERS else "medium" if count >= _MEDIUM_IMPORTERS else None
         )
         if level is None:
             continue
-        if core:
-            text = f"{code_span(path)} is a configured core path"
-            text += f", imported by {count} file{'s' if count != 1 else ''}" if count else ""
-        else:
-            text = f"{code_span(path)} is imported by {count} files"
-        reason = RiskReason(factor="blast_radius", key="blast_radius", level=level, text=text)
-        ranked.append((count, reason))
-    ranked.sort(key=lambda pair: -pair[0])
-    return [reason for _, reason in ranked], sorted(unassessed, key=list(files).index)
+        text = f"{code_span(path)} is imported by {count} files"
+        ranked.append(
+            (
+                count,
+                index,
+                RiskReason(factor="blast_radius", key="blast_radius", level=level, text=text),
+            )
+        )
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    unassessed.sort(key=list(files).index)
+    return [reason for _, _, reason in ranked], unassessed
+
+
+def _is_core_path(path: str, cfg: ReviewConfig, passes_path_filters: Callable[..., bool]) -> bool:
+    if not cfg.risk.core_paths or not _is_code(path):
+        return False
+    return bool(passes_path_filters(path, include=cfg.risk.core_paths, exclude=[]))
 
 
 def _count_importers(
