@@ -219,3 +219,13 @@ def test_a_successful_empty_repair_is_not_a_failure() -> None:
     unparseable would be a false failure."""
     provider = _Reformatter(text=json.dumps({"findings": []}))
     assert repair_findings(provider, make_cfg(), _PROSE, ParseFailure.prose, "security") == []
+
+
+def test_the_reply_is_redacted_before_it_is_sent_back() -> None:
+    """A secret in an unparseable reply must not egress to the repair call."""
+    secret = "AKIA" + "A" * 16
+    provider = _Reformatter()
+    repair_findings(provider, make_cfg(), f"key = '{secret}'", ParseFailure.prose, "security")
+    prompt = _prompt(provider)
+    assert secret not in prompt
+    assert "[REDACTED]" in prompt

@@ -30,6 +30,7 @@ from lgtmaybe.core.ports import ProviderClient
 from .injection import neutralise
 from .parse import ParseFailure, parse_findings
 from .profiling import timed_complete
+from .redact import redact
 
 _log = get_logger(__name__)
 
@@ -97,7 +98,7 @@ def repair_findings(
     # attacker-controlled diff on a fork PR, so echoing it back could close a
     # data block and append instructions. No new marker family — this block
     # carries no delimiters of its own for an attacker to forge.
-    body = neutralise(reply[:_MAX_REPLY_CHARS])
+    body = redact(neutralise(reply[:_MAX_REPLY_CHARS]))
     opts: dict[str, Any] = {"response_format": ReviewResult} if cfg.structured_output else {}
 
     try:

@@ -3181,3 +3181,17 @@ def test_external_deferral_keeps_its_missing_verdict_fallback() -> None:
     reader = _RecordingFetcher({"next.py": "guard = True"})
     assert reflect_findings([_VIEW], _sibling_ctx(), _CFG, provider, reader) == [_VIEW]
     assert len(provider.calls) == 2
+
+
+def test_finding_prose_is_redacted_before_the_auditor_sees_it() -> None:
+    """Findings are model output derived from an untrusted diff; a secret in a
+    finding body must not egress to the reflection call unredacted."""
+    secret = "AKIA" + "A" * 16
+    finding = _HIGH.model_copy(update={"body": f"hard-coded key {secret} is committed"})
+    provider = _fake_with_verdict({0: True})
+
+    reflect_findings([finding], _CTX, _CFG, provider)
+
+    user = _user_text(provider.calls[0])
+    assert secret not in user
+    assert "[REDACTED]" in user
