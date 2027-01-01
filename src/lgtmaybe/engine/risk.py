@@ -327,7 +327,10 @@ def _blast_radius(
             counts = scanned
 
     ranked: list[tuple[int, RiskReason]] = []
-    for path in measurable:
+    # Core paths apply even when we cannot count importers or the file is new.
+    for path in files:
+        if is_test_path(path) or is_doc_path(path):
+            continue
         count = counts.get(path, 0)
         core = bool(cfg.risk.core_paths) and passes_path_filters(
             path, include=cfg.risk.core_paths, exclude=[]
