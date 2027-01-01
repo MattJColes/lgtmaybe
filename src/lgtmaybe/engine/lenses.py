@@ -110,7 +110,13 @@ def _build_lenses(
     # secret it matched to `[REDACTED]` before the diff leaves, so a scanner
     # reading the unredacted text answers this far better than the lens can.
     secrets = not _scanner_covers(cfg, StaticAnalysisTool.gitleaks)
-    fast = cfg.preset is ReviewPreset.fast and list(cfg.categories) == list(ReviewCategory)
+    # An explicit `categories` list wins over the preset even when it names the
+    # default set: compare field provenance, not just values.
+    fast = (
+        cfg.preset is ReviewPreset.fast
+        and "categories" not in cfg.model_fields_set
+        and list(cfg.categories) == list(ReviewCategory)
+    )
     if fast:
         lenses = [
             _Lens(
