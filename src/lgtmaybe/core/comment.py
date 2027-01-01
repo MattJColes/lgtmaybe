@@ -80,8 +80,8 @@ def strip_code_and_comments(text: str) -> str:
     return _CODE_OR_COMMENT.sub(lambda match: "`" if match["code"] else "", text)
 
 
-def strip_markers(text: str, pattern: re.Pattern[str] = _ANY_MARKER) -> str:
-    """Remove every hidden lgtmaybe marker (or every ``pattern`` match) from text.
+def strip_markers(text: str, *patterns: re.Pattern[str]) -> str:
+    """Remove every hidden lgtmaybe marker (or every ``patterns`` match) from text.
 
     Our markers are plain HTML comments, and on a fork PR the model writing a
     finding can be steered by the diff it reads. A marker in a finding lands in
@@ -89,11 +89,15 @@ def strip_markers(text: str, pattern: re.Pattern[str] = _ANY_MARKER) -> str:
     a completion watermark naming a commit the attacker pushes later (the next
     run skips it as reviewed), a lenses list a posting gate trusts, another
     setup's summary marker, or another finding's id. Repeated until nothing
-    matches, so stripping an inner marker cannot splice an outer one together.
+    matches, so no inner marker splices an outer one together; pass families
+    stripped together to ONE call, since a later pass never re-reads an earlier one.
     """
-    while (stripped := pattern.sub("", text)) != text:
-        text = stripped
-    return text
+    while True:
+        snapshot = text
+        for pattern in patterns or (_ANY_MARKER,):
+            text = pattern.sub("", text)
+        if text == snapshot:
+            return text
 
 
 def neutralise_comments(text: str) -> str:
@@ -217,6 +221,13 @@ def diagrammed_marker(sha: str) -> str:
 def reviewed_diff_marker(fingerprint: str) -> str:
     """The diff fingerprint marker, as ``REVIEWED_DIFF_MARKER`` reads it back."""
     return f"<!-- lgtmaybe-diff:{fingerprint} -->"
+
+
+def last_reviewed_diff_marker(body: str | None) -> str | None:
+    """The fingerprint after the last watermark, or None (an earlier one is prose)."""
+    text = body or ""
+    watermarks = list(REVIEWED_MARKER.finditer(text))
+    return last_match(REVIEWED_DIFF_MARKER, text[watermarks[-1].end() :]) if watermarks else None
 
 
 # A fenced Mermaid diagram — the one kind all three forges render. The info

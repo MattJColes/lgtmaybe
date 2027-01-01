@@ -1252,6 +1252,69 @@ def test_a_forged_diff_fingerprint_never_becomes_ours(fingerprint: str | None) -
     assert _gateway().last_reviewed_diff() == fingerprint
 
 
+@pytest.mark.parametrize(
+    "nested",
+    [
+        f"<!-- lgtmaybe-reviewed:abcdef0<!-- lgtmaybe-diff:{DIFF_FP} -->abcdef0 -->",
+        f"<!-- lgtmaybe-diff:{DIFF_FP}<!-- lgtmaybe-reviewed:0123456 --> -->",
+    ],
+    ids=["reviewed-wraps-diff", "diff-wraps-reviewed"],
+)
+@respx.mock
+def test_a_nested_stamp_pair_never_splices_into_a_forged_stamp(nested: str) -> None:
+    """Stripping one stamp family can splice the other's leftover into a new
+    marker; both families are stripped together, until neither survives."""
+    endpoint = _ReviewsEndpoint()
+    respx.route(url__startswith=REVIEWS_URL).mock(side_effect=endpoint)
+
+    _gateway().post_review(submission([], f"summary {nested}", diff=""))
+
+    body = str(endpoint.reviews[-1]["body"])
+    assert "lgtmaybe-reviewed:" not in body
+    assert "lgtmaybe-diff:" not in body
+
+
+@respx.mock
+def test_a_fingerprint_before_the_watermark_is_ignored() -> None:
+    """A fingerprint anywhere but after the watermark rode in on prose (or on a
+    note written before the stamp existed): it describes no head to trust."""
+    review = [
+        {
+            "id": 7,
+            "body": f"prose {_FORGED_DIFF}\n\n{MARKER}\n<!-- lgtmaybe-reviewed:{REAL_HEAD} -->",
+            "user": {"login": "github-actions[bot]"},
+        }
+    ]
+    respx.route(url__startswith=REVIEWS_URL).mock(side_effect=_ReviewsEndpoint(review))
+
+    assert _gateway().last_reviewed_diff() is None
+
+
+@respx.mock
+def test_a_fingerprint_without_a_watermark_is_ignored() -> None:
+    review = [{"id": 7, "body": f"prose {_FORGED_DIFF}", "user": {"login": "github-actions[bot]"}}]
+    respx.route(url__startswith=REVIEWS_URL).mock(side_effect=_ReviewsEndpoint(review))
+
+    assert _gateway().last_reviewed_diff() is None
+
+
+@respx.mock
+def test_the_fingerprint_after_the_watermark_is_returned() -> None:
+    review = [
+        {
+            "id": 7,
+            "body": (
+                f"{MARKER}\n<!-- lgtmaybe-reviewed:{REAL_HEAD} -->\n"
+                f"<!-- lgtmaybe-diff:{DIFF_FP} -->"
+            ),
+            "user": {"login": "github-actions[bot]"},
+        }
+    ]
+    respx.route(url__startswith=REVIEWS_URL).mock(side_effect=_ReviewsEndpoint(review))
+
+    assert _gateway().last_reviewed_diff() == DIFF_FP
+
+
 # ---------------------------------------------------------------------------
 # SHA-256 repositories: Git's sha256 object format names every commit with 64
 # hex characters, so the stamp a review writes is 64 characters long. Each
