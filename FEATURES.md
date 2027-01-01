@@ -1,6 +1,6 @@
 # Product spec: CLI configuration, simplified
 
-**Status:** P0-1, P0-2, P0-3 and P1-2 shipped; the rest of P1 and all of P2 proposed · **Owner:** Matt Coles · **Scope:** local CLI UX only —
+**Status:** P0-1, P0-2, P0-3, P1-1 and P1-2 shipped; P2 proposed · **Owner:** Matt Coles · **Scope:** local CLI UX only —
 no engine behavior changes, no flag removals.
 
 ## The problem
@@ -128,6 +128,12 @@ in under a second with the pointer; `config init` then makes the same command
 succeed.
 
 ### P1-1 — Curate `config set` keys
+
+> **Shipped.** `config set` splits the flat keys into everyday and advanced
+> (`EVERYDAY_KEYS` in `config/store.py`): everyday keys set silently, advanced
+> ones set with a one-line note linking the config reference. List and mapping
+> keys get a purpose-built error naming `.lgtmaybe.yml` and the how-to guide,
+> and unknown keys get a did-you-mean from `difflib` instead of the full list.
 
 Split the 35 flat keys into **everyday** (settable directly: `provider`,
 `model`, `api_base`, `preset`, `min_severity`, `max_files`, `timeout`,

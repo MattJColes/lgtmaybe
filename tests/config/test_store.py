@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from lgtmaybe.config import store
+from lgtmaybe.core.models import ReviewConfig
 
 
 @pytest.fixture
@@ -70,6 +71,56 @@ def test_set_rejects_unknown_key(cfg_home: Path) -> None:
         store.set_key("favourite_colour", "blue")
 
 
+def test_unknown_key_suggests_the_closest_match(cfg_home: Path) -> None:
+    with pytest.raises(ValueError) as excinfo:
+        store.set_key("modle", "x")
+
+    message = str(excinfo.value)
+    assert "unknown config key" in message
+    assert "did you mean 'model'" in message
+
+
+def test_suggestion_ignores_case(cfg_home: Path) -> None:
+    with pytest.raises(ValueError, match="did you mean 'model'"):
+        store.set_key("MODEL", "x")
+
+
+@pytest.mark.parametrize("probe", ["zzzzqqxx", "request"])
+def test_unknown_key_without_a_close_match_points_at_the_reference(
+    cfg_home: Path, probe: str
+) -> None:
+    with pytest.raises(ValueError) as excinfo:
+        store.set_key(probe, "x")
+
+    message = str(excinfo.value)
+    assert "unknown config key" in message
+    assert "https://lgtmaybe.coles.codes/reference/config/" in message
+    assert "valid keys:" not in message
+
+
+def test_everyday_keys_are_exactly_the_curated_list() -> None:
+    assert store.EVERYDAY_KEYS == {
+        "provider",
+        "model",
+        "api_base",
+        "preset",
+        "min_severity",
+        "max_files",
+        "timeout",
+        "temperature",
+        "reflect",
+        "min_confidence",
+    }
+    assert store.EVERYDAY_KEYS <= set(ReviewConfig.flat_fields())
+
+
+def test_is_advanced_separates_everyday_from_advanced_from_unknown() -> None:
+    assert store.is_advanced("model") is False
+    assert store.is_advanced("max_concurrency") is True
+    assert store.is_advanced("nope") is False
+    assert store.is_advanced("api_key") is False
+
+
 def test_load_absent_file_is_empty(cfg_home: Path) -> None:
     assert store.load() == {}
 
@@ -108,7 +159,10 @@ def test_set_error_names_key_and_value_without_pydantic_noise(cfg_home: Path) ->
     assert "pydantic" not in message
 
 
-@pytest.mark.parametrize("key", ["exclude_paths", "static_analysis", "extra_lenses"])
+@pytest.mark.parametrize(
+    "key",
+    ["exclude_paths", "static_analysis", "extra_lenses", "categories", "finding_rules"],
+)
 def test_set_refuses_a_list_or_mapping_key_and_says_where_it_goes(cfg_home: Path, key: str) -> None:
     # One string cannot express these, so pydantic's "valid array" was a dead end.
     with pytest.raises(ValueError) as excinfo:
@@ -118,3 +172,40 @@ def test_set_refuses_a_list_or_mapping_key_and_says_where_it_goes(cfg_home: Path
     assert f"{key} holds a list or mapping" in message
     assert str(store.user_config_path()) in message
     assert ".lgtmaybe.yml" in message
+    assert "https://lgtmaybe.coles.codes/how-to/configure-lgtmaybe-yml/" in message
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("provider", "ollama"),
+        ("model", "qwen3:27b"),
+        ("api_base", "http://localhost:11434"),
+        ("preset", "full"),
+        ("min_severity", "medium"),
+        ("max_files", "25"),
+        ("timeout", "45"),
+        ("temperature", "0.5"),
+        ("reflect", "false"),
+        ("min_confidence", "3"),
+    ],
+)
+def test_every_everyday_key_round_trips(cfg_home: Path, key: str, value: str) -> None:
+    coerced = store.set_key(key, value)
+
+    assert store.get_key(key) == coerced
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("fallback_model", "gpt-5.5"),
+        ("incremental", "true"),
+        ("reasoning_effort", "high"),
+        ("retry_raised_ceiling", "false"),
+    ],
+)
+def test_sample_advanced_keys_round_trip(cfg_home: Path, key: str, value: str) -> None:
+    coerced = store.set_key(key, value)
+
+    assert store.get_key(key) == coerced

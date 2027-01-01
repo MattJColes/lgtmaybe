@@ -5289,6 +5289,11 @@ lgtmaybe looks for the file in its working directory. To use another file,
 pass `--config PATH` or set the GitHub Action's `config_path` input.
 The file must exist if you specify a path.
 
+For a single common setting, `lgtmaybe config set <key> <value>` writes it
+to your user config instead. List and mapping keys, such as `categories` or
+`extra_lenses`, can only be set in a YAML file: `.lgtmaybe.yml` or your user
+config.
+
 ## Contents
 
 | I want to | Settings and examples |

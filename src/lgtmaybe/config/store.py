@@ -7,6 +7,7 @@ API keys are deliberately never persisted — they stay in the environment.
 
 from __future__ import annotations
 
+import difflib
 import os
 from enum import Enum
 from pathlib import Path
@@ -14,11 +15,37 @@ from typing import Annotated, Any, get_origin
 
 import yaml
 from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic.fields import FieldInfo
 
 from lgtmaybe.core.models import ReviewConfig
 
 # Keys we refuse to store, with a clear nudge toward the environment instead.
 _SECRET_KEYS = {"api_key", "api_token", "token"}
+
+# The everyday keys: the ones a first-time user reaches for. Every other valid
+# flat key is an advanced knob, noted as such when set.
+EVERYDAY_KEYS = frozenset(
+    {
+        "provider",
+        "model",
+        "api_base",
+        "preset",
+        "min_severity",
+        "max_files",
+        "timeout",
+        "temperature",
+        "reflect",
+        "min_confidence",
+    }
+)
+
+CONFIG_REFERENCE_URL = "https://lgtmaybe.coles.codes/reference/config/"
+_YML_HOWTO_URL = "https://lgtmaybe.coles.codes/how-to/configure-lgtmaybe-yml/"
+
+
+def is_advanced(key: str) -> bool:
+    """True when `key` is a valid flat key that is not an everyday one."""
+    return key in ReviewConfig.flat_fields() and key not in EVERYDAY_KEYS
 
 
 def user_config_path() -> Path:
@@ -75,8 +102,15 @@ def _validate_key(key: str) -> None:
     # its own name, which ReviewConfig lifts into its group on load.
     fields = ReviewConfig.flat_fields()
     if key not in fields:
-        valid = ", ".join(sorted(fields))
-        raise ValueError(f"unknown config key {key!r}; valid keys: {valid}")
+        raise ValueError(_unknown_key_message(key, fields))
+
+
+def _unknown_key_message(key: str, fields: dict[str, FieldInfo]) -> str:
+    """A did-you-mean when one key is close, else a pointer to the reference."""
+    matches = difflib.get_close_matches(key.lower(), list(fields), n=1, cutoff=0.65)
+    if matches:
+        return f"unknown config key {key!r}; did you mean {matches[0]!r}?"
+    return f"unknown config key {key!r}; see {CONFIG_REFERENCE_URL}"
 
 
 def _coerce(key: str, value: str) -> Any:
@@ -91,7 +125,8 @@ def _coerce(key: str, value: str) -> Any:
     ):
         raise ValueError(
             f"{key} holds a list or mapping, which `config set` cannot take; "
-            f"edit {user_config_path()} or the repo's .lgtmaybe.yml instead"
+            f"edit {user_config_path()} or the repo's .lgtmaybe.yml instead "
+            f"({_YML_HOWTO_URL})"
         )
     annotated: Any = Annotated[annotation, field]
     adapter: TypeAdapter[Any] = TypeAdapter(annotated)

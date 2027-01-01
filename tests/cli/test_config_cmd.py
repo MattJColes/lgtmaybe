@@ -55,10 +55,50 @@ def test_set_unknown_key_is_refused(cfg_home: Path) -> None:
     assert "unknown config key" in result.output
 
 
+def test_set_unknown_key_suggests_the_closest_match(cfg_home: Path) -> None:
+    result = CliRunner().invoke(main, ["config", "set", "modle", "x"])
+    assert result.exit_code != 0
+    assert "unknown config key" in result.output
+    assert "did you mean 'model'" in result.output
+
+
 def test_get_unknown_key_is_refused(cfg_home: Path) -> None:
     result = CliRunner().invoke(main, ["config", "get", "nope"])
     assert result.exit_code != 0
-    assert "valid keys:" in result.output
+    assert "unknown config key" in result.output
+    assert "https://lgtmaybe.coles.codes/reference/config/" in result.output
+    assert "valid keys:" not in result.output
+
+
+def test_set_advanced_key_notes_it_and_links_the_reference(cfg_home: Path) -> None:
+    result = CliRunner().invoke(main, ["config", "set", "max_concurrency", "4"])
+
+    assert result.exit_code == 0, result.output
+    assert "max_concurrency = 4" in result.output
+    assert "advanced" in result.output
+    assert "https://lgtmaybe.coles.codes/reference/config/" in result.output
+
+
+def test_set_everyday_key_has_no_advanced_note(cfg_home: Path) -> None:
+    result = CliRunner().invoke(main, ["config", "set", "provider", "ollama"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "provider = ollama"
+
+
+def test_a_failed_advanced_set_prints_no_advanced_note(cfg_home: Path) -> None:
+    result = CliRunner().invoke(main, ["config", "set", "max_concurrency", "notanint"])
+
+    assert result.exit_code != 0
+    assert "note:" not in result.output
+
+
+def test_set_structured_key_points_at_the_yaml_guide(cfg_home: Path) -> None:
+    result = CliRunner().invoke(main, ["config", "set", "categories", "security"])
+
+    assert result.exit_code != 0
+    assert ".lgtmaybe.yml" in result.output
+    assert "https://lgtmaybe.coles.codes/how-to/configure-lgtmaybe-yml/" in result.output
 
 
 # --- `config init`: detect, offer, suggest, verify, write -------------------
