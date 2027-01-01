@@ -1166,6 +1166,12 @@ _GROUP_OF_FLAT_KEY: dict[str, str] = {
 }
 
 
+def group_model_for_flat_key(key: str) -> type[BaseModel] | None:
+    """The config group model that owns flat *key*, or None for a top-level one."""
+    group = _GROUP_OF_FLAT_KEY.get(key)
+    return _CONFIG_GROUPS[group] if group is not None else None
+
+
 def _lift_flat_keys(data: dict[str, Any]) -> dict[str, Any]:
     """Return *data* with every flat grouped key moved under its group.
 

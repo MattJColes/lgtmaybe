@@ -211,6 +211,15 @@ def test_sample_advanced_keys_round_trip(cfg_home: Path, key: str, value: str) -
     assert store.get_key(key) == coerced
 
 
+def test_set_key_rejects_a_value_a_field_validator_refuses(cfg_home: Path) -> None:
+    """`timeout: 0` passes the TypeAdapter but fails RequestConfig's validator;
+    saving it would break every later run."""
+    with pytest.raises(ValueError, match="positive"):
+        store.set_key("timeout", "0")
+
+    assert store.get_key("timeout") is None
+
+
 def test_a_corrupt_config_raises_a_value_error_without_the_source_lines(tmp_path: Path) -> None:
     """`config get`/`set`/`init` catch ValueError; PyYAML's raw error would both
     escape as a traceback and echo the offending line (which may hold a secret)."""

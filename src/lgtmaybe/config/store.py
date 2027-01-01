@@ -17,7 +17,7 @@ import yaml
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
-from lgtmaybe.core.models import ReviewConfig
+from lgtmaybe.core.models import ReviewConfig, group_model_for_flat_key
 
 # Keys we refuse to store, with a clear nudge toward the environment instead.
 _SECRET_KEYS = {"api_key", "api_token", "token"}
@@ -163,4 +163,19 @@ def _coerce(key: str, value: str) -> Any:
     except ValidationError as exc:
         reason = exc.errors()[0]["msg"]
         raise ValueError(f"invalid value {value!r} for {key}: {reason}") from exc
-    return coerced.value if isinstance(coerced, Enum) else coerced
+    coerced = coerced.value if isinstance(coerced, Enum) else coerced
+    # A field validator (e.g. timeout must be positive) is not FieldInfo, so
+    # the TypeAdapter misses it; validate through the owning group model too.
+    owner = _owner_model(key)
+    if owner is not None:
+        try:
+            owner.model_validate({key: coerced})
+        except ValidationError as exc:
+            reason = exc.errors()[0]["msg"]
+            raise ValueError(f"invalid value {value!r} for {key}: {reason}") from exc
+    return coerced
+
+
+def _owner_model(key: str) -> type[BaseModel] | None:
+    """The group model *key* lives under, or None for a top-level field."""
+    return group_model_for_flat_key(key)
