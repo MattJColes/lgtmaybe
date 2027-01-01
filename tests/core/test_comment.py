@@ -8,6 +8,7 @@ import pytest
 
 from lgtmaybe.core.comment import (
     code_span,
+    find_existing_overview,
     partition_findings,
     render_demoted,
     render_unread_files,
@@ -121,3 +122,15 @@ def test_a_demoted_finding_path_never_opens_an_html_comment(path: str) -> None:
     finding = _finding("t").model_copy(update={"path": path})
 
     assert "<!--" not in render_demoted([finding])
+
+
+def test_overview_author_is_an_inert_code_span() -> None:
+    """Azure returns a user-controlled display name; it must not inject Markdown."""
+    found = find_existing_overview(
+        "desc",
+        [("x` [click](https://evil.example)\nnext", "```mermaid\ngraph TD\n```")],
+        own_marker="marker",
+    )
+    assert found is not None
+    # The backtick is stripped and the whole author sits in one code span.
+    assert found == "a comment by `x [click](https://evil.example) next`"

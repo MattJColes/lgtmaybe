@@ -293,3 +293,11 @@ class TestModelProseIsInert:
         )
 
         assert "Adds exponential-backoff retries (up to 3) for the HTTP client." in body
+
+
+def test_prose_text_defuses_markdown_links_and_images() -> None:
+    from lgtmaybe.features.describe import prose_text
+
+    rendered = prose_text("See [click](https://evil.example) and ![beacon](https://evil/p.png)")
+    assert "\\[click\\]" in rendered
+    assert "\\[beacon\\]" in rendered
