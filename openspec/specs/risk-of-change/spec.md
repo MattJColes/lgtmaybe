@@ -48,9 +48,11 @@ be named with its count.
   are visible in the diff
 
 #### Scenario: Core paths
-- **WHEN** a changed file matches any `risk.core_paths` glob
-- **THEN** raise the verdict to at least `high` regardless of importer count.
-  Render paths as one-line inline code with backticks stripped.
+- **WHEN** a changed file outside tests and documentation matches any
+  `risk.core_paths` glob
+- **THEN** raise the verdict to at least `high` regardless of importer count,
+  also when its importers cannot be counted. Render paths as one-line inline
+  code with backticks stripped.
 
 #### Scenario: a widely imported module changes
 - **WHEN** a changed Python module is imported by 84 files in the workspace
