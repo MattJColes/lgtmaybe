@@ -517,7 +517,6 @@ def write_corpus(root: Path, file_contents: dict[str, str]) -> list[str]:
             target.parent.mkdir(parents=True, exist_ok=True)
             # The empty corpus IS the scanner's input, in a throwaway temp dir;
             # writing the PR's raw text there is the point, never stored.
-            # codeql[py/clear-text-storage-sensitive-data]
             target.write_text(text, encoding="utf-8")
         except (OSError, ValueError) as exc:
             # A PR-authored path this OS cannot create (a Windows device name,

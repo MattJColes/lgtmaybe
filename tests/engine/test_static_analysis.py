@@ -915,16 +915,16 @@ def test_gitleaks_really_finds_a_committed_credential() -> None:
     """
     # NOT the AWS documentation key (AKIAIOSFODNN7EXAMPLE): gitleaks allowlists
     # well-known example credentials, so using one here would assert nothing.
-    secret = "ghp_012345678901234567890123456789abcdef"
+    sample = "ghp_012345678901234567890123456789abcdef"
     findings = run_static_analysis(
-        {"src/settings.py": f'TOKEN = "{secret}"\n'},
+        {"src/settings.py": f'TOKEN = "{sample}"\n'},
         _cfg(tools=[StaticAnalysisTool.gitleaks]),
     )
 
     assert findings, "gitleaks found nothing — check the argv against this version"
     assert findings[0].path == "src/settings.py"
     assert findings[0].line == 1
-    assert secret not in str(findings)
+    assert sample not in str(findings)
 
 
 def test_crashing_tool_degrades_to_no_hints(monkeypatch) -> None:  # type: ignore[no-untyped-def]
