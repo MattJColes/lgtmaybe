@@ -72,6 +72,18 @@ blocking `lens` reviewer for OMP. For Pi, [enable subagents](#use-oh-my-pi-pi-or
 if needed. The installer leaves your model, credentials and agent
 instructions alone.
 
+Setup records the absolute path of the lgtmaybe command you ran, including
+spaces. Run uninstall before moving that installation. Use the same client
+environment for both commands so they find the same settings.
+
+| Client | Where setup looks |
+| --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR`, otherwise your home directory |
+| Codex | `CODEX_HOME`, otherwise `~/.codex` |
+| OpenCode | `OPENCODE_CONFIG`, then `OPENCODE_CONFIG_DIR`, then `opencode` under `XDG_CONFIG_HOME` or `~/.config` |
+| Pi | `PI_CODING_AGENT_DIR`, otherwise `~/.pi/agent` |
+| Oh My Pi | A named `OMP_PROFILE` or `PI_PROFILE` under the home-relative `PI_CONFIG_DIR` (default `.omp`). Without a named profile, `PI_CODING_AGENT_DIR` overrides the default agent directory. |
+
 Start a new session and [try a review](#run-your-first-agent-native-review).
 To remove the registration, use the same installation of lgtmaybe and
 replace `install` with `uninstall`, for example `lgtmaybe mcp uninstall omp`.
