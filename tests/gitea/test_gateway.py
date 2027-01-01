@@ -1499,8 +1499,22 @@ class TestPagination:
         ]
 
     @respx.mock
-    def test_own_review_comments_are_read_across_pages(self) -> None:
-        """A review with more comments than one page must not hide later finding ids."""
+    def test_a_finding_already_posted_beyond_the_first_page_is_not_duplicated(self) -> None:
+        """A review with more comments than one page must not hide later finding
+        ids from the dedupe inside post_review."""
+        from lgtmaybe.core.findings import finding_fingerprint
+
+        finding = ReviewFinding(
+            path="app.py",
+            line=2,
+            side="RIGHT",
+            severity=Severity.high,
+            title="Hardcoded password",
+            body="Move it to the environment.",
+            anchor='password = "hunter2"',
+            anchored=True,
+        )
+        already = finding_fingerprint("app.py", "Hardcoded password")
         respx.get(f"{API}/user").mock(return_value=httpx.Response(200, json={"login": BOT}))
         respx.get(f"{PR_URL}/reviews").mock(
             return_value=httpx.Response(
@@ -1514,17 +1528,23 @@ class TestPagination:
                 httpx.Response(
                     200,
                     headers={"X-Total-Count": "2"},
-                    json=[{"id": 1, "body": "first"}],
+                    json=[{"body": "human comment"}],
                 ),
                 httpx.Response(
                     200,
                     headers={"X-Total-Count": "2"},
-                    json=[{"id": 2, "body": "second"}],
+                    json=[{"body": f"old text\n<!-- lgtmaybe-finding:{already} -->"}],
                 ),
             ]
         )
-        gateway = _gateway(httpx.Client())
+        respx.route(method="GET", url__startswith=f"{API}/issues/{PR_NUMBER}/comments").mock(
+            return_value=httpx.Response(200, json=[])
+        )
+        respx.post(f"{API}/issues/{PR_NUMBER}/comments").mock(
+            return_value=httpx.Response(201, json={"id": 1})
+        )
+        reviews = respx.post(f"{PR_URL}/reviews").mock(return_value=httpx.Response(200, json={}))
 
-        comments = gateway._own_review_comments()
+        _gateway(httpx.Client()).post_review(submission([finding], "1 finding", diff=DIFF))
 
-        assert [c["body"] for c in comments] == ["first", "second"]
+        assert not reviews.called, "the finding on page 2 was already posted"
