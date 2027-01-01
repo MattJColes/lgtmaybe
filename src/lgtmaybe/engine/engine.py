@@ -56,6 +56,7 @@ from .feature_completeness import (
 )
 from .implementation import review_implementation
 from .injection import (
+    neutralise,
     wrap_context,
     wrap_diff,
     wrap_earlier,
@@ -1950,6 +1951,35 @@ def _match_anchor(anchor: str, candidates: list[_PreparedCandidate]) -> list[int
         ]
         if len(substring) == 1:
             return substring
+    # The model is shown the neutralised diff, where marker-family tokens are
+    # hyphenated (`DIFF_END` → `DIFF-END`); an anchor quoting that form still
+    # matches the same line once both sides are neutralised.
+    return _match_neutralised(target, candidates)
+
+
+def _match_neutralised(target: str, candidates: list[_PreparedCandidate]) -> list[int]:
+    """The same three levels, comparing both sides after `neutralise`."""
+    want = neutralise(target)
+    exact = [line for line, text, stripped, _norm in candidates if neutralise(stripped) == want]
+    if exact:
+        return exact
+    norm = " ".join(want.split())
+    normalised = [
+        line
+        for line, text, _stripped, _norm in candidates
+        if " ".join(neutralise(text).split()) == norm
+    ]
+    if normalised:
+        return normalised
+    if len(want) >= _MIN_SUBSTRING_ANCHOR:
+        substring = [
+            line
+            for line, text, stripped, _norm in candidates
+            if want in neutralise(text)
+            or (len(stripped) >= _MIN_SUBSTRING_ANCHOR and neutralise(stripped) in want)
+        ]
+        if len(substring) == 1:
+            return substring
     return []
 
 
@@ -1968,12 +1998,13 @@ def _sibling_match(
         or len(anchor) < _MIN_SIBLING_ANCHOR
     ):
         return None
+    defanged = neutralise(anchor)
     matches = [
         (path, line)
         for (path, side), candidates in index.items()
         if side == finding.side
         for line, _text, stripped, _ in candidates
-        if stripped == anchor
+        if stripped == anchor or neutralise(stripped) == defanged
     ]
     if len(matches) != 1:
         return None
