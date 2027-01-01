@@ -1619,7 +1619,9 @@ def _parse_verdicts(raw: str) -> dict[int, _ParsedVerdict]:
 
         out: dict[int, _ParsedVerdict] = {}
         for row in rows:
-            if not isinstance(row, dict) or "keep" not in row:
+            # A deferral row may omit `keep` (schema-less routes); keep it when
+            # it names files to check.
+            if not isinstance(row, dict) or ("keep" not in row and not row.get("needs")):
                 continue
             # int(False) and int(0.7) both address finding zero. Ignore an
             # invalid row without losing valid decisions for its neighbours.
@@ -1630,7 +1632,7 @@ def _parse_verdicts(raw: str) -> dict[int, _ParsedVerdict]:
                 number = int(index)
             except ValueError:  # quoted number exceeds Python's conversion limit
                 continue
-            keep = _verdict_flag(row["keep"])
+            keep = _verdict_flag(row.get("keep"))
             needs = tuple(coerce_needs(row.get("needs")))
             # A deferral asks for a recheck before acting on keep.
             if keep is None and not needs:

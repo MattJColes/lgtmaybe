@@ -3195,3 +3195,12 @@ def test_finding_prose_is_redacted_before_the_auditor_sees_it() -> None:
     user = _user_text(provider.calls[0])
     assert secret not in user
     assert "[REDACTED]" in user
+
+
+def test_a_deferral_row_without_keep_is_kept_and_asks_for_its_files() -> None:
+    from lgtmaybe.engine.reflect import _parse_verdicts
+
+    verdicts = _parse_verdicts('{"verdicts": [{"index": 0, "needs": ["other.py"]}]}')
+
+    assert verdicts[0].needs == ("other.py",)
+    assert verdicts[0].keep is True
