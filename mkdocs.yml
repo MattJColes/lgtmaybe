@@ -102,9 +102,9 @@ nav:
       - Your first local review: tutorial/getting-started.md
   - How-to:
       - Run a local review:
+          - Use from a coding agent (MCP): how-to/use-from-a-coding-agent-over-mcp.md
           - Install the CLI: how-to/install-the-cli.md
           - Review before you commit: how-to/review-before-you-commit.md
-          - Use from a coding agent (MCP): how-to/use-from-a-coding-agent-over-mcp.md
       - Set up CI:
           - Use as a GitHub Action: how-to/use-as-github-action.md
           - Post as lgtmaybe[bot]: how-to/post-as-a-github-app.md

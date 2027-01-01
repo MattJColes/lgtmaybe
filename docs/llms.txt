@@ -4,13 +4,13 @@
 
 ## Tutorial
 
-- [Your first local review](https://lgtmaybe.coles.codes/tutorial/getting-started/): Run your first lgtmaybe review locally with ollama, with no API keys, no GitHub token, and no pull request.
+- [Your first local review](https://lgtmaybe.coles.codes/tutorial/getting-started/): Review your first Git change with a coding agent over MCP, or run the standalone CLI with ollama.
 
 ## How-to
 
+- [Use from a coding agent (MCP)](https://lgtmaybe.coles.codes/how-to/use-from-a-coding-agent-over-mcp/): Review local changes with your Claude Code or Codex session without a separate API key, or let lgtmaybe call a model you choose.
 - [Install the CLI](https://lgtmaybe.coles.codes/how-to/install-the-cli/): Install the lgtmaybe CLI with pip (any OS), Homebrew (macOS/Linuxbrew), or winget (Windows), and add cloud extras for keyless Bedrock/Vertex/Azure.
 - [Review before you commit](https://lgtmaybe.coles.codes/how-to/review-before-you-commit/): Run lgtmaybe from the pre-commit framework so every push (or commit) gets a local AI review, optionally blocking on high-severity findings.
-- [Use from a coding agent (MCP)](https://lgtmaybe.coles.codes/how-to/use-from-a-coding-agent-over-mcp/): Run lgtmaybe as an MCP server so Claude Code, Codex, ZCode, Oh My Pi and other agents can review your local changes as a tool call.
 - [Use as a GitHub Action](https://lgtmaybe.coles.codes/how-to/use-as-github-action/): Add lgtmaybe as a GitHub Action to review pull requests from trusted authors with inline comments and a summary.
 - [Post as lgtmaybe[bot]](https://lgtmaybe.coles.codes/how-to/post-as-a-github-app/): Post lgtmaybe reviews as lgtmaybe[bot] with the public App, or use a self-managed GitHub App.
 - [Review on GitLab](https://lgtmaybe.coles.codes/how-to/review-on-gitlab/): Post lgtmaybe reviews to GitLab merge requests from GitLab CI with the gitlab-ci command - token, job setup, and how it differs from GitHub.

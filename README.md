@@ -10,6 +10,40 @@ Each [finding](docs/reference/glossary.md#finding) describes one issue.
 
 ## Quick Start (Local, No API Key)
 
+### Review in your coding agent
+
+Already using a coding agent? Start with **agent-native review**. Your
+agent uses its current provider. lgtmaybe prepares the diff and checks the
+answers. You need no separate API key. Your usual usage limits apply.
+
+```bash
+pip install 'lgtmaybe[mcp]'
+```
+
+Run the command for your client in the repository.
+
+```bash
+# Claude Code
+claude mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
+
+# Codex
+codex mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
+```
+
+For [Oh My Pi, Pi and OpenCode](docs/how-to/use-from-a-coding-agent-over-mcp.md#use-oh-my-pi-pi-or-opencode),
+add the same server to your client config. Start a new session and ask:
+
+> Review my uncommitted changes with lgtmaybe-native. Use a fresh read-only
+> subagent for each task. Submit each answer until the review is complete.
+> Report the findings and any gaps. Leave the files alone.
+
+[See the full workflow](docs/how-to/use-from-a-coding-agent-over-mcp.md).
+A hosted agent receives review context even when the Git diff is local.
+
+### Review in the terminal
+
+For a standalone review with a model on your machine, use the CLI.
+
 [Start ollama and download a model](docs/tutorial/getting-started.md#step-2-start-ollama-and-pull-a-model).
 Then run these commands from a Git branch with commits to review.
 For Homebrew and WinGet, see [Install the CLI](docs/how-to/install-the-cli.md).
@@ -253,7 +287,7 @@ the docs root.
 - [Fix findings with an AI agent](docs/how-to/fix-findings-with-an-ai-agent.md)
 - [Review before you commit (pre-commit hooks)](docs/how-to/review-before-you-commit.md)
 - [Upload findings as SARIF](docs/how-to/upload-findings-as-sarif.md)
-- [Use from a coding agent (MCP)](docs/how-to/use-from-a-coding-agent-over-mcp.md)
+- [Review with your Claude Code or Codex session over MCP, without a separate API key](docs/how-to/use-from-a-coding-agent-over-mcp.md)
 - [Reduce review cost](docs/how-to/reduce-review-cost.md)
 - [Releasing (maintainers)](docs/how-to/releasing.md)
 

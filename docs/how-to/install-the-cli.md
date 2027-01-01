@@ -4,7 +4,11 @@ description: Install the lgtmaybe CLI with pip (any OS), Homebrew (macOS/Linuxbr
 
 # Install the CLI
 
-Choose one install method. If you need keyless access to Bedrock, Vertex or
+For a coding agent, start with [the MCP tutorial](../tutorial/getting-started.md).
+Use `pip install 'lgtmaybe[mcp]'` or Homebrew. You choose the model in
+your agent and can skip provider setup below.
+
+For the standalone CLI, choose one install method. If you need keyless access to Bedrock, Vertex or
 Azure, start with the [pip extras](#cloud-providers-need-extras).
 
 | Your system | Install method |
@@ -161,6 +165,6 @@ to `lgtmaybe review`.
 
 ## Next Steps
 
-- Run your first local review: [Getting started](../tutorial/getting-started.md#step-2-start-ollama-and-pull-a-model).
+- Run your first local review: [Getting started](../tutorial/getting-started.md).
 - Diagram what a change touches: [Generate a change overview](generate-a-change-diagram.md).
 - Post reviews on real pull requests: [Use as a GitHub Action](use-as-github-action.md).

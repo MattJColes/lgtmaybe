@@ -4,12 +4,16 @@ description: Run lgtmaybe entirely on your own hardware with ollama, llama.cpp o
 
 # Run Locally
 
+For changes in a local repository, try [your coding agent](use-from-a-coding-agent-over-mcp.md)
+first if you already use one. Its provider receives the review input.
+For a review that stays on your machine, follow the CLI steps below.
+
 Run a model on your own machine to review a git diff without an API key or
 a hosted model. lgtmaybe prints the findings in your terminal.
 
 <span id="contents"></span>
 
-- **First review?** Follow the [ollama tutorial](../tutorial/getting-started.md).
+- **First review?** Follow the [ollama tutorial](../tutorial/getting-started.md#review-with-the-standalone-cli).
 - **Already running a server?** Go to [ollama](#ollama), [llama.cpp](#llamacpp),
   [vLLM](#vllm) or [LM Studio](use-a-custom-openai-compatible-endpoint.md#lm-studio-local-keyless).
 - **Review too slow or incomplete?** Check [timeouts](#slow-models-and-timeouts)

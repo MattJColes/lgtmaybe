@@ -179,46 +179,6 @@ findings.
 - **WHEN** writing the profile file fails
 - **THEN** the review still reports its findings
 
-### Requirement: Coding agents review over MCP
-
-`lgtmaybe mcp` SHALL serve the local review to Model Context Protocol clients over stdio,
-through the same engine path (`run_local_review`) and config layers as `lgtmaybe review`,
-re-read on every call. stdout SHALL carry only the protocol. The SDK is the optional `mcp`
-extra, imported only by the command, which names the extra when it is missing. The server
-SHALL stop on SIGTERM rather than take the CLI's wind-down.
-<!-- anchor: cli.mcp-server -->
-
-#### Scenario: Read-only tools
-- **WHEN** a client specifies diff `mode` (branch, working, uncommitted) plus optional
-  `base`, `min_severity` and `preset`
-- **THEN** `review_changes` returns JSON-format findings, summary line and incomplete
-  flag. `review_instructions` returns the `agent` format.
-
-#### Scenario: Interpreting confidence
-- **WHEN** a client reads the tool description or any `review_changes` result's
-  `confidence_scale`
-- **THEN** both explain 0 to 10, highest 10, null unscored
-
-#### Scenario: Tool failure
-- **WHEN** a review fails
-- **THEN** return a tool error with the reason and keep serving
-
-#### Scenario: an agent asks for a review of its edits
-- **WHEN** a client calls `review_changes` with `mode: working`
-- **THEN** it receives the findings as data, and stdout held only JSON-RPC
-
-#### Scenario: the server runs outside a repository
-- **WHEN** a tool call cannot build the git context
-- **THEN** the call returns a tool error with the reason and the server serves on
-
-#### Scenario: the extra is not installed
-- **WHEN** `lgtmaybe mcp` runs without the MCP SDK
-- **THEN** it exits non-zero with the `pip install 'lgtmaybe[mcp]'` hint
-
-#### Scenario: an agent reads a maximum score
-- **WHEN** a finding has confidence 10
-- **THEN** the finding retains the number 10 and both text and structured results identify it as 10 out of 10
-
 ### Requirement: Local findings export as SARIF
 
 `lgtmaybe review --format sarif` SHALL print a deterministic SARIF 2.1.0 log
