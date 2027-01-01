@@ -56,12 +56,9 @@ from lgtmaybe.core.diff import (
 from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.forge import github_style_work_item, linked_work_items, part_of_numbers
 from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
+from lgtmaybe.core.labels import reconcile_labels
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
-    EFFORT_PREFIX,
-    RISK_PREFIX,
-    SECURITY_LABEL,
-    SPLITTING_LABEL,
     ActiveFinding,
     LinkedWorkItems,
     PRContext,
@@ -819,27 +816,21 @@ class RestGitHubGateway:
                 for resp in self._paginate(f"{base}/labels?per_page=100")
                 for item in resp.json()
             }
-            managed = {
-                name
-                for name in current
-                if name.startswith((EFFORT_PREFIX, RISK_PREFIX))
-                or name in (SECURITY_LABEL, SPLITTING_LABEL)
-            }
-            for stale in sorted(managed - set(labels)):
+            stale, to_add = reconcile_labels(current, labels)
+            for name in sorted(stale):
                 # The label name is a single path segment — quote it fully, or
                 # the slash in "review-effort/2" would read as a path separator.
                 resp = self._client.delete(
-                    f"{base}/labels/{quote(stale, safe='')}",
+                    f"{base}/labels/{quote(name, safe='')}",
                     headers=self._json_headers,
                     timeout=_TIMEOUT,
                 )
                 resp.raise_for_status()
-            to_add = sorted(set(labels) - current)
             if to_add:
                 resp = self._post(
                     f"{base}/labels",
                     headers=self._json_headers,
-                    json={"labels": to_add},
+                    json={"labels": sorted(to_add)},
                     timeout=_TIMEOUT,
                 )
                 resp.raise_for_status()

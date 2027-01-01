@@ -100,7 +100,7 @@ feature at all.
 | `SupportsFileContents`: read head text for context | ✅ | ✅ | ✅ | ✅ |
 | `SupportsDescribe` / `SupportsDiagram`: upserted comments | ✅ | ✅ | ✅ | ✅ |
 | `SupportsConversation`: read existing comments | ✅ | ✅ | ✅ | ✅ |
-| `SupportsLabels` | ✅ | ✅ | ✅ | not yet |
+| `SupportsLabels` | ✅ | ✅ | ✅ | ✅ |
 | `SupportsChecks`: check run / commit status | ✅ | ✅ | ✅ | not yet |
 | `SupportsThreadResolution`: auto-resolve a fixed finding | ✅ GraphQL | ✅ REST | ✗ no API | not yet |
 | `SupportsIncremental`: review only new commits | ✅ | ✅ | ✅ | not yet |

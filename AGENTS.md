@@ -154,9 +154,10 @@ host.** Host differences: `docs/explanation/architecture.md` and
   (`authenticatedUser.id`) wrote, and **none when the identity is unknown**.
   Upserts edit only our own marked threads (identity unknown: try each and let
   the host's 403 decide). Resolve-on-fix is gated on the submission's completed head, so a
-  partial run or failure notice resolves nothing. Incremental, labels, checks
-  and feedback are unbuilt and **unclaimed**. Token: `AZURE_DEVOPS_TOKEN` else
-  `SYSTEM_ACCESSTOKEN`.
+  partial run or failure notice resolves nothing. Incremental, checks
+  and feedback are unbuilt and **unclaimed**. Labels are reconciled
+  best-effort (`apply_pr_labels`): managed families only, human labels
+  untouched. Token: `AZURE_DEVOPS_TOKEN` else `SYSTEM_ACCESSTOKEN`.
 - **Entrypoints:** GitHub and Gitea Actions share `action` (only
   `GITHUB_SERVER_URL` differs, read by `cli._change_url`). GitLab CI uses
   `gitlab-ci` (reads `CI_*`; unset `incremental` resolves to on,

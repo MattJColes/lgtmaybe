@@ -236,9 +236,9 @@ notice resolves nothing.
 
 ### Requirement: Unbuilt capabilities are not claimed
 
-The adapter SHALL declare file contents, description, diagram, and
-conversation reading, and SHALL NOT claim incremental review, thread
-resolution, labels, checks, feedback, or base checkout, so the caller degrades
+The adapter SHALL declare file contents, description, diagram, conversation
+reading and label reconciliation, and SHALL NOT claim incremental review,
+thread resolution, checks, feedback, or base checkout, so the caller degrades
 to a full review without them.
 <!-- anchor: azure-devops.capabilities -->
 
@@ -251,3 +251,16 @@ to a full review without them.
 #### Scenario: incremental review is probed
 - **WHEN** a caller checks the adapter for incremental review
 - **THEN** the check fails and every run is a full review
+
+### Requirement: Managed labels are reconciled best-effort
+
+`apply_pr_labels` SHALL reconcile only lgtmaybe's own label families (the `review-effort/` and `risk/` prefixes, `possible-security-issue`, `consider-splitting`): for a non-empty list, managed labels not in it SHALL be removed, missing ones SHALL be added, and human labels SHALL be untouched. Any failure SHALL be logged and swallowed, never failing the review; an empty list SHALL make no request.
+<!-- anchor: azure-devops.labels -->
+
+#### Scenario: unrelated labels
+- **WHEN** the pull request carries a label no managed family owns
+- **THEN** it is never removed
+
+#### Scenario: the labels API fails
+- **WHEN** listing, creating or deleting labels errors
+- **THEN** a warning is logged and the review completes

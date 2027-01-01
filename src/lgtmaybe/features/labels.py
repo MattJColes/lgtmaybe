@@ -14,7 +14,7 @@ findings the review already produced. Four labels:
   context carries one.
 
 The set is config-gated (``ReviewConfig.pr_labels``, default off) and applied
-best-effort by the GitHub adapter — a labelling failure never fails a review.
+best-effort by the forge adapters — a labelling failure never fails a review.
 """
 
 from __future__ import annotations

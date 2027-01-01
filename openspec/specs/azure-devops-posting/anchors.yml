@@ -58,6 +58,12 @@ azure-devops.capabilities:
     has: { field: name, regex: '^AzureDevOpsGateway$' }
   files: [src/lgtmaybe/azure_devops/**/*.py]
 
+azure-devops.labels:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^apply_pr_labels$' }
+  files: [src/lgtmaybe/azure_devops/**/*.py]
+
 azure-devops.fetch:
   rule:
     kind: function_definition
