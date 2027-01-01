@@ -91,7 +91,9 @@ def ollama_models(
     try:
         with httpx.Client(timeout=_OLLAMA_PROBE_TIMEOUT, transport=transport) as client:
             response = client.get(url)
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
+        # A malformed base is unreachable too: the caller reports it, it must
+        # not raise out of a diagnostic.
         return None
     if response.status_code != 200:
         return None
@@ -105,6 +107,26 @@ def ollama_models(
     return tuple(
         str(item["name"]) for item in models if isinstance(item, dict) and item.get("name")
     )
+
+
+#: Longer than the ollama probe (a hosted endpoint may be far away) and still
+#: short enough that `doctor` stays quick on a machine with no server there.
+_ENDPOINT_PROBE_TIMEOUT = 2.0
+
+
+def endpoint_reachable(base: str, *, transport: httpx.BaseTransport | None = None) -> bool:
+    """Whether an HTTP server answers at ``base``.
+
+    Any response counts, including an error status: the question is whether the
+    endpoint is there, not whether this request was welcome. Only a failed
+    connection (or a malformed URL) means unreachable.
+    """
+    try:
+        with httpx.Client(timeout=_ENDPOINT_PROBE_TIMEOUT, transport=transport) as client:
+            client.get(base)
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return False
+    return True
 
 
 def aws_credentials_present(env: Mapping[str, str], *, home: Path | None = None) -> bool:

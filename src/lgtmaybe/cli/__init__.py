@@ -1086,6 +1086,7 @@ Examples:
   lgtmaybe diagram                         Diagram the components you touched
   lgtmaybe mcp                             Serve reviews to a coding agent over MCP
   lgtmaybe config init                     One-time provider/model setup
+  lgtmaybe doctor                          Check config, credentials and endpoint
   lgtmaybe review --help                   Detailed help for a command
 \b
 Docs: https://lgtmaybe.coles.codes/

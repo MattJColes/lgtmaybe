@@ -82,11 +82,15 @@ def load_config(
     if user_config_path is not None:
         try:
             user_data = store.load(user_config_path)
-        except (OSError, yaml.YAMLError) as exc:
+        except OSError as exc:
             raise ValueError(f"could not read YAML file {user_config_path}: {exc}") from exc
+        except yaml.YAMLError as exc:
+            raise ValueError(
+                f"could not read YAML file {user_config_path}: {yaml_problem(exc)}"
+            ) from exc
 
     merged = dict(user_data)
-    file_data = _load_file(config_path, required=config_required)
+    file_data = load_file(config_path, required=config_required)
     merged.update(file_data)
 
     # CLI inputs win only when the caller actually supplied a value.
@@ -163,7 +167,7 @@ def _resolve_lens_path(raw_path: Any) -> Path:
     return pack_dir
 
 
-def _load_file(
+def load_file(
     config_path: Path | None,
     *,
     required: bool = False,
@@ -194,6 +198,29 @@ def _load_file(
     return parsed
 
 
+def yaml_problem(exc: yaml.YAMLError) -> str:
+    """What went wrong, and where, without the source lines PyYAML quotes.
+
+    `str(YAMLError)` reprints the offending lines, and a config file may hold a
+    key whose value must never reach a report or a log next to a syntax error.
+    """
+    if not isinstance(exc, yaml.MarkedYAMLError):
+        return str(exc)
+    problem = _with_mark(exc.problem, exc.problem_mark)
+    context = _with_mark(exc.context, exc.context_mark)
+    if context and problem:
+        return context if context == problem else f"{context}: {problem}"
+    return problem or context or str(exc)
+
+
+def _with_mark(text: str | None, mark: yaml.Mark | None) -> str:
+    """One message fragment with its 1-based position, or nothing when absent."""
+    if not text:
+        return ""
+    where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+    return f"{text}{where}"
+
+
 def _read_yaml(path: Path) -> Any:
     """Read YAML while preserving the failing path at the config boundary."""
     try:
@@ -201,4 +228,4 @@ def _read_yaml(path: Path) -> Any:
     except OSError as exc:
         raise ValueError(f"could not read YAML file {path}: {exc}") from exc
     except yaml.YAMLError as exc:
-        raise ValueError(f"could not parse YAML file {path}: {exc}") from exc
+        raise ValueError(f"could not parse YAML file {path}: {yaml_problem(exc)}") from exc

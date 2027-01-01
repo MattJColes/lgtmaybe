@@ -1278,6 +1278,24 @@ You can skip setup if you supply the provider and model in
 [.lgtmaybe.yml](configure-lgtmaybe-yml.md) or pass `--provider` and `--model`
 to `lgtmaybe review`.
 
+## Check Your Setup
+
+When a review fails for a reason you cannot see, run:
+
+```bash
+lgtmaybe doctor
+```
+
+It prints the provider, model and endpoint in use, and which layer (built-in
+default, user config, repo config) set each one. It then checks your
+credentials, whether the endpoint answers, and whether ollama has the model
+pulled. Each problem names the fix, such as `ollama pull <model>`.
+
+The endpoint probe is the only request lgtmaybe makes itself. Checking
+credentials is the provider resolver's own work, and it can contact the
+provider's auth service: a keyless Azure token, a ChatGPT refresh, or the
+ambient Google Cloud probe. Doctor makes no model call.
+
 ## Next Steps
 
 - Run your first local review: [Getting started](../tutorial/getting-started.md).
