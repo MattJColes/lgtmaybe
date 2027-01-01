@@ -609,3 +609,61 @@ def test_a_leading_dot_slash_is_dropped_but_does_not_hide_a_parent_segment() -> 
     assert gw._get_file_content("./src/app.py", "deadbeef") == "content"
     assert gw._get_file_content("./../x", "deadbeef") is None
     assert requested == [f"/repos/{REPO}/contents/src/app.py"]
+
+
+@respx.mock
+def test_reading_a_file_with_a_revoked_token_fails_loudly() -> None:
+    """A 401/403 is an auth problem, not a missing file; it must not be
+    silently converted into 'no head text'."""
+    _contents_route("src/app.py").mock(return_value=httpx.Response(401))
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    with pytest.raises(httpx.HTTPStatusError):
+        gw._get_file_content("src/app.py", "abc123")
+
+
+@respx.mock
+def test_a_rate_limited_file_read_is_retried_once() -> None:
+    _contents_route("src/app.py").mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "0"}),
+            httpx.Response(200, text="value = 1\n"),
+        ]
+    )
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw._get_file_content("src/app.py", "abc123") == "value = 1\n"
+
+
+@respx.mock
+def test_a_second_rate_limited_read_degrades_instead_of_raising() -> None:
+    _contents_route("src/app.py").mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "0"}),
+            httpx.Response(429, headers={"Retry-After": "0"}),
+        ]
+    )
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw._get_file_content("src/app.py", "abc123") is None
+
+
+@respx.mock
+def test_a_403_rate_limit_is_retried_too() -> None:
+    _contents_route("src/app.py").mock(
+        side_effect=[
+            httpx.Response(403, headers={"X-RateLimit-Remaining": "0", "Retry-After": "0"}),
+            httpx.Response(200, text="value = 1\n"),
+        ]
+    )
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw._get_file_content("src/app.py", "abc123") == "value = 1\n"
+
+
+@respx.mock
+def test_a_5xx_file_read_degrades_to_none() -> None:
+    _contents_route("src/app.py").mock(return_value=httpx.Response(500))
+    gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
+
+    assert gw._get_file_content("src/app.py", "abc123") is None
