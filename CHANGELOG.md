@@ -6,10 +6,8 @@
 ### Bug Fixes
 
 * **engine:** reserve both retry prompts at the size the provider reported ([9203bd0](https://github.com/MattJColes/lgtmaybe/commit/9203bd0496abce0bf19e079d8505440a23becf06))
-* **engine:** reserve both retry prompts at the size the provider reported ([1afc36e](https://github.com/MattJColes/lgtmaybe/commit/1afc36e00fb83c77242992c0c34cc4b78ade4aad))
 * **homebrew:** install the release by wheel URL, not index lookup ([#1138](https://github.com/MattJColes/lgtmaybe/issues/1138)) ([c8fea3e](https://github.com/MattJColes/lgtmaybe/commit/c8fea3ec5be2df157306708415b735254282e2c3))
 * **provider:** keep a lower effort after a route rejects the configured level ([b1b3253](https://github.com/MattJColes/lgtmaybe/commit/b1b3253c4a707cb84a95fc65a5254e4d2b5c1340))
-* **provider:** keep a lower effort after a route rejects the configured level ([7a67489](https://github.com/MattJColes/lgtmaybe/commit/7a67489a359c0ef7c63e962ac134cc7b38bf3b87))
 * **provider:** recognise contracted and value-first effort refusals ([1e0753e](https://github.com/MattJColes/lgtmaybe/commit/1e0753e6fea0af1892bb7602b5847543cdb6dcc9))
 * **spec:** keep deferred work after a blank line under the heading ([#1144](https://github.com/MattJColes/lgtmaybe/issues/1144)) ([1eab61f](https://github.com/MattJColes/lgtmaybe/commit/1eab61fac469cb1657b0faa1b342a210c6752cb4))
 
