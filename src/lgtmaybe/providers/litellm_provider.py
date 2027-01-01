@@ -462,6 +462,19 @@ def _rejects_response_format(exc: Exception) -> bool:
     return _rejects_field(exc, "response_format", "output_config", "outputconfig", "responseformat")
 
 
+_EFFORT_FIELD = r"""\breasoning_effort\b['"]?"""
+_EFFORT_REFUSAL = rf"""is not (?:a supported value|supported) for ['"]?{_EFFORT_FIELD}"""
+
+
+def _names_refused_effort(exc: Exception, effort: object) -> bool:
+    """A refusal of one level leaves the other levels available for retries."""
+    if not isinstance(effort, str) or not effort:
+        return False
+    level = rf"""['"]?{re.escape(effort)}\b['"]?"""
+    after_field = rf"{_EFFORT_FIELD}\s*(?:does(?: not|n't) support\s+|[:=]\s*)?{level}"
+    return re.search(rf"{after_field}|{level}\s+{_EFFORT_REFUSAL}", str(exc), re.I) is not None
+
+
 def _rejects_reasoning_effort(exc: Exception) -> bool:
     """True when an API error means the route refused the reasoning effort.
 
@@ -476,7 +489,7 @@ def _rejects_reasoning_effort(exc: Exception) -> bool:
     when the request actually carried the effort, so the schema recovery keeps
     running for everything else.
     """
-    return _rejects_field(
+    return bool(re.search(_EFFORT_REFUSAL, str(exc), re.I)) or _rejects_field(
         exc, "output_config.effort", "reasoning_effort", "reasoningconfig", "maxreasoningeffort"
     )
 
@@ -1661,11 +1674,7 @@ class LiteLLMProvider:
             # A step-down retry sends its own level. Refusing that one says nothing
             # about the configured level, which later calls must still carry.
             if self.default_opts.get("reasoning_effort") in (None, refused):
-                # A route that refuses "max" may still accept a lower effort.
-                # Only a refusal naming the value narrows the cache entry.
-                value = r"""\breasoning_effort['"]?\s*(?:does not support\s+|[:=]\s*)?['"]?(\w+)"""
-                match = re.search(value, str(exc), re.I)
-                if match and match[1].lower() == refused:
+                if _names_refused_effort(exc, refused):
                     self._rejected_efforts.add((model, refused))
                 else:
                     self._rejected_params.setdefault(model, set()).add("reasoning_effort")

@@ -2981,6 +2981,9 @@ class TestARefusedStepDownKeepsTheConfiguredEffort:
         [
             ("reasoning_effort max is not supported for this model", "xhigh"),
             ("Unsupported value: 'reasoning_effort' does not support 'max'", "xhigh"),
+            ("'reasoning_effort' doesn't support 'max'", "xhigh"),
+            ("'max' is not a supported value for reasoning_effort", "xhigh"),
+            ("reasoning_effort MAX is not supported for this model", "xhigh"),
             ("Unsupported parameter: 'reasoning_effort'", None),
         ],
     )
