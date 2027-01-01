@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
+import re
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -461,6 +462,19 @@ def _rejects_response_format(exc: Exception) -> bool:
     return _rejects_field(exc, "response_format", "output_config", "outputconfig", "responseformat")
 
 
+_EFFORT_FIELD = r"""\breasoning_effort\b['"]?"""
+_EFFORT_REFUSAL = rf"""is not (?:a supported value|supported) for ['"]?{_EFFORT_FIELD}"""
+
+
+def _names_refused_effort(exc: Exception, effort: object) -> bool:
+    """A refusal of one level leaves the other levels available for retries."""
+    if not isinstance(effort, str) or not effort:
+        return False
+    level = rf"""['"]?{re.escape(effort)}\b['"]?"""
+    after_field = rf"{_EFFORT_FIELD}\s*(?:does(?: not|n't) support\s+|[:=]\s*)?{level}"
+    return re.search(rf"{after_field}|{level}\s+{_EFFORT_REFUSAL}", str(exc), re.I) is not None
+
+
 def _rejects_reasoning_effort(exc: Exception) -> bool:
     """True when an API error means the route refused the reasoning effort.
 
@@ -475,7 +489,7 @@ def _rejects_reasoning_effort(exc: Exception) -> bool:
     when the request actually carried the effort, so the schema recovery keeps
     running for everything else.
     """
-    return _rejects_field(
+    return bool(re.search(_EFFORT_REFUSAL, str(exc), re.I)) or _rejects_field(
         exc, "output_config.effort", "reasoning_effort", "reasoningconfig", "maxreasoningeffort"
     )
 
@@ -836,6 +850,7 @@ class LiteLLMProvider:
         # `_route_prompts_schema`). A memo of the lookup only, like the one above.
         self._schema_prompted: dict[str, bool] = {}
         self._rejected_params: dict[str, set[str]] = {}
+        self._rejected_efforts: set[tuple[str, str]] = set()
         # Whether the factory withheld the configured `temperature` before this
         # client existed (see `note_withheld_temperature`): a build-time fact
         # about every call this instance makes, so each one reports it.
@@ -1499,6 +1514,9 @@ class LiteLLMProvider:
                 self._set_schema_mode(model, _SchemaMode.SCHEMA_EXPRESSIBLE, "expressible")
             for param in self._rejected_params.get(model, ()):
                 kwargs.pop(param, None)
+            effort = kwargs.get("reasoning_effort")
+            if isinstance(effort, str) and (model, effort) in self._rejected_efforts:
+                kwargs.pop("reasoning_effort")
             mode = self._mode_of(model)
             if mode is _SchemaMode.NONE:
                 self._strip_schema(kwargs)
@@ -1656,7 +1674,10 @@ class LiteLLMProvider:
             # A step-down retry sends its own level. Refusing that one says nothing
             # about the configured level, which later calls must still carry.
             if self.default_opts.get("reasoning_effort") in (None, refused):
-                self._rejected_params.setdefault(model, set()).add("reasoning_effort")
+                if _names_refused_effort(exc, refused):
+                    self._rejected_efforts.add((model, refused))
+                else:
+                    self._rejected_params.setdefault(model, set()).add("reasoning_effort")
             return True
         # Both branches remember the outcome for this model's later calls, not
         # just this one: the lens fan-out sends the same shape N times, and

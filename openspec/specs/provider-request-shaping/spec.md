@@ -18,9 +18,9 @@ banner. These refusals surface in errors because `drop_params` strips none of th
 
 #### Scenario: Matching refusal fields
 - **WHEN** the model accepts only default temperature or rejects `prompt_cache_key`
-- **THEN** drop the refused parameter. Match `reasoning_effort` refusals before the
-  schema so `output_config.effort` cannot be misclassified. When a different
-  effort is configured, a refused per-call effort is dropped for that call only.
+- **THEN** drop it. Check `output_config.effort` before the schema. Cache a
+  named `reasoning_effort` rejection only for that level. If a different effort
+  is configured, drop the refused override for this call only.
 
 #### Scenario: Schema translation
 - **WHEN** the route rejects Anthropic `output_config.format` or Converse

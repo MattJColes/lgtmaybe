@@ -2976,6 +2976,41 @@ class TestARefusedStepDownKeepsTheConfiguredEffort:
 
         assert sent == ["xhigh", None, "max"]
 
+    @pytest.mark.parametrize(
+        ("refusal", "retry"),
+        [
+            ("reasoning_effort max is not supported for this model", "xhigh"),
+            ("Unsupported value: 'reasoning_effort' does not support 'max'", "xhigh"),
+            ("'reasoning_effort' doesn't support 'max'", "xhigh"),
+            ("'max' is not a supported value for reasoning_effort", "xhigh"),
+            ("reasoning_effort MAX is not supported for this model", "xhigh"),
+            ("Unsupported parameter: 'reasoning_effort'", None),
+        ],
+    )
+    def test_only_a_field_refusal_blocks_the_lower_level(
+        self, refusal: str, retry: str | None
+    ) -> None:
+        sent: list[str | None] = []
+
+        def respond(**kwargs: Any) -> Any:
+            sent.append(kwargs.get("reasoning_effort"))
+            if sent[-1] == "max":
+                raise litellm.BadRequestError(
+                    message=refusal, model=kwargs["model"], llm_provider="openai"
+                )
+            return _fake_response('{"findings": []}')
+
+        messages = [{"role": "user", "content": "hi"}]
+        with patch("litellm.completion", side_effect=respond):
+            provider = LiteLLMProvider(model="openai/vendor-model", reasoning_effort="max")
+            provider.complete(messages, "ignored")
+            step = provider.lower_reasoning_effort()
+            assert step is not None
+            provider.complete(messages, "ignored", **step)
+            provider.complete(messages, "ignored")
+
+        assert sent == ["max", None, retry, None]
+
     def test_a_refused_configured_effort_is_not_sent_again(self) -> None:
         """Refusing the configured level itself is remembered, so only the first
         call pays for the rejected request."""

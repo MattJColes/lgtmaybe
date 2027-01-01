@@ -4,8 +4,11 @@ description: Choose Sonnet 5.5 for everyday reviews, Gemini 4 Neon for maximum r
 
 # Choose a Review Model
 
-**Use Claude Sonnet 5.5 if you are not sure.** It raises few false alarms, and it
-passed our newest large-PR check. The command below uses
+**Use Claude Sonnet 5.5 if you are not sure.** Both Sonnet versions
+passed our [large-PR check](../reference/model-benchmarks.md#larger-diffs-long-horizon-v41).
+Sonnet 5.6 caught more targets but raised 34 false alarms against 3 for 5.5.
+
+The command below uses
 [OpenRouter](review-with-openrouter.md). Set `OPENROUTER_API_KEY` first.
 
 To keep the diff on your machine, skip to [Local Models](#local-models).
@@ -48,17 +51,22 @@ lgtmaybe review --provider vertex --model gemini-4-neon
 
 ## Local Models
 
+**Choose Swift-Qwen4 for speed or Muse Glimmer 1.5 for fewer false alarms.**
+Both beat Swift Flash-Next and NemoChonk Nano on the
+[newer suites](../reference/model-benchmarks.md#local-models-on-lgtmaybe-4120).
+No local model passed the large-PR check.
+
+The scores below use the older suites, as in the cloud table.
+
 | Model | Small changes | Larger diffs | Median large review | Passes large-PR check |
 |---|---:|---:|---:|---|
 | `meta-models/Muse-Glimmer-1.5-30B-NVFP4` | 69.3% | 96.9% | 585 s | No |
 | `ukisai/Swift-Qwen4-35B-A3B` | 65.5% | 85.2% | 156 s | No |
 | `z-ai/glm-5.3-flash` | 63.7% | 67.3% | Not measured | Not tested |
 
-**Start with Swift-Qwen4.** It stays fast on large PRs. Run it on Basalt with
-`--kv nvfp4`, which needs an NVIDIA Blackwell GPU.
+Run Swift-Qwen4 on Basalt with `--kv nvfp4`. This needs an NVIDIA Blackwell GPU.
 
-**Choose Muse Glimmer 1.5 if most of your PRs are small.** It scores higher and
-raises fewer false alarms. On large PRs it takes almost four times as long.
+Muse is a good fit for small PRs. On large PRs it takes almost four times as long.
 
 Point lgtmaybe at your server:
 
