@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.13.3](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.2...lgtmaybe-v4.13.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **engine:** reserve both retry prompts at the size the provider reported ([9203bd0](https://github.com/MattJColes/lgtmaybe/commit/9203bd0496abce0bf19e079d8505440a23becf06))
+* **homebrew:** install the release by wheel URL, not index lookup ([#1138](https://github.com/MattJColes/lgtmaybe/issues/1138)) ([c8fea3e](https://github.com/MattJColes/lgtmaybe/commit/c8fea3ec5be2df157306708415b735254282e2c3))
+* **provider:** keep a lower effort after a route rejects the configured level ([b1b3253](https://github.com/MattJColes/lgtmaybe/commit/b1b3253c4a707cb84a95fc65a5254e4d2b5c1340))
+* **provider:** recognise contracted and value-first effort refusals ([1e0753e](https://github.com/MattJColes/lgtmaybe/commit/1e0753e6fea0af1892bb7602b5847543cdb6dcc9))
+* **spec:** keep deferred work after a blank line under the heading ([#1144](https://github.com/MattJColes/lgtmaybe/issues/1144)) ([1eab61f](https://github.com/MattJColes/lgtmaybe/commit/1eab61fac469cb1657b0faa1b342a210c6752cb4))
+
+
+### Documentation
+
+* graduate Forgejo and Codeberg support from preview ([#1148](https://github.com/MattJColes/lgtmaybe/issues/1148)) ([288a5e4](https://github.com/MattJColes/lgtmaybe/commit/288a5e48d9fa457f00beb85ec91cef0bd2189840))
+* refresh model benchmarks and compare Sonnet 5.5 with 5.6 ([#1147](https://github.com/MattJColes/lgtmaybe/issues/1147)) ([537a06b](https://github.com/MattJColes/lgtmaybe/commit/537a06b2f30976b5a5c00199c31e9b933a71c749))
+
 ## [4.13.2](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.1...lgtmaybe-v4.13.2) (2026-12-28)
 
 
