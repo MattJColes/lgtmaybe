@@ -3602,3 +3602,27 @@ class TestBedrockSchemaWhitelist:
             {"default": 1},
             "off",
         ]
+
+
+def test_rejected_params_are_stored_as_immutable_snapshots() -> None:
+    """The provider is shared by concurrent lens calls; one thread adding a
+    rejected param must never mutate the set another thread is iterating."""
+
+    def side_effect(*args: Any, **kwargs: Any) -> Any:
+        if "temperature" in kwargs:
+            raise RuntimeError(
+                "litellm.BadRequestError: 'temperature' does not support 0 with this model."
+            )
+        if "prompt_cache_key" in kwargs:
+            raise RuntimeError(
+                "litellm.BadRequestError: prompt_cache_key: Extra inputs are not permitted"
+            )
+        return _fake_response('{"findings": []}')
+
+    with patch("litellm.completion", side_effect=side_effect):
+        provider = LiteLLMProvider()
+        provider.complete([{"role": "user", "content": "hi"}], "gpt-5.5", temperature=0.0)
+
+    stored = provider._rejected_params["gpt-5.5"]
+    assert isinstance(stored, frozenset)
+    assert stored == frozenset({"temperature", "prompt_cache_key"})

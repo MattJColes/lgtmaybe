@@ -849,7 +849,7 @@ class LiteLLMProvider:
         # Whether each model's route turns a json_schema into a prompt (see
         # `_route_prompts_schema`). A memo of the lookup only, like the one above.
         self._schema_prompted: dict[str, bool] = {}
-        self._rejected_params: dict[str, set[str]] = {}
+        self._rejected_params: dict[str, frozenset[str]] = {}
         self._rejected_efforts: set[tuple[str, str]] = set()
         # Whether the factory withheld the configured `temperature` before this
         # client existed (see `note_withheld_temperature`): a build-time fact
@@ -1512,7 +1512,10 @@ class LiteLLMProvider:
                 # The tool rung exists for this model from now on; a model
                 # already past schema mode keeps the rung it stands on.
                 self._set_schema_mode(model, _SchemaMode.SCHEMA_EXPRESSIBLE, "expressible")
-            for param in self._rejected_params.get(model, ()):
+            # Immutable snapshots: one provider is shared across lens threads,
+            # so a sibling adding another rejected param must never mutate the
+            # set this loop is reading.
+            for param in self._rejected_params.get(model, frozenset()):
                 kwargs.pop(param, None)
             effort = kwargs.get("reasoning_effort")
             if isinstance(effort, str) and (model, effort) in self._rejected_efforts:
@@ -1596,6 +1599,10 @@ class LiteLLMProvider:
             )
         return result
 
+    def _remember_rejected_param(self, model: str, param: str) -> None:
+        """Record a refused optional param for *model* as a new immutable set."""
+        self._rejected_params[model] = self._rejected_params.get(model, frozenset()) | {param}
+
     def _raw_completion(
         self,
         model: str,
@@ -1655,7 +1662,7 @@ class LiteLLMProvider:
             # The param is accepted, only our value isn't — let the model use its
             # own default.
             kwargs.pop("temperature")
-            self._rejected_params.setdefault(model, set()).add("temperature")
+            self._remember_rejected_param(model, "temperature")
             self._announce_temperature_drop(model, "rejected")
             return True
         # Sent on every call (see `complete`), and drop_params leaves it on the
@@ -1663,7 +1670,7 @@ class LiteLLMProvider:
         # are not permitted") would otherwise refuse every lens of the review.
         if "prompt_cache_key" in kwargs and _rejects_field(exc, "prompt_cache_key"):
             kwargs.pop("prompt_cache_key")
-            self._rejected_params.setdefault(model, set()).add("prompt_cache_key")
+            self._remember_rejected_param(model, "prompt_cache_key")
             return True
         # Before the schema branch, deliberately: a refused reasoning effort
         # arrives naming `output_config.effort`, which the schema matcher below
@@ -1677,7 +1684,7 @@ class LiteLLMProvider:
                 if _names_refused_effort(exc, refused):
                     self._rejected_efforts.add((model, refused))
                 else:
-                    self._rejected_params.setdefault(model, set()).add("reasoning_effort")
+                    self._remember_rejected_param(model, "reasoning_effort")
             return True
         # Both branches remember the outcome for this model's later calls, not
         # just this one: the lens fan-out sends the same shape N times, and
