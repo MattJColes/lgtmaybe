@@ -5371,3 +5371,32 @@ def test_anchor_quoted_from_the_neutralised_diff_still_snaps() -> None:
 
     assert [f.anchored for f in findings] == [True]
     assert [f.line for f in findings] == [1]
+
+
+def test_a_contradiction_on_an_added_line_starting_with_plus_plus_is_verified() -> None:
+    """An added line whose content starts `++ ` renders as `+++ ...`; it is not a
+    file header and must count as shown evidence."""
+    ctx = _CTX.model_copy(
+        update={
+            "diff": "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n"
+            "@@ -0,0 +1,2 @@\n+a = 1\n+++ counter\n",
+            "changed_files": ["a.py"],
+        }
+    )
+    finding = _HIGH.model_copy(
+        update={
+            "anchor": "++ counter",
+            "line": 2,
+            "title": "Counter incremented twice",
+            "suggestion": "++counter",
+            "failure_scenario": "The counter is incremented twice per visit.",
+        }
+    )
+    proof = _PROOF | {"first_line": "a = 1", "second_line": "++ counter"}
+    provider = _broad_provider(
+        [finding], broad=True, verification=json.dumps({"matches": [proof]}), confidence=8
+    )
+
+    findings, _ = LLMReviewEngine(provider).review(ctx, _correctness_cfg())
+
+    assert [f.title for f in findings] == ["Counter incremented twice"]

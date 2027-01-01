@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from lgtmaybe.core.diffparse import walk_diff
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import ReviewConfig, ReviewFinding
 from lgtmaybe.core.ports import ProviderClient
@@ -90,10 +91,10 @@ def _verify(
         **opts,
     )
     matches = _Result.model_validate_json(result.text).matches
+    # Walk the diff rather than prefix-match: an added line whose own content
+    # begins with "++ " renders as "+++ ..." and is not a file header.
     shown = {
-        line[1:].strip()
-        for line in diff.splitlines()
-        if line.startswith(("+", " ")) and not line.startswith("+++ ")
+        text.strip() for _path, kind, _old, _new, text in walk_diff(diff) if kind in ("+", " ")
     }
     confirmed = set()
     for match in matches:
