@@ -27,6 +27,7 @@ from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import ReviewConfig, ReviewFinding, ReviewResult
 from lgtmaybe.core.ports import ProviderClient
 
+from .compress import count_tokens, take_lines
 from .injection import neutralise
 from .parse import ParseFailure, parse_findings
 from .profiling import timed_complete
@@ -52,6 +53,9 @@ _RECOVERABLE = frozenset(
 # next to the 676–1,201-token replies this was built for, so a normal failure is
 # never cut.
 _MAX_REPLY_CHARS = 20_000
+
+# Room for message scaffolding on top of the system prompt in the budget.
+_REPAIR_OVERHEAD = 100
 
 _SYSTEM = """You convert a code reviewer's answer into the required JSON format.
 
@@ -94,11 +98,19 @@ def repair_findings(
     if not cfg.repair_unparseable or shape not in _RECOVERABLE or not reply.strip():
         return None
 
+    budget = cfg.batching.max_input_tokens - count_tokens(_SYSTEM) - _REPAIR_OVERHEAD
+    if budget <= 0:
+        return None
+    clipped = reply[:_MAX_REPLY_CHARS]
+    if count_tokens(clipped) > budget:
+        # Fit the request budget as well as the character cap: a reply that
+        # would overflow the model's window reformats nothing.
+        clipped = "\n".join(take_lines(clipped.splitlines(), budget))
     # Neutralised, not merely quoted: the reply is model output derived from an
     # attacker-controlled diff on a fork PR, so echoing it back could close a
     # data block and append instructions. No new marker family — this block
     # carries no delimiters of its own for an attacker to forge.
-    body = redact(neutralise(reply[:_MAX_REPLY_CHARS]))
+    body = redact(neutralise(clipped))
     opts: dict[str, Any] = {"response_format": ReviewResult} if cfg.structured_output else {}
 
     try:

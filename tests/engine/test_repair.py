@@ -229,3 +229,28 @@ def test_the_reply_is_redacted_before_it_is_sent_back() -> None:
     prompt = _prompt(provider)
     assert secret not in prompt
     assert "[REDACTED]" in prompt
+
+
+def test_the_repair_prompt_is_clipped_to_the_input_budget() -> None:
+    from lgtmaybe.engine.compress import count_tokens
+    from lgtmaybe.engine.repair import _SYSTEM
+
+    provider = _Reformatter()
+    huge = "\n".join(f"line {i} of a long prose reply" for i in range(4000))
+    repair_findings(provider, make_cfg(max_input_tokens=1000), huge, ParseFailure.prose, "security")
+
+    assert provider.calls, "repair was attempted"
+    messages = provider.calls[-1]["messages"]
+    total = count_tokens(_SYSTEM) + count_tokens(messages[-1]["content"])
+    assert total <= 1000
+
+
+def test_a_budget_too_small_for_the_system_prompt_skips_repair() -> None:
+    provider = _Reformatter()
+
+    result = repair_findings(
+        provider, make_cfg(max_input_tokens=10), _PROSE, ParseFailure.prose, "security"
+    )
+
+    assert result is None
+    assert provider.calls == []
