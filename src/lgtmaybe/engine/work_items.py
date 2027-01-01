@@ -109,9 +109,16 @@ def _scope_excerpt(heading: str, stated: str, prefix: str, limit: int) -> str:
 def _trim_deferred(kept: list[str], deferred: dict[int, list[str]], limit: int) -> str:
     """Share the available lines so one long deferral cannot hide a later one."""
 
+    # Blank lines below a heading must not use up that section's share.
+    minimum = {
+        index: next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip()), len(lines))
+        for index, lines in deferred.items()
+    }
+
     def excerpt(n: int) -> str:
         for index, lines in deferred.items():
-            kept[index] = "\n".join(lines[:n] + ([_CUT_MARK] if len(lines) > n else []))
+            end = max(n, minimum[index])
+            kept[index] = "\n".join(lines[:end] + ([_CUT_MARK] if len(lines) > end else []))
         return "\n".join(kept).strip()
 
     def cost(size: int) -> int:
@@ -120,7 +127,7 @@ def _trim_deferred(kept: list[str], deferred: dict[int, list[str]], limit: int) 
 
     longest = max(map(len, deferred.values()))
     n = bisect_right(range(1, longest + 1), limit, key=cost)
-    if any(len(lines) > n and not "".join(lines[1:n]).strip() for lines in deferred.values()):
+    if not n:
         return ""
     text = excerpt(n)
     return text if _cost(text) <= limit else ""
