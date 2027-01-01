@@ -34,7 +34,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import NamedTuple
 
-from lgtmaybe.core.diff import hides_content, is_added_patch, is_reviewable
+from lgtmaybe.core.diff import hides_content, is_added_patch, is_deleted_patch, is_reviewable
 from lgtmaybe.core.diffparse import split_by_file
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import (
@@ -221,7 +221,12 @@ def _resolve_spec(cfg: ReviewConfig, ctx: PRContext, root: Path) -> _SpecContext
     skipped = _SpecContext(None, ())
     if not cfg.spec_review:
         return skipped
-    bundles = specs.detect(root, cfg.spec_paths, ctx.changed_files)
+    deleted = frozenset(
+        path
+        for path, patch in split_by_file(ctx.diff, ctx.changed_files)
+        if is_deleted_patch(patch)
+    )
+    bundles = specs.detect(root, cfg.spec_paths, ctx.changed_files, deleted)
     if not bundles:
         return skipped
     selected = specs.select(
@@ -239,6 +244,7 @@ def _resolve_spec(cfg: ReviewConfig, ctx: PRContext, root: Path) -> _SpecContext
         head_texts=ctx.file_contents,
         budget_tokens=budget,
         local=ctx.is_local,
+        deleted=deleted,
     )
     unfit = specs.unfit_bundles(
         selected,
@@ -247,6 +253,7 @@ def _resolve_spec(cfg: ReviewConfig, ctx: PRContext, root: Path) -> _SpecContext
         head_texts=ctx.file_contents,
         budget_tokens=budget,
         local=ctx.is_local,
+        deleted=deleted,
     )
     if unfit:
         _log.warning(

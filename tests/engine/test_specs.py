@@ -641,3 +641,34 @@ def test_nested_openspec_bounds_probes_in_stable_order(tmp_path: Path) -> None:
     paths = [f"p{i:03}/file.py" for i in reversed(range(129))]
     paths.append("p000/deeper/file.py")
     assert [b.slug for b in detect(tmp_path, changed_files=paths)] == ["first", "last"]
+
+
+class TestDeletedSpecFiles:
+    """A spec the PR deletes is gone: judging the change against the base copy
+    would hold a PR to a spec it just archived."""
+
+    def test_detection_ignores_a_deleted_change_even_though_base_holds_it(
+        self, tmp_path: Path
+    ) -> None:
+        old = "openspec/changes/feature-x/proposal.md"
+        _write(tmp_path, old, "proposal\n")
+        assert [b.slug for b in detect(tmp_path)] == ["feature-x"]
+        assert detect(tmp_path, changed_files=[old], deleted_files=[old]) == []
+
+    def test_reading_a_deleted_spec_does_not_fall_back_to_the_base_copy(
+        self, tmp_path: Path
+    ) -> None:
+        path = ".kiro/specs/checkout/requirements.md"
+        _write(tmp_path, path, "base requirements\n")
+        bundle = SpecBundle(
+            system=SpecSystem.kiro,
+            slug="checkout",
+            root=".kiro/specs/checkout",
+            files=(path,),
+        )
+        assert (
+            load_spec_files(
+                [bundle], root=tmp_path, head_texts={}, budget_tokens=10_000, deleted={path}
+            )
+            == {}
+        )

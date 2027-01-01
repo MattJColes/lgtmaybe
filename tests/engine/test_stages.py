@@ -291,3 +291,21 @@ class TestBlocksBuilder:
     def test_no_intent_no_intent_block(self) -> None:
         blocks_for = stages.blocks_builder(_ctx(), make_cfg(), [], None, None, {})
         assert blocks_for({"a.py"}) == (None, None, None, None)
+
+
+def test_a_deleted_spec_is_not_selected_as_the_spec_this_pr_delivers(tmp_path: Path) -> None:
+    """Archiving an OpenSpec change deletes the old files and adds archive
+    copies; the lens must not read the base copy as the PR's delivered spec."""
+    old = "openspec/changes/feature-x/proposal.md"
+    (tmp_path / "openspec/changes/feature-x").mkdir(parents=True)
+    (tmp_path / old).write_text("base proposal\n", encoding="utf-8")
+    diff = (
+        f"diff --git a/{old} b/{old}\n"
+        f"deleted file mode 100644\n--- a/{old}\n+++ /dev/null\n"
+        "@@ -1,1 +0,0 @@\n-base proposal\n"
+    )
+    ctx = _ctx(diff=diff, changed_files=[old])
+
+    spec = stages.spec_context(make_cfg(max_input_tokens=8000), ctx, tmp_path)
+
+    assert spec.text is None

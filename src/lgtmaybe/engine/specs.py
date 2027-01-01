@@ -33,7 +33,7 @@ planted spec can do is suppress a spec finding; no other lens sees this block.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from fnmatch import fnmatchcase
@@ -123,6 +123,15 @@ class SpecBundle:
     configured: bool = False
 
 
+def _safe_rel(path: str) -> bool:
+    return bool(
+        path
+        and not path.startswith("/")
+        and not any(c in path for c in ("\\", ":", "\0"))
+        and ".." not in PurePosixPath(path).parts
+    )
+
+
 class _Tree:
     """The repository as detection sees it: the workspace UNION the PR's own paths.
 
@@ -139,16 +148,15 @@ class _Tree:
     PR introduces. Only safe, repository-relative paths can drive disk probes.
     """
 
-    def __init__(self, root: Path, changed_files: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        root: Path,
+        changed_files: Sequence[str] = (),
+        deleted_files: Collection[str] = (),
+    ) -> None:
         self._root = root.resolve()
-        self._added = {
-            p
-            for p in changed_files
-            if p
-            and not p.startswith("/")
-            and not any(c in p for c in ("\\", ":", "\0"))
-            and ".." not in PurePosixPath(p).parts
-        }
+        self._deleted = {p for p in deleted_files if _safe_rel(p)}
+        self._added = {p for p in changed_files if _safe_rel(p) and p not in self._deleted}
         self._added_dirs = {
             str(parent)
             for p in self._added
@@ -175,6 +183,8 @@ class _Tree:
             return False
 
     def is_file(self, rel: str) -> bool:
+        if rel in self._deleted:
+            return False
         return rel in self._added or (self._inside(rel) and (self._root / rel).is_file())
 
     def is_dir(self, rel: str) -> bool:
@@ -316,7 +326,10 @@ def _system_for(rel: str) -> SpecSystem:
 
 
 def detect(
-    root: Path, extra_paths: Sequence[str] = (), changed_files: Sequence[str] = ()
+    root: Path,
+    extra_paths: Sequence[str] = (),
+    changed_files: Sequence[str] = (),
+    deleted_files: Collection[str] = (),
 ) -> list[SpecBundle]:
     """Every spec directory in the workspace, across all known layouts.
 
@@ -324,7 +337,7 @@ def detect(
     No file body is read and no model is called. An empty result means the spec
     lens never runs.
     """
-    tree = _Tree(root, changed_files)
+    tree = _Tree(root, changed_files, deleted_files)
     bundles = (
         [bundle for base in tree.openspec_roots() for bundle in _detect_openspec(tree, base)]
         + _detect_speckit(tree)
@@ -441,7 +454,11 @@ def ticked_tasks(diff: str) -> list[str]:
 
 
 def _reader(
-    bundles: Sequence[SpecBundle], root: Path, head_texts: Mapping[str, str], local: bool
+    bundles: Sequence[SpecBundle],
+    root: Path,
+    head_texts: Mapping[str, str],
+    local: bool,
+    deleted: Collection[str] = frozenset(),
 ) -> Callable[[str], str | None]:
     """Read a spec file: the PR's head text when it has one, else the workspace.
 
@@ -462,6 +479,10 @@ def _reader(
         from_layout = from_config = retrieve.local_file_fetcher(root)
 
     def read(path: str) -> str | None:
+        if path in deleted:
+            # A path this PR deletes exists only on the base branch; handing
+            # the lens that copy would judge the change against removed text.
+            return None
         head = head_texts.get(path)
         if head is not None:
             return head
@@ -477,6 +498,7 @@ def load_spec_files(
     head_texts: Mapping[str, str],
     budget_tokens: int,
     local: bool = True,
+    deleted: Collection[str] = frozenset(),
 ) -> dict[str, str]:
     """Read the selected bundles' files, redacted and inside the token budget.
 
@@ -489,7 +511,7 @@ def load_spec_files(
         return {}
     return retrieve.resolve_needs(
         wanted,
-        _reader(bundles, root, head_texts, local),
+        _reader(bundles, root, head_texts, local, deleted),
         already=set(),
         budget_tokens=max(1, budget_tokens),
         max_files=MAX_SPEC_FILES,
@@ -504,6 +526,7 @@ def unfit_bundles(
     head_texts: Mapping[str, str],
     budget_tokens: int,
     local: bool = True,
+    deleted: Collection[str] = frozenset(),
 ) -> tuple[str, ...]:
     """Roots of the selected bundles no file of which could fit the budget on its own.
 
