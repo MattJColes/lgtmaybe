@@ -764,13 +764,15 @@ def _audit(
     # AFTER the audit, from this very verdict), so serializing them is token
     # noise — and a `"confidence": null` is actively confusing when the auditor
     # is the party asked to produce the confidence score.
-    findings_json = neutralise(
-        json.dumps(
-            [
-                f.model_dump(mode="json", exclude={"anchored", "broad", "confidence"})
-                for f in findings
-            ],
-            indent=2,
+    findings_json = redact(
+        neutralise(
+            json.dumps(
+                [
+                    f.model_dump(mode="json", exclude={"anchored", "broad", "confidence"})
+                    for f in findings
+                ],
+                indent=2,
+            )
         )
     )
 
