@@ -1520,7 +1520,7 @@ def _count_threads_page(nodes: list[dict]) -> httpx.Response:
 def test_open_finding_threads_counts_only_our_unresolved_conversations() -> None:
     """Resolved threads, and anyone else's threads, are not our outstanding business."""
     ours = f"**[MEDIUM] Old**\n\n<!-- lgtmaybe-finding:{finding_fingerprint('a.py', 'Old')} -->"
-    resolved_by_us = "**[LOW] Fixed**\n\n<!-- lgtmaybe-resolved-fingerprint:abc123 -->"
+    resolved_by_us = "**[LOW] Fixed**\n\n<!-- lgtmaybe-resolved-fingerprint:abc1234 -->"
     respx.route(method="POST", url=GRAPHQL_URL).mock(
         return_value=_count_threads_page(
             [
@@ -2136,7 +2136,7 @@ def test_a_relative_next_link_is_resolved_against_the_response_url() -> None:
                 json=[
                     {
                         "id": 7,
-                        "body": f"Old summary {MARKER}\n<!-- lgtmaybe-reviewed:abc123 -->",
+                        "body": f"Old summary {MARKER}\n<!-- lgtmaybe-reviewed:abc1234 -->",
                         "user": {"login": "github-actions[bot]"},
                     }
                 ],
@@ -2146,4 +2146,4 @@ def test_a_relative_next_link_is_resolved_against_the_response_url() -> None:
 
     gw = RestGitHubGateway(repo=REPO, pr_number=PR_NUMBER, token=TOKEN, client=httpx.Client())
 
-    assert gw.last_reviewed_sha() == "abc123"
+    assert gw.last_reviewed_sha() == "abc1234"
