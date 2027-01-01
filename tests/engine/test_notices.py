@@ -168,3 +168,19 @@ def test_a_raised_ceiling_is_named_with_the_setting_that_makes_it_first() -> Non
     assert "`correctness`, `security`" in notice
     assert "higher `max_tokens`" in notice
     assert "—" not in notice
+
+
+class TestTriageSkipNotice:
+    """Triage decides whether a change needs a review, not how risky it is, so
+    its notice must not contradict the risk line in the same summary (#1215)."""
+
+    def test_the_notice_does_not_rate_the_skipped_file(self) -> None:
+        [notice] = _build_notices(_notice_state(skipped_by_triage=["src/shared/clock.py"]))
+
+        assert "Triage skipped 1 file: `src/shared/clock.py`" in notice
+        assert "risk" not in notice
+
+    def test_several_skips_read_plural(self) -> None:
+        [notice] = _build_notices(_notice_state(skipped_by_triage=["a.py", "b.py"]))
+
+        assert "Triage skipped 2 files: `a.py`, `b.py`" in notice

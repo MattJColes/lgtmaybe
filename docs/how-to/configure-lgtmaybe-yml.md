@@ -821,6 +821,11 @@ Some files always go to the strong model, whatever triage says:
 - files with static-analysis hits;
 - large hunks.
 
+A [`risk.core_paths`](#risk) match does not put a file on this list. That
+setting rates how much of the repository a change could affect, while triage
+decides whether the change itself needs a review. So triage can skip a small
+change to a file that the summary reports as `high` risk.
+
 Any triage failure, such as an unparseable verdict or a provider error, reviews
 everything.
 

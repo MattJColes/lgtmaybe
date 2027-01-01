@@ -141,7 +141,7 @@ def _build_notices(state: _NoticeState) -> list[str]:
         listed = ", ".join(code_span(path) for path in state.skipped_by_triage[:10])
         more = ", …" if len(state.skipped_by_triage) > 10 else ""
         notices.append(
-            f"🔎 Triage skipped {len(state.skipped_by_triage)} low-risk "
+            f"🔎 Triage skipped {len(state.skipped_by_triage)} "
             f"file{_plural(len(state.skipped_by_triage))}: {listed}{more} "
             "(`/review full` reviews everything)."
         )
