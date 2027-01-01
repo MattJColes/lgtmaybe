@@ -932,7 +932,7 @@ class LLMReviewEngine:
             can_fetch=self._fetch_file is not None,
         )
         workers = _resolve_workers(cfg, len(batches) * len(lenses))
-        unbatched = carry_unbatched_hints(scan.hints, ctx.scan_contents, batches, lenses)
+        unbatched = carry_unbatched_hints(scan.hints, batches, lenses)
         blocks_for = blocks_builder(ctx, cfg, scan.hints, clean_intent, clean_spec, dir_contents)
         # A full PR can leave zero padding even though each request has room.
         # Only retry on intact files. A recursive split must never pad across a cut.
