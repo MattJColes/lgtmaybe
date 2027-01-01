@@ -935,19 +935,18 @@ class UnbatchedHints(NamedTuple):
 
 def carry_unbatched_hints(
     hints: Sequence[ToolFinding],
-    scan_contents: dict[str, str],
     batches: Sequence[Sequence[_Patch]],
     lenses: Sequence[_Lens],
 ) -> UnbatchedHints:
-    """Stage 4c: route hints on scan-only files to the one lens call that reads them."""
-    # Hints on scan-only files (dependency lockfiles and manifests the review
-    # never reads line by line) have no batch to join, so the per-batch
-    # filter would lose them. They ride ONE lens call instead: the
-    # first batch's security lens (correctness when the run has no security
-    # lens), on that lens's own uncached block, so the shared prefix every
-    # sibling lens reads from cache stays byte-identical.
+    """Stage 4c: route hints on files no batch holds to the one lens call that reads them."""
+    # Hints on files no batch holds (scan-only dependency lockfiles and
+    # manifests, and changed files cut by triage or the file cap) have no batch
+    # to join, so the per-batch filter would lose them silently. They ride ONE
+    # lens call instead: the first batch's security lens (correctness when the
+    # run has no security lens), on that lens's own uncached block, so the
+    # shared prefix every sibling lens reads from cache stays byte-identical.
     batched_paths = {path for batch in batches for path, _ in batch}
-    unbatched = [h for h in hints if h.path in scan_contents and h.path not in batched_paths]
+    unbatched = [h for h in hints if h.path not in batched_paths]
     carrier = _unbatched_hint_carrier(lenses) if unbatched and batches else None
     unbatched_dropped = len(unbatched) if carrier is None else 0
     if unbatched_dropped:

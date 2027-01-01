@@ -288,9 +288,7 @@ class TestCarryUnbatchedHints:
 
     def test_the_security_lens_carries_scan_only_hints(self) -> None:
         lock, batched = _hint("uv.lock"), _hint("a.py")
-        carried = stages.carry_unbatched_hints(
-            [lock, batched], {"uv.lock": "x"}, [[("a.py", "p")]], self._LENSES
-        )
+        carried = stages.carry_unbatched_hints([lock, batched], [[("a.py", "p")]], self._LENSES)
         assert carried.hints == [lock]
         assert carried.carrier is self._LENSES[1]
         assert carried.carrier_lens is not None
@@ -298,11 +296,15 @@ class TestCarryUnbatchedHints:
         assert carried.carrier_lens.user_block.endswith("\n\nsecurity")
         assert carried.dropped == 0
 
+    def test_a_hint_on_a_file_cut_by_the_cap_is_carried_not_lost(self) -> None:
+        capped = _hint("b.py")
+        carried = stages.carry_unbatched_hints([capped], [[("a.py", "p")]], self._LENSES)
+        assert carried.hints == [capped]
+        assert carried.dropped == 0
+
     def test_no_carrier_lens_drops_and_counts_them(self) -> None:
         other = [_Lens(id="docs", user_block="docs")]
-        carried = stages.carry_unbatched_hints(
-            [_hint("uv.lock")], {"uv.lock": "x"}, [[("a.py", "p")]], other
-        )
+        carried = stages.carry_unbatched_hints([_hint("uv.lock")], [[("a.py", "p")]], other)
         assert (carried.carrier, carried.carrier_lens, carried.dropped) == (None, None, 1)
 
 
