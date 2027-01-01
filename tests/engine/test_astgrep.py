@@ -127,6 +127,11 @@ def test_symbol_rule_yaml_unchanged_by_the_shared_table() -> None:
     # of the order-insensitive `any:` list.
     for language, old_kinds in _OLD_LANG_KINDS.items():
         assert sorted(_LANGS[language].kinds) == sorted(old_kinds)
+        if _LANGS[language].named_extra:
+            # Python ORs in module/class-level constants, whose name is on
+            # `left`; the `name`-field branch is still the old rule.
+            assert "field: name, regex: ^foo$" in rule_yaml(language, old_kinds, "foo")
+            continue
         assert _sorted_kinds(rule_yaml(language, _LANGS[language].kinds, "foo")) == _sorted_kinds(
             _old_symbol_rule(language, old_kinds, "foo")
         )
@@ -492,3 +497,19 @@ def test_a_class_is_searched_for_only_past_the_cap(tmp_path: Path) -> None:
     assert resolve is not None
     assert resolve("Model.run") == ["a.py", "b.py"]
     assert len(rules) == 1
+
+
+@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep binary not installed")
+def test_real_ast_grep_resolves_a_python_module_constant(tmp_path: Path) -> None:
+    (tmp_path / "settings.py").write_text(
+        "MAX_ITEMS = 5\n\nclass Limits:\n    MIN_ITEMS = 1\n\n"
+        "def local_use():\n    local_only = 2\n    return local_only\n",
+        encoding="utf-8",
+    )
+
+    resolve = build_symbol_resolver(lambda: tmp_path)
+
+    assert resolve is not None
+    assert resolve("MAX_ITEMS") == ["settings.py"]
+    assert resolve("MIN_ITEMS") == ["settings.py"]
+    assert resolve("local_only") == []
