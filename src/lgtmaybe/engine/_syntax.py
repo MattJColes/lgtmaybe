@@ -21,8 +21,14 @@ def _duplicate_binding(block: Node) -> bool:
     names: set[bytes] = set()
     parent = block.parent
     if parent and parent.child_by_field_name("body") == block:
+        # A parenthesised list lives in `parameters`; an unparenthesised single
+        # arrow parameter (`x => { ... }`) is the singular `parameter` field.
         params = parent.child_by_field_name("parameters")
-        for param in params.named_children if params else ():
+        param_nodes = list(params.named_children) if params else []
+        single = parent.child_by_field_name("parameter")
+        if single is not None:
+            param_nodes.append(single)
+        for param in param_nodes:
             identifier = param.child_by_field_name("pattern") or param
             if identifier.type == "identifier" and identifier.text:
                 names.add(identifier.text)
