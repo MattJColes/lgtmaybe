@@ -557,3 +557,27 @@ def test_init_azure_with_the_endpoint_in_the_environment_skips_the_prompt(
     assert result.exit_code == 0, result.output
     assert "endpoint" not in result.output
     assert _written() == {"provider": "azure", "model": "my-deployment"}
+
+
+def test_init_for_the_same_provider_keeps_a_configured_api_base(
+    cfg_home: Path, monkeypatch: pytest.MonkeyPatch, client: _Client
+) -> None:
+    """Re-running init for ollama with a local server also running must not
+    drop a previously configured remote endpoint."""
+    from lgtmaybe.config import store
+
+    store.save({"provider": "ollama", "model": "old", "api_base": "http://gpu-box:11434"})
+    _detected(
+        monkeypatch,
+        detect.Detection(
+            Provider.ollama,
+            "ollama running at http://localhost:11434 (1 model pulled)",
+            models=("qwen3.6:27b",),
+            api_base="http://localhost:11434",
+        ),
+    )
+
+    result = CliRunner().invoke(main, ["config", "init"], input="\n\n")
+
+    assert result.exit_code == 0, result.output
+    assert _written()["api_base"] == "http://gpu-box:11434"
