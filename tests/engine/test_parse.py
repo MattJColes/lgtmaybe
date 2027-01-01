@@ -729,3 +729,10 @@ def test_a_quoted_empty_envelope_does_not_hide_the_real_findings() -> None:
 
 def test_an_empty_envelope_is_still_the_answer_when_nothing_follows() -> None:
     assert parse_findings('{"findings": []}') == []
+
+
+def test_a_complete_bare_finding_is_not_truncated_by_a_trailing_prose_bracket() -> None:
+    """A balanced finding followed by prose with '[' is a complete answer."""
+    raw = json.dumps(_VALID_FINDING) + "\n\nNote: see [1 for details."
+    findings = parse_findings(raw)
+    assert [f.path for f in findings] == ["src/app.py"]

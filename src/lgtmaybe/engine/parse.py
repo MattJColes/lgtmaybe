@@ -266,14 +266,50 @@ def _is_unterminated(text: str) -> bool:
     (``"reviewed [a, b"``) is data, not an unclosed container. Only consulted
     once parsing has already failed — a balanced payload followed by stray
     prose parses fine and never reaches here.
+
+    Once a complete container closes, only a following JSON-looking opener that
+    never closes (a chatter object before a cut-off envelope) counts: prose
+    after a complete answer can carry an unmatched bracket of its own.
     """
     depth = 0
+    opened = False
+    end_at: int | None = None
+    for index, ch in _outside_strings(text):
+        if ch in _CLOSER:
+            depth += 1
+            opened = True
+        elif ch in _CLOSER.values():
+            if depth == 0:
+                continue
+            depth -= 1
+            if depth == 0:
+                end_at = index + 1
+                break
+    if depth > 0 and end_at is None:
+        return True
+    if not opened or end_at is None:
+        return False
+    tail = text[end_at:].lstrip()
+    if not tail or tail[0] not in _CLOSER:
+        return False
+    return _opens_unclosed_container(tail)
+
+
+def _opens_unclosed_container(text: str) -> bool:
+    """True when the container *text* opens is never closed."""
+    depth = 0
+    opened = False
     for _, ch in _outside_strings(text):
         if ch in _CLOSER:
             depth += 1
+            opened = True
         elif ch in _CLOSER.values():
+            if depth == 0:
+                continue
             depth -= 1
-    return depth > 0
+            if depth == 0:
+                return False
+    return opened and depth > 0
 
 
 def _as_findings_list(data: Any) -> list[Any] | None:
