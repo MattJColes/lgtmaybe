@@ -890,3 +890,26 @@ class TestDefinitionsOutsideTheHunk:
         limit = sum(count_tokens(m["content"]) for m in rerun) + 100
         baseline = review(external, limit) if external else [first]
         assert review(needs, limit) == baseline
+
+
+def test_a_deferral_cannot_push_the_rerun_past_the_input_budget() -> None:
+    """The retrieval share limits fetched text, not the whole request: a near-full
+    batch plus fetched context must still fit max_input_tokens."""
+    from lgtmaybe.engine.compress import count_tokens
+
+    lines = 400
+    diff = (
+        "diff --git a/pkg/big.py b/pkg/big.py\n--- a/pkg/big.py\n+++ b/pkg/big.py\n"
+        f"@@ -0,0 +1,{lines} @@\n" + "".join(f"+line_{i} = {i}\n" for i in range(lines))
+    )
+    ctx = _CTX.model_copy(update={"diff": diff, "changed_files": ["pkg/big.py"]})
+    ledger = "\n".join(f"value_{i} = {i}" for i in range(200)) + "\n"
+    provider = _ScriptedProvider(_needs_json("pkg/ledger.py"), _findings_json(_finding()))
+    fetch = _reader({"pkg/ledger.py": ledger})
+
+    LLMReviewEngine(provider, fetch_file=fetch).review(ctx, _cfg(max_input_tokens=8000))
+
+    assert len(provider.calls) == 1, "no room for the fetched file, so the first answer is kept"
+    for call in provider.calls:
+        tokens = sum(count_tokens(str(m.get("content", ""))) for m in call["messages"])
+        assert tokens <= 8000
