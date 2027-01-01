@@ -144,6 +144,7 @@ SHIPPED_GATEWAYS: dict[type, set[str]] = {
     GitLabGateway: _EVERY_FORGE
     | {
         "SupportsIncremental",
+        "SupportsDiffFingerprint",
         "SupportsThreadResolution",
         "SupportsLabels",
         "SupportsChecks",

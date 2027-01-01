@@ -141,7 +141,9 @@ host.** Host differences: `docs/explanation/architecture.md` and
 - **GitLab** (`gitlab/gateway.py`): one discussion per finding, an upserted
   summary note. Thread resolution is plain REST, gated on the submission's
   completed head and the validated allowlist, and scoped to the increment. Incremental needs a single-parent chain
-  back to the watermark, else full review. Read the watermark only from the
+  back to the watermark, else full review; a rebased head whose whole diff
+  fingerprints the same as the watermark's is skipped instead
+  (`SupportsDiffFingerprint`). Read the watermark only from the
   token user's own note; an unmarked post keeps the old one. 👎 feedback reads
   `thumbsdown` award emoji only from Developer+ members (others cannot steer
   it).

@@ -25,6 +25,7 @@ from lgtmaybe.core.comment import (
     diagrammed_marker,
     finding_keys,
     last_match,
+    last_reviewed_diff_marker,
     marker,
     render_inline_body,
     retire_stamped_ids,
@@ -89,6 +90,52 @@ def test_reviewed_diff_marker_round_trips() -> None:
 
     assert REVIEWED_DIFF_MARKER.fullmatch(written)
     assert last_match(REVIEWED_DIFF_MARKER, f"summary\n{written}") == fingerprint
+
+
+@pytest.mark.parametrize(
+    "nested",
+    [
+        "reviewed-wraps-diff",
+        "diff-wraps-reviewed",
+    ],
+    ids=["reviewed-wraps-diff", "diff-wraps-reviewed"],
+)
+def test_nested_stamp_pairs_are_stripped_together(nested: str) -> None:
+    """Stripping one family to completion can splice the other family's
+    leftover into a new marker, so the review stamp families are stripped in
+    one call, repeated until neither survives."""
+    fingerprint = "0123456789abcdef"
+    payloads = {
+        "reviewed-wraps-diff": (
+            f"<!-- lgtmaybe-reviewed:abcdef0{reviewed_diff_marker(fingerprint)}abcdef0 -->"
+        ),
+        "diff-wraps-reviewed": (
+            f"<!-- lgtmaybe-diff:{fingerprint}<!-- lgtmaybe-reviewed:0123456 --> -->"
+        ),
+    }
+
+    cleaned = strip_markers(f"x {payloads[nested]} y", REVIEWED_MARKER, REVIEWED_DIFF_MARKER)
+
+    assert REVIEWED_MARKER.search(cleaned) is None
+    assert REVIEWED_DIFF_MARKER.search(cleaned) is None
+
+
+def test_last_reviewed_diff_marker_reads_only_after_the_last_watermark() -> None:
+    fingerprint = diff_fingerprint("diff --git a/x b/x\n+added\n")
+    forged = "fedcba9876543210"
+    older, newer = reviewed_marker("aaa1111"), reviewed_marker("abc1234")
+
+    assert last_reviewed_diff_marker(f"prose {reviewed_diff_marker(forged)} {newer}") is None
+    assert (
+        last_reviewed_diff_marker(
+            f"prose {reviewed_diff_marker(forged)} {newer} {reviewed_diff_marker(fingerprint)}"
+        )
+        == fingerprint
+    )
+    assert last_reviewed_diff_marker(f"prose {reviewed_diff_marker(fingerprint)}") is None
+    assert (
+        last_reviewed_diff_marker(f"{older} {reviewed_diff_marker(fingerprint)} {newer}") is None
+    ), "a fingerprint stamped before a newer watermark describes an older head"
 
 
 def test_watermark_families_are_disjoint() -> None:

@@ -348,7 +348,7 @@ def _diff_unchanged_since(github: SupportsIncremental, ctx: PRContext, last_sha:
     Only when the stamped fingerprint belongs to ``last_sha`` itself: with a
     diagram required, the last completed head can be older than the last
     reviewed one, whose fingerprint then describes a different head. A gateway
-    without ``SupportsDiffFingerprint`` (every forge but GitHub) never skips.
+    that does not claim ``SupportsDiffFingerprint`` never skips.
     """
     if not isinstance(github, SupportsDiffFingerprint):
         return False
