@@ -11,12 +11,15 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from enum import Enum
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, get_args, get_origin
 
 import click
+import yaml
+from pydantic import BaseModel
 
 from lgtmaybe.cli import (
     _RUNTIME_INPUTS,
@@ -930,10 +933,88 @@ def config_path_command() -> None:
 
 
 @config_cmd.command("show")
-def config_show() -> None:
-    """Print the current config."""
-    text = store.as_yaml()
-    click.echo(text if text else f"(no config yet at {store.user_config_path()})")
+@click.option("--defaults", is_flag=True, help="Also print built-in defaults that no layer set")
+def config_show(defaults: bool) -> None:
+    """Print the resolved config, with the layer each value came from."""
+    source = Path(_REPO_CONFIG)
+    user_config = store.user_config_path()
+    try:
+        resolved = provenance.resolve(config_path=source.resolve(), user_config_path=user_config)
+    except ValueError as exc:
+        # Same handling as doctor: a file that will not parse is reported, not raised.
+        raise click.ClickException(str(exc)) from exc
+    origins = {
+        provenance.REPO_LAYER: f"repo {source}",
+        provenance.USER_LAYER: f"user {user_config}",
+        provenance.DEFAULT_LAYER: provenance.DEFAULT_LAYER,
+    }
+    lines = []
+    for key in sorted(resolved):
+        value, layer = resolved[key]
+        if layer == provenance.DEFAULT_LAYER and not defaults:
+            continue
+        lines.append(f"{key}: {_render_value(value, key)}  # {origins[layer]}")
+    if not lines:
+        click.echo(f"No config set. lgtmaybe reads {user_config} and {source}.")
+        return
+    click.echo("\n".join(lines))
+
+
+class _ShowDumper(yaml.SafeDumper):
+    """A SafeDumper for `config show`: enum members render as their value, and
+    a string holding a newline renders double-quoted so the line stays one line."""
+
+
+_ShowDumper.add_representer(
+    str,
+    lambda dumper, value: dumper.represent_scalar(
+        "tag:yaml.org,2002:str", value, style='"' if "\n" in value else None
+    ),
+)
+_ShowDumper.add_multi_representer(Enum, lambda dumper, value: dumper.represent_data(value.value))
+
+
+def _render_value(value: Any, key: str) -> str:
+    """One YAML-safe line, trimmed to the keys the config declares.
+
+    A value may hold a key no field owns (a stray subkey in a lens file, a
+    typo under ``project``); `load_config` would reject it, so the report must
+    not show it either.
+    """
+    annotation = ReviewConfig.flat_fields()[key].annotation
+    value = _trim_to_declared(value, annotation)
+    # A wide emitter width keeps flow collections on one line: the report is
+    # one line per key.
+    rendered = yaml.dump(value, Dumper=_ShowDumper, default_flow_style=True, width=1_000_000)
+    # PyYAML ends a top-level scalar document with `...`; one line per key means
+    # the marker has to go.
+    if rendered.endswith("...\n"):
+        rendered = rendered[: -len("...\n")]
+    return rendered.strip()
+
+
+def _trim_to_declared(value: Any, annotation: Any) -> Any:
+    """Recursively drop the mapping keys the annotation's models do not declare.
+
+    Covers list-of-model fields (`extra_lenses`, `finding_rules`, …) and the
+    nested models inside one (`FindingRule.match`), so an item loaded from a
+    lens file prints only the fields a review reads.
+    """
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        if not isinstance(value, Mapping):
+            return value
+        return {
+            name: _trim_to_declared(item, annotation.model_fields[name].annotation)
+            for name, item in value.items()
+            if name in annotation.model_fields
+        }
+    if get_origin(annotation) in (list, tuple) and isinstance(value, (list, tuple)):
+        args = get_args(annotation)
+        if args:
+            return [_trim_to_declared(item, args[0]) for item in value]
+    return value
 
 
 @config_cmd.command("get")
@@ -1089,7 +1170,11 @@ def doctor(ctx: click.Context) -> None:
     source = Path(_REPO_CONFIG).resolve()
     user_config = store.user_config_path()
     try:
-        resolved = provenance.resolve(config_path=source, user_config_path=user_config)
+        # Lenses stay unexpanded: a bad pack must not abort the report, and
+        # `checks` reports it through `load_config` as its own failed check.
+        resolved = provenance.resolve(
+            config_path=source, user_config_path=user_config, expand_lenses=False
+        )
     except ValueError as exc:
         # A file that will not parse is the answer to "why doesn't it work", so
         # it is reported like one rather than raised as a traceback.

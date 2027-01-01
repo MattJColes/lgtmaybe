@@ -457,6 +457,10 @@ def test_a_lens_pack_that_does_not_exist_is_reported(
     result = CliRunner().invoke(main, ["doctor"])
 
     assert result.exit_code == 1
+    # The full report survives a bad pack: doctor prints it, and the pack is
+    # named as a failed check, not as the whole error.
+    assert "lgtmaybe doctor" in result.output
+    assert "[fail] config:" in result.output
     assert "pack" in result.output
     assert "Traceback" not in result.output
 

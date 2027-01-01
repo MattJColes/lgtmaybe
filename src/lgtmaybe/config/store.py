@@ -71,12 +71,6 @@ def save(data: dict[str, Any], path: Path | None = None) -> None:
     path.write_text(yaml.safe_dump(data, sort_keys=True), encoding="utf-8")
 
 
-def as_yaml(path: Path | None = None) -> str:
-    """Return the stored config rendered as YAML text ("" when empty)."""
-    data = load(path)
-    return yaml.safe_dump(data, sort_keys=True).rstrip() if data else ""
-
-
 def get_key(key: str, path: Path | None = None) -> Any:
     """Return one stored value, or None when unset."""
     _validate_key(key)

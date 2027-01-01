@@ -1,6 +1,6 @@
 # Product spec: CLI configuration, simplified
 
-**Status:** P0-1, P0-2, P0-3, P1-1 and P1-2 shipped; P2 proposed · **Owner:** Matt Coles · **Scope:** local CLI UX only —
+**Status:** P0-1, P0-2, P0-3, P1-1, P1-2 and P2-1 shipped; P2-2 proposed · **Owner:** Matt Coles · **Scope:** local CLI UX only —
 no engine behavior changes, no flag removals.
 
 ## The problem
@@ -174,6 +174,13 @@ breaks, then comprehensive.
 and the fix; with a healthy setup it prints all-green in <5s.
 
 ### P2-1 — `config show` explains itself
+
+> **Shipped.** `config show` prints the resolved effective config, not the raw
+> YAML: every key a layer set, one per line as `key: value  # <source>` naming
+> the layer and file, reusing `config/provenance.py`. `--defaults` adds the
+> untouched built-in keys. The lens loader is public (`loader.load_lenses`) so
+> provenance resolves `lens_paths` into `extra_lenses` the way `load_config`
+> does. A file that will not parse is reported cleanly, as `doctor` does.
 
 `config show` today prints the raw YAML (or nothing). Add the resolved
 effective config with layer provenance (`model: claude-sonnet-5  # repo

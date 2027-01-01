@@ -24,6 +24,10 @@ to your user config instead. List and mapping keys, such as `categories` or
 `extra_lenses`, can only be set in a YAML file: `.lgtmaybe.yml` or your user
 config.
 
+To see what a review would actually read, run `lgtmaybe config show`. It
+prints every key a layer set, with the layer and file each value came from.
+Add `--defaults` to include the built-in values no layer set.
+
 ## Contents
 
 | I want to | Settings and examples |
