@@ -470,6 +470,9 @@ def _parse_findings_from(raw: str) -> tuple[list[ReviewFinding], Any]:
     # with no notice, which is the one outcome worth more than the findings.
     # Held back until the truncation question is settled below.
     single: list[ReviewFinding] | None = None
+    # An empty envelope may be the prompt's own "nothing clears the bar" example
+    # quoted in prose; hold it and keep looking for a real one.
+    empty_container: tuple[list[ReviewFinding], object] | None = None
     for value in iter_json_values(raw):
         items = _as_findings_list(value)
         if items is None:
@@ -504,7 +507,11 @@ def _parse_findings_from(raw: str) -> tuple[list[ReviewFinding], Any]:
                 },
             )
         if _is_container(value):
-            return parsed, value
+            if parsed:
+                return parsed, value
+            if empty_container is None:
+                empty_container = (parsed, value)
+            continue
         single = single if single is not None else parsed
 
     # Checked BEFORE returning a bare object or reporting the validation error
@@ -520,6 +527,8 @@ def _parse_findings_from(raw: str) -> tuple[list[ReviewFinding], Any]:
         )
     if single is not None:
         return single, None
+    if empty_container is not None:
+        return empty_container
     if last_error is not None:
         # Something WAS findings-shaped and the strict schema refused it, which
         # `_classify` cannot see: by its lights the payload decoded fine.

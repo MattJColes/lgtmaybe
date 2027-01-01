@@ -713,3 +713,19 @@ def test_relative_import_anchor_keeps_export_alias() -> None:
     finding = dict(_VALID_FINDING, path="cart.test.cjs", anchor=anchor)
     result = parse_findings(json.dumps({"findings": [finding]}))
     assert result[0].anchor == anchor
+
+
+def test_a_quoted_empty_envelope_does_not_hide_the_real_findings() -> None:
+    """The prompt itself tells the model to answer {"findings": []} when nothing
+    clears the bar, so prose quoting that example before the real answer must
+    not short-circuit the scan."""
+    raw = (
+        'I would answer {"findings": []} when nothing is wrong.\n\n'
+        f"Here is my answer:\n{_json_findings([_VALID_FINDING])}"
+    )
+    findings = parse_findings(raw)
+    assert [f.title for f in findings] == ["null deref"]
+
+
+def test_an_empty_envelope_is_still_the_answer_when_nothing_follows() -> None:
+    assert parse_findings('{"findings": []}') == []
