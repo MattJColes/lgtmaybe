@@ -243,3 +243,14 @@ def test_the_repair_prompt_is_clipped_to_the_input_budget() -> None:
     messages = provider.calls[-1]["messages"]
     total = count_tokens(_SYSTEM) + count_tokens(messages[-1]["content"])
     assert total <= 1000
+
+
+def test_a_budget_too_small_for_the_system_prompt_skips_repair() -> None:
+    provider = _Reformatter()
+
+    result = repair_findings(
+        provider, make_cfg(max_input_tokens=10), _PROSE, ParseFailure.prose, "security"
+    )
+
+    assert result is None
+    assert provider.calls == []
