@@ -776,7 +776,8 @@ def test_rerun_demotes_a_422_comment_and_posts_later_findings() -> None:
     )
 
     assert posted_paths == ["src/app.py:2", "src/app.py:3"]
-    assert len(updated_bodies) == 2
+    # The rejected comment is demoted into the single summary update.
+    assert len(updated_bodies) == 1
     assert "### Additional findings" in updated_bodies[-1]
     assert "Import order" in updated_bodies[-1]
     assert "Validate the imported module" not in updated_bodies[-1]
@@ -830,7 +831,9 @@ def test_rerun_keeps_non_422_comment_errors_fatal() -> None:
 
 
 @respx.mock
-def test_rerun_fails_when_the_recovery_body_cannot_be_updated() -> None:
+def test_rerun_fails_when_the_summary_update_fails() -> None:
+    """The summary PUT carries the demoted rejected comment; if it fails the
+    rerun fails rather than pretending the finding posted."""
     existing = [
         {
             "id": 99,
@@ -842,12 +845,12 @@ def test_rerun_fails_when_the_recovery_body_cannot_be_updated() -> None:
     respx.route(method="GET", url=REVIEWS_URL).mock(return_value=httpx.Response(200, json=existing))
     update_attempts = 0
 
-    def accept_then_reject_update(_request: httpx.Request) -> httpx.Response:
+    def reject_update(_request: httpx.Request) -> httpx.Response:
         nonlocal update_attempts
         update_attempts += 1
-        return httpx.Response(200 if update_attempts == 1 else 500, json={"id": 99})
+        return httpx.Response(500, json={"id": 99})
 
-    respx.route(method="PUT", url=f"{REVIEWS_URL}/99").mock(side_effect=accept_then_reject_update)
+    respx.route(method="PUT", url=f"{REVIEWS_URL}/99").mock(side_effect=reject_update)
     respx.route(method="GET", url=REVIEW_COMMENTS_URL + "?per_page=100").mock(
         return_value=httpx.Response(200, json=[])
     )
@@ -862,7 +865,7 @@ def test_rerun_fails_when_the_recovery_body_cannot_be_updated() -> None:
             submission([FINDING], "1 finding", diff=SAMPLE_DIFF, completed_sha="headsha123")
         )
 
-    assert update_attempts == 2
+    assert update_attempts == 1
 
 
 @respx.mock
@@ -969,7 +972,7 @@ def test_rerun_without_any_resolvable_head_demotes_new_findings_to_the_body(
     gateway = _gateway()
     gateway.post_review(submission([FINDING], "1 finding", diff=SAMPLE_DIFF))
 
-    assert len(updated_bodies) == 2  # recovery body re-PUT with the demoted finding
+    assert len(updated_bodies) == 1  # the demoted finding rides the one body update
     assert "### Additional findings" in updated_bodies[-1]
     assert "Import order" in updated_bodies[-1]
     assert "demoting" in caplog.text
