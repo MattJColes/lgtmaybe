@@ -87,6 +87,11 @@ settings and reject conflicting registrations.
 - **WHEN** a user installs twice for claude, codex, omp, pi, opencode, hermes, dsh, antigravity, zcode, zed, vscode or webstorm
 - **THEN** one lgtmaybe-reviewer entry starts the server without provider flags
 
+#### Scenario: Parent controls OMP reviews
+- **WHEN** a user installs OMP or reinstalls over an unchanged installer-created reviewer
+- **THEN** the blocking lens has no MCP servers and the parent retains the review tools
+- **AND** the installer preserves customised reviewers
+
 #### Scenario: Remove the OMP registration
 - **WHEN** the user runs `lgtmaybe mcp uninstall omp`
 - **THEN** remove the registration and the unchanged blocking reviewer created by install

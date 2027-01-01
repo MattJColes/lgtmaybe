@@ -63,6 +63,7 @@ _CONFIDENCE_SCALE = (
 )
 
 _NATIVE_INSTRUCTIONS = (
+    "Only the parent calls review tools. Subagents return JSON without tools or delegation. "
     "Call start_review once. While status is pending, delegate the messages and response_schema "
     "to a fresh read-only subagent if available and authorised, or answer yourself. "
     "By default, inherit the current session's provider and model. Wait for the matching "
