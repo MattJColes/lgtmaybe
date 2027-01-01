@@ -38,7 +38,11 @@ from lgtmaybe.core.models import ReviewFinding
 
 # The note describing the reply it sits in as a broken attempt.
 _BROKEN_ATTEMPT = re.compile(
-    r"\b(?:corrupted|garbled)\s+(?:text|output|response|reply|json)\b"
+    # The corrupted/garbled half must point at the reply it sits in ("above",
+    # "earlier"): a bug report about an endpoint returning corrupted output,
+    # next to a mention of valid JSON, is a genuine finding.
+    r"\b(?:corrupted|garbled)\s+(?:text|output|response|reply|json)\s+"
+    r"(?:above|below|earlier|before|preceding|that\s+follows)\b"
     r"|\bmeta-?text\b"
     r"|\bnot\s+instructions\s+to\s+follow\b"
     # A formatting error must belong to the model's own reply: a user-facing

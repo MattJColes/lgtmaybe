@@ -710,15 +710,17 @@ class AzureDevOpsGateway:
     def _tracking_context(self, path: str) -> dict[str, Any] | None:
         """The ``pullRequestThreadContext`` tying a new thread to this iteration.
 
-        Iteration 1 to the latest is the "all changes" comparison, which is the
-        merge-base diff the findings were made against. None before the context
-        has been fetched: the thread is then posted untracked, and never resolved.
+        Azure treats equal iterations as "common commit to that iteration" —
+        the merge-base diff the findings were made against. A different first
+        iteration would instead compare iteration 1 to latest. None before the
+        context has been fetched: the thread is then posted untracked, and
+        never resolved.
         """
         if self._latest_iteration_id is None:
             return None
         tracking: dict[str, Any] = {
             "iterationContext": {
-                "firstComparingIteration": 1,
+                "firstComparingIteration": self._latest_iteration_id,
                 "secondComparingIteration": self._latest_iteration_id,
             }
         }

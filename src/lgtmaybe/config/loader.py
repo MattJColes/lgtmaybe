@@ -21,6 +21,7 @@ import yaml
 from pydantic import ValidationError
 
 from lgtmaybe.config import store
+from lgtmaybe.config.store import yaml_problem
 from lgtmaybe.core.models import ReviewConfig
 
 # What the local CLI should do about a missing provider/model. Entrypoints with
@@ -216,29 +217,6 @@ def load_file(
         return {}
 
     return parsed
-
-
-def yaml_problem(exc: yaml.YAMLError) -> str:
-    """What went wrong, and where, without the source lines PyYAML quotes.
-
-    `str(YAMLError)` reprints the offending lines, and a config file may hold a
-    key whose value must never reach a report or a log next to a syntax error.
-    """
-    if not isinstance(exc, yaml.MarkedYAMLError):
-        return str(exc)
-    problem = _with_mark(exc.problem, exc.problem_mark)
-    context = _with_mark(exc.context, exc.context_mark)
-    if context and problem:
-        return context if context == problem else f"{context}: {problem}"
-    return problem or context or str(exc)
-
-
-def _with_mark(text: str | None, mark: yaml.Mark | None) -> str:
-    """One message fragment with its 1-based position, or nothing when absent."""
-    if not text:
-        return ""
-    where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
-    return f"{text}{where}"
 
 
 def _read_yaml(path: Path) -> Any:

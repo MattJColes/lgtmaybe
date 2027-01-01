@@ -107,6 +107,23 @@ class TestFastLensGrouping:
         lenses = _build_lenses(make_cfg(preset="full"), has_intent=False)
         assert "intent" not in [lens.id for lens in lenses]
 
+    def test_an_explicit_full_list_is_not_regrouped(self) -> None:
+        cfg = make_cfg(categories=list(ReviewCategory))
+        lenses = _build_lenses(cfg, has_intent=False)
+        # One call per category, not the five fast groups (intent, spec and
+        # feature-completeness are skipped here: no stated intent/spec/sites).
+        assert [lens.id for lens in lenses] == [
+            "security",
+            "correctness",
+            "deprecation",
+            "tests",
+            "documentation",
+            "performance",
+            "complexity",
+            "ponytail",
+            "architecture",
+        ]
+
     def test_explicit_categories_override_the_fast_grouping(self) -> None:
         cfg = make_cfg(categories=[ReviewCategory.security, ReviewCategory.performance])
         lenses = _build_lenses(cfg, has_intent=False)

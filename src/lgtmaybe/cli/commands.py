@@ -1212,7 +1212,10 @@ def config_init(verify: bool) -> None:
     if verify:
         _verify_setup(provider, model, api_base)
 
-    data = store.load()
+    try:
+        data = store.load()
+    except ValueError as exc:
+        raise click.ClickException(redact_secrets(str(exc))) from exc
     data.update(provider=provider.value, model=model)
     if api_base:
         data["api_base"] = api_base
