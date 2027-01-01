@@ -2164,11 +2164,10 @@ of your own with that name.
 
 # Review Pull Requests on Forgejo
 
-!!! note "Preview"
+!!! note "Supported versions"
 
-    Forgejo support is new. It is tested end to end on Forgejo 17 with
-    forgejo-runner 12, and the API calls on Forgejo 11. Tell us what breaks on
-    your instance.
+    We test end to end on Forgejo 17 with
+    forgejo-runner 12. We also test the API calls on Forgejo 11.
 
 Use Forgejo Actions to post inline comments and a summary on Forgejo or
 Codeberg. Both use the Gitea API.
