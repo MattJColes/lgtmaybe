@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 
 import httpx
 from tenacity import Retrying, retry_if_result, stop_after_attempt
@@ -1287,8 +1287,10 @@ class RestGitHubGateway:
             )
             resp.raise_for_status()
             yield resp
-            # httpx parses the Link header for us.
-            next_url = resp.links.get("next", {}).get("url")
+            # httpx parses the Link header but does not resolve it; RFC 8288
+            # allows a relative target, which the client cannot fetch as-is.
+            raw_next = resp.links.get("next", {}).get("url")
+            next_url = urljoin(str(resp.url), raw_next) if raw_next else None
 
     def _find_existing_review_entry(self) -> tuple[int, str, str | None] | None:
         """Return ``(id, body, commit_id)`` of the latest matching review, or None.
