@@ -705,3 +705,10 @@ def test_focus_audit_redacts_claim_and_proof(tmp_path: Path) -> None:
     trace = path.read_text(encoding="utf-8")
     assert "private-" not in trace
     assert trace.count("[REDACTED]") == 2
+
+
+def test_excerpt_accepts_a_fragment_repeated_on_one_line() -> None:
+    from lgtmaybe.engine.implementation import _excerpt
+
+    source = "def f():\n    total = longname + longname\n    return total\n"
+    assert _excerpt(source, "longname") == [2]

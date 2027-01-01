@@ -279,7 +279,9 @@ def _excerpt(source: str, quote: str) -> list[int]:
         if exact:
             return exact
         fragment = re.compile(r"(?<!\w)" + re.escape(quote) + r"(?!\w)")
-        hits = [i for i, line in enumerate(lines, 1) for _ in fragment.finditer(line)]
+        # Count distinct lines, not occurrences: the same fragment twice on one
+        # line still identifies that one source span.
+        hits = sorted({i for i, line in enumerate(lines, 1) if fragment.search(line)})
         return hits if len(hits) == 1 else []
 
     width = len(parts)

@@ -68,9 +68,12 @@ def _unfence(text: str) -> str:
     if not (text.startswith("```") and text.endswith("```")):
         return text
     body = text.removeprefix("```")
-    # The opening fence may carry a language tag ("```json"); drop that line.
-    _tag, _, rest = body.partition("\n")
-    return rest.removesuffix("```").strip()
+    # The opening fence may carry a language tag ("```json") on its own line.
+    # A one-line fence has no tag line to drop; splitting there would eat the
+    # whole body and let a machine envelope through the /ask guard.
+    if "\n" in body:
+        _tag, _, body = body.partition("\n")
+    return body.removesuffix("```").strip()
 
 
 def _is_json_envelope(text: str) -> bool:

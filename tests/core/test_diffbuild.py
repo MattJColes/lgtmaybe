@@ -196,3 +196,17 @@ def test_a_rendered_header_with_an_unquoted_special_name_round_trips(path: str) 
 
     assert split_by_file(patch, [])[0][0] == path
     assert {walked for walked, *_ in walk_diff(patch)} == {path}
+
+
+def test_a_newline_only_change_produces_a_reviewable_hunk() -> None:
+    """Adding the final newline is a real change; difflib must not swallow it."""
+    patch = file_patch(old_path="f.txt", new_path="f.txt", old_text="a\nb", new_text="a\nb\n")
+    changed = [row for row in walk_diff(patch)]
+    assert changed, "the newline-only change must yield changed lines"
+    assert "\\ No newline at end of file" in patch
+
+
+def test_a_removed_final_newline_is_marked_in_the_patch() -> None:
+    patch = file_patch(old_path="f.txt", new_path="f.txt", old_text="a\nb\n", new_text="a\nb")
+    assert "No newline at end of file" in patch
+    assert list(walk_diff(patch))

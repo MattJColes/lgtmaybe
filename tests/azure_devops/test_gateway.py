@@ -845,7 +845,7 @@ class TestPositions:
 
         assert fake.created[0]["pullRequestThreadContext"] == {
             "changeTrackingId": 1,
-            "iterationContext": {"firstComparingIteration": 1, "secondComparingIteration": 2},
+            "iterationContext": {"firstComparingIteration": 2, "secondComparingIteration": 2},
         }
 
     @respx.mock
@@ -1176,7 +1176,7 @@ class TestResolveOnFix:
         thread["pullRequestThreadContext"] = {
             "changeTrackingId": 1,
             "iterationContext": {
-                "firstComparingIteration": 1,
+                "firstComparingIteration": iteration,
                 "secondComparingIteration": iteration,
             },
         }
