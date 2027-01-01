@@ -1493,9 +1493,7 @@ class TestLabels:
         deleted = respx.route(method="DELETE", url__startswith=f"{PR_API}/labels/").mock(
             return_value=httpx.Response(200, json={})
         )
-        created = respx.post(f"{PR_API}/labels").mock(
-            return_value=httpx.Response(500, text="boom")
-        )
+        created = respx.post(f"{PR_API}/labels").mock(return_value=httpx.Response(500, text="boom"))
 
         with caplog.at_level(logging.WARNING):
             _gateway().apply_pr_labels(["review-effort/2"])  # must not raise
