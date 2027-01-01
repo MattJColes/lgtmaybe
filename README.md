@@ -3,7 +3,7 @@
 </p>
 
 lgtmaybe reviews your Git diff in a terminal or posts inline comments and a
-summary on **GitHub, GitLab, Gitea, Forgejo (preview) and Azure DevOps**.
+summary on **GitHub, GitLab, Gitea, Forgejo and Azure DevOps**.
 Each [finding](docs/reference/glossary.md#finding) describes one issue.
 
 [Try a local review](#quick-start-local-no-api-key) · [Set up CI](#where-it-posts) · [Choose a provider](#providers) · [Full documentation](https://lgtmaybe.coles.codes/)
@@ -180,7 +180,7 @@ Mermaid flowchart. It adds a sequence diagram when the change alters a runtime
 flow. Run `lgtmaybe diagram` for a local text version. See
 [Generate a change overview](docs/how-to/generate-a-change-diagram.md).
 
-On GitHub and GitLab, a push triggers an
+On GitHub, GitLab, Gitea, Forgejo and Codeberg, pushes default to an
 [incremental review](docs/reference/glossary.md#incremental-review) of only the
 new commits. Optional `triage_model` lets a cheap model skip plainly
 non-substantive files. Optional `co_change` rules name files that must change
@@ -243,7 +243,7 @@ its own findings. All five support inline comments and a summary.
 |---|---|---|---|---|---|
 | Slash commands | Yes | Yes | Yes | Dedicated token | No |
 | Resolve fixed findings | Yes | Yes | 1.26+ | No | Yes |
-| Incremental review | Yes | Yes | No | No | No |
+| Incremental review | Yes | Yes | Yes | Yes | No |
 | Learn from negative feedback | Reactions | Award emoji | No | No | No |
 | Built-in keyless cloud login | Yes | No | No | [16+ on public instances](docs/how-to/review-on-forgejo.md#keyless-bedrock-azure-and-vertex) | No |
 

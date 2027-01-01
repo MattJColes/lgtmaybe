@@ -167,3 +167,20 @@ def test_forgejo_still_has_no_api_to_resolve_review_threads(forgejo: Forgejo) ->
     ]
     assert routes == [], f"Forgejo {spec['info']['version']} now exposes {routes}"
     assert not isinstance(_gateway(forgejo, PullRequest(1, "")), SupportsThreadResolution)
+
+
+def test_increment_after_second_push(forgejo: Forgejo, pull_request: PullRequest) -> None:
+    gateway = _gateway(forgejo, pull_request)
+    first = gateway.get_pr_context()
+    gateway.post_review(submission(summary="first", completed_sha=first.head_sha))
+    gateway.post_diagram_comment("overview", completed_sha=first.head_sha)
+    response = forgejo.admin.post(
+        forgejo.api("/contents/extra.py"),
+        json={"content": "eCA9IDEK", "message": "add extra", "branch": first.head_branch},
+    )
+    response.raise_for_status()
+    followup = _gateway(forgejo, pull_request)
+    assert followup.last_completed_sha(diagram_required=True) == first.head_sha
+    assert followup.last_reviewed_sha() == first.head_sha
+    diff = followup.compare_diff(first.head_sha, response.json()["commit"]["sha"])
+    assert diff and "extra.py" in diff and "+x = 1" in diff and "calc.py" not in diff

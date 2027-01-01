@@ -13,7 +13,7 @@ For local changes, start with [your coding agent](how-to/use-from-a-coding-agent
 or [run the CLI with ollama](tutorial/getting-started.md). For pull requests, set up
 [GitHub Actions](how-to/use-as-github-action.md),
 [GitLab CI](how-to/review-on-gitlab.md), [Gitea](how-to/review-on-gitea.md),
-[Forgejo or Codeberg](how-to/review-on-forgejo.md) (preview) or
+[Forgejo or Codeberg](how-to/review-on-forgejo.md) or
 [Azure Pipelines](how-to/review-on-azure-devops.md).
 
 ## What Gets Reviewed

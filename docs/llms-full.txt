@@ -19,7 +19,7 @@ For local changes, start with [your coding agent](how-to/use-from-a-coding-agent
 or [run the CLI with ollama](tutorial/getting-started.md). For pull requests, set up
 [GitHub Actions](how-to/use-as-github-action.md),
 [GitLab CI](how-to/review-on-gitlab.md), [Gitea](how-to/review-on-gitea.md),
-[Forgejo or Codeberg](how-to/review-on-forgejo.md) (preview) or
+[Forgejo or Codeberg](how-to/review-on-forgejo.md) or
 [Azure Pipelines](how-to/review-on-azure-devops.md).
 
 ## What Gets Reviewed
@@ -1752,7 +1752,7 @@ It tracks the newest release of that major version. To pin the action
 exactly, use a full version tag:
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.13.3 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.14.0 # x-release-please-version
 ```
 
 The action's default `image` is the floating `ghcr.io/mattjcoles/lgtmaybe:v4`. <!-- x-release-please-major -->
@@ -1760,9 +1760,9 @@ Pinning the tag alone therefore still runs the newest container of that major
 version. To pin the reviewer too, set the image to the matching version tag (no `v` prefix):
 
 ```yaml
-uses: MattJColes/lgtmaybe@v4.13.3 # x-release-please-version
+uses: MattJColes/lgtmaybe@v4.14.0 # x-release-please-version
 with:
-  image: ghcr.io/mattjcoles/lgtmaybe:4.13.3 # x-release-please-version
+  image: ghcr.io/mattjcoles/lgtmaybe:4.14.0 # x-release-please-version
   # ...provider, model, api_key as usual
 ```
 
@@ -2278,6 +2278,34 @@ where a setting goes.
 The workflow reads the file from the base branch. A `/review` comment has no
 base branch in its event, so the workflow uses the default branch instead.
 
+## Review Only New Commits
+
+The example workflow uses [incremental review](../reference/glossary.md#incremental-review)
+on pushes by default. If you pin the container to an older release, update it
+to a version that includes this feature. You need no new token scopes.
+Leave `incremental` unset for the default behaviour.
+
+1. Open a PR or push to one that has an old summary. The first full review
+   records the commit in the existing summary.
+2. Push another commit. Look for “Incremental review of the changes since”
+   and the previous commit ID in the summary.
+
+If the server cannot read the old review or prove which commits changed,
+lgtmaybe reviews the whole PR. This also covers merges and rewritten history.
+We tested two pushes on Gitea 1.25.5 and 29.0.0.
+
+For one full review, comment `/review full` with write access. To keep the old
+behaviour on every push, set this in [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md#incremental)
+on the base branch:
+
+```yaml
+incremental: false
+```
+
+If the Review step sets `INPUT_INCREMENTAL`, it overrides the file. Remove
+that input for auto mode or set it to `"false"` for full reviews.
+A [`fail_on`](../reference/glossary.md#fail-on) gate always checks the whole PR.
+
 ## Try It Locally First
 
 To preview findings without posting, [install the CLI](install-the-cli.md)
@@ -2320,7 +2348,6 @@ These are unavailable on Gitea, and lgtmaybe skips them rather than failing:
 
 | Not available | Why | What happens instead |
 |---|---|---|
-| Incremental review | Older servers return only comparison metadata. Full reviews use the merge-base and head trees on those servers | Every run is a full review |
 | Resolve-on-fix before Gitea 1.26 | The resolve-comment endpoint arrived in 1.26 | Fixed findings' comments stay open |
 | 👎 feedback (`learn_feedback`) | Not implemented in the Gitea adapter | A downvoted finding can be posted again on a later run |
 | Symbol resolution | No base-branch clone in the Gitea adapter | Reflection judges cross-file findings without the symbol's definition |
@@ -2552,9 +2579,18 @@ Forgejo supports [lenses](../reference/glossary.md#lens),
 and static analysis. You can also use labels, the change overview, the
 `fail_on` gate and slash commands with a dedicated token.
 
-As on [Gitea](review-on-gitea.md#what-works-and-what-does-not), you cannot use
-[incremental review](../reference/glossary.md#incremental-review), 👎 feedback
-or symbol resolution.
+Forgejo and Codeberg use [incremental review](../reference/glossary.md#incremental-review)
+on pushes by default. After you upgrade, the first full review records the
+commit. Push again and look for “Incremental review of the changes since”
+in the summary. If the token cannot identify the bot or the server cannot
+verify the changes, lgtmaybe reviews the whole PR.
+
+To keep full reviews on every push, set `incremental: false` in
+`.lgtmaybe.yml` on the base branch. See [Review Only New Commits](review-on-gitea.md#review-only-new-commits)
+for the workflow override and the `fail_on` exception. The two-push test
+runs on Forgejo 11 and 17.
+
+You cannot use 👎 feedback or symbol resolution.
 
 **Close fixed threads by hand.** Gitea 1.26 and later can resolve comments
 automatically. Forgejo's web page can mark a review conversation resolved, but its API
@@ -5522,7 +5558,7 @@ Action input: `spec_review`.
 
 ### incremental
 
-Commit-scoped review on GitHub, also called
+Commit-scoped review on GitHub, GitLab, Gitea, Forgejo and Codeberg, also called
 [incremental review](../reference/glossary.md#incremental-review). On a re-run, lgtmaybe reads a
 hidden [watermark](../reference/glossary.md#watermark) from its own summary comment. The watermark
 is the [head SHA](../reference/glossary.md#head-sha) its last completed review covered. lgtmaybe then
@@ -10537,8 +10573,9 @@ AWS, lgtmaybe's role needs only permission to call the model
 
 Reviewing only the commits pushed since the last completed review, instead of
 the whole pull request again. lgtmaybe finds where it left off from a
-[watermark](#watermark). It is on by default when you push new commits to a pull
-request in GitHub Actions or GitLab CI.
+[watermark](#watermark). It runs by default on follow-up pushes in GitHub Actions,
+GitLab CI, Gitea Actions and Forgejo Actions (including Codeberg).
+If lgtmaybe cannot verify the changes, it reviews the whole pull request.
 
 ## Lens
 
@@ -12207,7 +12244,7 @@ The findings are identical everywhere. What each host's API allows is not:
 | Summary | the review body, edited in place | a note, edited in place | an issue comment, edited in place | a general thread, edited in place |
 | Avoiding duplicates on a re-run | skips ids already posted | skips ids already posted | skips ids already posted | skips ids it posted itself, once the token's identity is known |
 | Auto-resolve a fixed finding | ✅ GraphQL | ✅ REST | ✗ no API | ✅ REST |
-| Incremental review of new commits | ✅ | ✅ | ✗ no compare diff | not yet |
+| Incremental review of new commits | ✅ | ✅ | ✅ | not yet |
 | Learn from 👎 on a finding | ✅ reactions | ✅ award emoji | ✗ | not yet |
 
 A submitted **Gitea** review can't be edited, so its summary moves to an
@@ -13269,8 +13306,8 @@ feature at all.
 | `SupportsLabels` | ✅ | ✅ | ✅ | not yet |
 | `SupportsChecks`: check run / commit status | ✅ | ✅ | ✅ | not yet |
 | `SupportsThreadResolution`: auto-resolve a fixed finding | ✅ GraphQL | ✅ REST | ✗ no API | not yet |
-| `SupportsIncremental`: review only new commits | ✅ | ✅ | ✗ no compare diff | not yet |
-| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | not yet | ✗ no compare diff | not yet |
+| `SupportsIncremental`: review only new commits | ✅ | ✅ | ✅ | not yet |
+| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | not yet | not yet | not yet |
 | `SupportsScanManifests`: fetch dependency manifests for scanning | ✅ | ✅ | ✅ | ✅ |
 | `SupportsPermissions`: only writers run slash commands | ✅ | ✗ no slash commands | ✅ | ✗ no slash commands |
 | `SupportsFeedback`: learn from 👎 reactions | ✅ | ✅ award emoji | ✗ | not yet |

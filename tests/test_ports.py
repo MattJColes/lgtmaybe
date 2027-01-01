@@ -47,7 +47,7 @@ def test_the_old_github_only_port_name_still_resolves() -> None:
 
 
 def test_scan_manifests_is_its_own_capability() -> None:
-    """Gitea and Azure DevOps serve manifest text without incremental review.
+    """Azure DevOps serves manifest text without incremental review.
 
     Bundling ``set_scan_manifests`` into ``SupportsIncremental`` told adapter
     authors the group was all-or-nothing when it was not.
@@ -151,7 +151,13 @@ SHIPPED_GATEWAYS: dict[type, set[str]] = {
         "SupportsWorkItems",
     },
     GiteaGateway: _EVERY_FORGE
-    | {"SupportsLabels", "SupportsChecks", "SupportsPermissions", "SupportsWorkItems"},
+    | {
+        "SupportsIncremental",
+        "SupportsLabels",
+        "SupportsChecks",
+        "SupportsPermissions",
+        "SupportsWorkItems",
+    },
     AzureDevOpsGateway: _EVERY_FORGE,
 }
 

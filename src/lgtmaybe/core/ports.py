@@ -282,8 +282,8 @@ class SupportsDiffFingerprint(SupportsIncremental, Protocol):
 class SupportsScanManifests(Protocol):
     """Ask the gateway to also fetch dependency-manifest text for scanning.
 
-    Split from ``SupportsIncremental`` (issue #774): Gitea and Azure DevOps
-    serve manifest text without offering incremental review, so the two grow
+    Split from ``SupportsIncremental`` (issue #774): Azure DevOps
+    serves manifest text without offering incremental review, so the two grow
     separately.
     """
 

@@ -110,7 +110,7 @@ nav:
           - Post as lgtmaybe[bot]: how-to/post-as-a-github-app.md
           - Review on GitLab: how-to/review-on-gitlab.md
           - Review on Gitea: how-to/review-on-gitea.md
-          - Review on Forgejo or Codeberg (preview): how-to/review-on-forgejo.md
+          - Review on Forgejo or Codeberg: how-to/review-on-forgejo.md
           - Review on Azure DevOps: how-to/review-on-azure-devops.md
       - Choose a model or server:
           - Choose a review model: how-to/choose-a-review-model.md

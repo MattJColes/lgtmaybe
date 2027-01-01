@@ -60,3 +60,8 @@ gitea.forgejo-comment-concurrency:
   language: yaml
   files: [examples/forgejo/lgtmaybe.yml]
 
+gitea.incremental:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^compare_diff$' }
+  files: [src/lgtmaybe/gitea/**/*.py]

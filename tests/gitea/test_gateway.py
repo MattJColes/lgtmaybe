@@ -225,6 +225,7 @@ class TestPostReview:
         ).mock(
             return_value=httpx.Response(
                 200,
+                headers={"X-Total-Count": "50"},
                 json=[
                     *[{"id": i, "body": "human comment"} for i in range(49)],
                     {"id": 99, "body": "old summary\n\n<!-- lgtmaybe -->", "user": {"login": BOT}},
@@ -610,6 +611,7 @@ class TestCapabilities:
 
         gateway = GiteaGateway.__new__(GiteaGateway)
         for name in (
+            "SupportsIncremental",
             "SupportsFileContents",
             "SupportsDescribe",
             "SupportsDiagram",
@@ -981,6 +983,14 @@ class TestResolveOnFix:
         )
 
     @respx.mock
+    def test_outdated_comment_outside_increment_stays_open(self) -> None:
+        resolve = self._stub(head_text=self.FIXED)
+        gateway = _gateway(httpx.Client())
+        ctx = gateway.get_pr_context()
+        gateway.post_review(submission(completed_sha=ctx.head_sha, incremental_scope={"other.py"}))
+        assert not resolve.called
+
+    @respx.mock
     def test_a_fixed_finding_is_resolved(self) -> None:
         resolve = self._stub(head_text=self.FIXED)
 
@@ -1260,3 +1270,199 @@ def test_legacy_comparison_reads_shared_blobs_once() -> None:
     ctx = _gateway(httpx.Client()).get_pr_context()
     assert ctx.diff.count("+new\n") == 2
     assert reads.call_count == 1
+
+
+LAST = "a" * 40
+HEAD = "b" * 40
+COMMENTS = f"{API}/issues/{PR_NUMBER}/comments"
+INCREMENT = f"{API}/compare/{LAST}...{HEAD}"
+
+
+@respx.mock
+def test_second_push_only_reviews_the_increment() -> None:
+    from lgtmaybe.core.models import ReviewConfig
+    from lgtmaybe.review import run_review
+    from tests.fakes import FakeEngine, FakeProvider
+
+    _stub_context_routes()
+    respx.get(COMMENTS).respond(json=[])
+    posted = respx.post(COMMENTS).respond(201)
+    _gateway(httpx.Client()).post_review(submission(summary="first", completed_sha=LAST))
+    body = json.loads(posted.calls.last.request.content)["body"]
+    respx.get(COMMENTS).respond(json=[{"id": 1, "user": {"login": BOT}, "body": body}])
+    respx.get(PR_URL).respond(json={**PR_DETAIL, "head": {"sha": HEAD}})
+    respx.get(f"{API}/compare/base123...{HEAD}").respond(
+        text=DIFF + DIFF.replace("app.py", "new.py")
+    )
+    mid = "c" * 40
+    commits = [{"sha": mid, "parents": [{"sha": LAST}]}, {"sha": HEAD, "parents": [{"sha": mid}]}]
+    respx.get(INCREMENT).respond(json={"total_commits": 2, "commits": commits})
+    old = {"path": "app.py", "mode": "100644", "sha": "old"}
+    entry = {"path": "new.py", "mode": "100644", "sha": "new"}
+    for sha, tree in [(LAST, [old]), (HEAD, [old, entry])]:
+        respx.get(f"{API}/git/trees/{sha}").respond(
+            json={"tree": tree, "total_count": len(tree), "truncated": False}
+        )
+    respx.get(f"{API}/git/blobs/new").respond(json={"content": "bmV3Cg==", "size": 4, "sha": "new"})
+    provider = FakeProvider([])
+    run_review(
+        github=_gateway(httpx.Client()),
+        engine=FakeEngine(provider),
+        cfg=ReviewConfig(provider="openai", model="test", incremental=True),
+        dry_run=True,
+    )
+    diff = provider.calls[0]["messages"][0]["content"]
+    assert "app.py" not in diff and "+new" in diff
+
+
+@pytest.mark.parametrize("parents", [[], [{"sha": HEAD}], [{"sha": LAST}, {"sha": HEAD}]])
+@respx.mock
+def test_unverifiable_ancestry_requires_full_review(parents):
+    respx.get(INCREMENT).respond(
+        json={"total_commits": 1, "commits": [{"sha": HEAD, "parents": parents}]}
+    )
+    assert _gateway(httpx.Client()).compare_diff(LAST, HEAD) is None
+
+
+@pytest.mark.parametrize(
+    "tree",
+    [
+        {"tree": [], "total_count": 1, "truncated": False},
+        {"total_count": 0, "truncated": False},
+        {"tree": [{"path": "bad\nname"}], "total_count": 1, "truncated": False},
+        [],
+    ],
+)
+@respx.mock
+def test_incomplete_increment_tree_requires_full_review(tree):
+    respx.get(INCREMENT).respond(
+        json={"total_commits": 1, "commits": [{"sha": HEAD, "parents": [{"sha": LAST}]}]}
+    )
+    respx.get(f"{API}/git/trees/{LAST}").respond(json=tree)
+    assert _gateway(httpx.Client()).compare_diff(LAST, HEAD) is None
+
+
+@respx.mock
+def test_compare_timeout_requires_full_review():
+    respx.get(INCREMENT).mock(side_effect=httpx.ReadTimeout("slow"))
+    assert _gateway(httpx.Client()).compare_diff(LAST, HEAD) is None
+
+
+def _summary(sha, login=BOT):
+    return {
+        "id": 1,
+        "user": {"login": login},
+        "body": f"<!-- lgtmaybe -->\n<!-- lgtmaybe-reviewed:{sha} -->",
+    }
+
+
+@respx.mock
+def test_only_our_completion_counts():
+    respx.get(COMMENTS).respond(json=[_summary(HEAD, "mallory"), _summary(LAST)])
+    assert _gateway(httpx.Client()).last_reviewed_sha() == LAST
+
+
+@respx.mock
+def test_legacy_summary_cannot_promote_a_marker_in_prose():
+    respx.get(COMMENTS).respond(
+        json=[{**_summary(HEAD), "body": f"<!-- lgtmaybe-reviewed:{HEAD} -->\n<!-- lgtmaybe -->"}]
+    )
+    assert _gateway(httpx.Client()).last_reviewed_sha() is None
+
+
+@respx.mock
+def test_failed_overview_keeps_the_previous_completed_head():
+    diagram = {
+        "id": 2,
+        "user": {"login": BOT},
+        "body": f"<!-- lgtmaybe-diagram -->\n<!-- lgtmaybe-diagrammed:{LAST} -->",
+    }
+    respx.get(COMMENTS).respond(json=[_summary(HEAD), diagram])
+    assert _gateway(httpx.Client()).last_completed_sha(diagram_required=True) == LAST
+
+
+@respx.mock
+def test_partial_summary_only_retains_the_prior_stamp():
+    respx.get(COMMENTS).respond(json=[_summary(LAST)])
+    edit = respx.patch(f"{API}/issues/comments/1").respond(200)
+    _gateway(httpx.Client()).post_review(
+        submission(summary=f"partial <!-- lgtmaybe-reviewed:{HEAD} -->")
+    )
+    body = json.loads(edit.calls.last.request.content)["body"]
+    assert LAST in body and HEAD not in body
+
+
+@respx.mock
+def test_summary_update_survives_a_later_page_failure() -> None:
+    listed = respx.get(COMMENTS).mock(
+        side_effect=[
+            httpx.Response(200, json=[_summary(HEAD, "mallory")], headers={"X-Total-Count": "3"}),
+            httpx.Response(200, json=[_summary(LAST)], headers={"X-Total-Count": "3"}),
+            httpx.Response(503),
+        ]
+    )
+    edited = respx.patch(f"{API}/issues/comments/1").respond(200)
+    _gateway(httpx.Client()).post_review(submission(summary="done", completed_sha=HEAD))
+    assert listed.call_count == 3
+    assert HEAD in json.loads(edited.calls.last.request.content)["body"]
+
+
+@pytest.mark.parametrize("case", ["missing parent", "legacy summary", "disabled"])
+@respx.mock
+def test_full_review_fallback_updates_the_existing_summary(case: str) -> None:
+    from lgtmaybe.core.models import ReviewConfig
+    from lgtmaybe.review import run_review
+    from tests.fakes import FakeEngine, FakeProvider
+
+    _stub_context_routes()
+    respx.get(PR_URL).respond(json={**PR_DETAIL, "head": {"sha": HEAD}})
+    respx.get(f"{API}/compare/base123...{HEAD}").respond(text=DIFF)
+    summary = _summary(LAST)
+    if case == "legacy summary":
+        summary["body"] = "Old review\n\n<!-- lgtmaybe -->"
+    respx.get(COMMENTS).respond(json=[summary])
+    compare = respx.get(INCREMENT).respond(json={"total_commits": 1, "commits": [{"sha": HEAD}]})
+    respx.get(f"{PR_URL}/reviews").respond(json=[])
+    edited = respx.patch(f"{API}/issues/comments/1").respond(200)
+    provider = FakeProvider([])
+    run_review(
+        github=_gateway(httpx.Client()),
+        engine=FakeEngine(provider),
+        cfg=ReviewConfig(provider="openai", model="test", incremental=case != "disabled"),
+        dry_run=False,
+    )
+    assert compare.called == (case == "missing parent")
+    assert provider.calls[0]["messages"][0]["content"] == DIFF
+    assert HEAD in json.loads(edited.calls.last.request.content)["body"]
+
+
+@respx.mock
+def test_reply_cannot_be_mistaken_for_a_summary() -> None:
+    post = respx.post(COMMENTS).respond(201)
+    _gateway(httpx.Client()).post_issue_comment(f"quoted {_summary(HEAD)['body']}")
+    assert "lgtmaybe" not in json.loads(post.calls.last.request.content)["body"]
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+@respx.mock
+def test_duplicate_summaries_read_and_edit_the_newest(newest_first: bool) -> None:
+    summaries = [_summary(LAST), {**_summary(HEAD), "id": 2}]
+    if newest_first:
+        summaries.reverse()
+    respx.get(COMMENTS).respond(json=summaries)
+    patch = respx.patch(f"{API}/issues/comments/2").respond(200)
+    gateway = _gateway(httpx.Client())
+    assert gateway.last_reviewed_sha() == HEAD
+    gateway.post_review(submission(summary="partial"))
+    assert HEAD in json.loads(patch.calls.last.request.content)["body"]
+
+
+@respx.mock
+def test_partial_listing_cannot_establish_completion() -> None:
+    respx.get(COMMENTS).mock(
+        side_effect=[
+            httpx.Response(200, json=[_summary(LAST)], headers={"X-Total-Count": "2"}),
+            httpx.Response(503),
+        ]
+    )
+    assert _gateway(httpx.Client()).last_reviewed_sha() is None
