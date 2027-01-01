@@ -28,6 +28,9 @@ def home(tmp_path, monkeypatch):
         "CODEX_HOME",
         "HERMES_HOME",
         "DSH_HOME",
+        "COPILOT_HOME",
+        "FLATPAK_XDG_CONFIG_HOME",
+        "APPDATA",
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(sys, "argv", [str(tmp_path / "bin" / "lgtmaybe")])
@@ -434,5 +437,122 @@ def test_unsafe_yaml_stays_unchanged(home, client, location, original):
     file.write_text(original, encoding="utf-8")
     for action in ("install", "uninstall"):
         result = CliRunner().invoke(main, ["mcp", action, client])
+        assert result.exit_code == 1 and "Error" in result.output
+        assert file.read_text(encoding="utf-8") == original
+
+
+_ZED = (
+    "AppData/Roaming/Zed/settings.json" if sys.platform == "win32" else ".config/zed/settings.json"
+)
+
+
+@pytest.mark.parametrize(
+    ("client", "location", "keys", "extra"),
+    [
+        ("zcode", ".zcode/cli/config.json", ("mcp", "servers"), {"type": "stdio", "enabled": True}),
+        ("webstorm", ".jetbrains/mcp/mcp.json", ("mcpServers",), {}),
+        ("vscode", ".copilot/mcp-config.json", ("mcpServers",), {"type": "stdio", "tools": ["*"]}),
+        ("zed", _ZED, ("context_servers",), {}),
+    ],
+)
+def test_editor_install_and_remove(home, client, location, keys, extra):
+    file = home / location
+    file.parent.mkdir(parents=True)
+    before = {"other": {"command": "keep"}}
+    for key in reversed(keys):
+        before = {key: before, "keep": "value"}
+    file.write_text(json.dumps(before), encoding="utf-8")
+    runner = CliRunner()
+    for _ in range(2):
+        result = runner.invoke(main, ["mcp", "install"], input=client + "\n")
+        assert result.exit_code == 0, result.output
+        servers = json.loads(file.read_text(encoding="utf-8"))
+        for key in keys:
+            servers = servers[key]
+        assert servers["lgtmaybe-reviewer"] == {
+            "command": sys.argv[0],
+            "args": ["mcp", "--agent-native"],
+            **extra,
+        }
+    assert runner.invoke(main, ["mcp", "uninstall", client]).exit_code == 0
+    assert json.loads(file.read_text(encoding="utf-8")) == before
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        '// Zed settings\n{"theme":"Light",}',
+        '{"context_servers":{/* keep */ "other":{"url":"https://example.org"},},}',
+        '{"context_servers":{}}',
+    ],
+)
+def test_zed_preserves_comments_and_trailing_commas(home, settings):
+    file = home / _ZED
+    file.parent.mkdir(parents=True)
+    file.write_text(settings, encoding="utf-8")
+    for action in ("install", "install", "uninstall"):
+        result = CliRunner().invoke(main, ["mcp", action, "zed"])
+        assert result.exit_code == 0, result.output
+        expected = 1 if action == "install" else 0
+        assert file.read_text(encoding="utf-8").count('"lgtmaybe-reviewer"') == expected
+    assert file.read_text(encoding="utf-8") == settings
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        '{"theme": undefined}',
+        '{"context_servers":[]}',
+        '{"context_servers":{}, "context_servers":{}}',
+        '{"context_servers":{"lgtmaybe-reviewer":{"command":"custom"}}}',
+    ],
+)
+def test_zed_rejects_invalid_or_conflicting_settings(home, settings):
+    file = home / _ZED
+    file.parent.mkdir(parents=True)
+    file.write_text(settings, encoding="utf-8")
+    for action in ("install", "uninstall"):
+        result = CliRunner().invoke(main, ["mcp", action, "zed"])
+        assert result.exit_code == 1 and "Error" in result.output
+        assert file.read_text(encoding="utf-8") == settings
+
+
+def test_copilot_home(home, monkeypatch):
+    root = home / "custom profile"
+    monkeypatch.setenv("COPILOT_HOME", str(root))
+    result = CliRunner().invoke(main, ["mcp", "install", "vscode"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "lgtmaybe-reviewer"
+        in json.loads((root / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("platform", "variable", "location"),
+    [
+        ("win32", "APPDATA", "custom/Zed/settings.json"),
+        ("linux", "XDG_CONFIG_HOME", "custom/zed/settings.json"),
+        ("darwin", "XDG_CONFIG_HOME", ".config/zed/settings.json"),
+    ],
+)
+def test_zed_user_directory(home, monkeypatch, platform, variable, location):
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setenv(variable, str(home / "custom"))
+    result = CliRunner().invoke(main, ["mcp", "install", "zed"])
+    assert result.exit_code == 0, result.output
+    assert "lgtmaybe-reviewer" in json.loads((home / location).read_bytes())["context_servers"]
+
+
+@pytest.mark.parametrize(
+    "mcp", [[], {"servers": False}, {"servers": {"lgtmaybe-reviewer": {"command": "custom"}}}]
+)
+def test_zcode_refuses_invalid_or_conflicting_servers(home, mcp):
+    file = home / ".zcode/cli/config.json"
+    file.parent.mkdir(parents=True)
+    original = json.dumps({"mcp": mcp})
+    file.write_text(original, encoding="utf-8")
+    for action in ("install", "uninstall"):
+        result = CliRunner().invoke(main, ["mcp", action, "zcode"])
         assert result.exit_code == 1 and "Error" in result.output
         assert file.read_text(encoding="utf-8") == original

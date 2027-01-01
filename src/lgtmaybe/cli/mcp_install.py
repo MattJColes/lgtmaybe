@@ -13,10 +13,13 @@ import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 from filelock import FileLock, Timeout
+
+if TYPE_CHECKING:
+    from tree_sitter import Node
 
 _NAME = "lgtmaybe-reviewer"
 _LENS = """---
@@ -33,6 +36,19 @@ _MANAGED_LENS = _LENS + "\n<!-- Installed by lgtmaybe mcp install omp -->\n"
 
 def _location(client: str) -> Path:
     home = Path.home()
+    if client == "webstorm":
+        return home / ".jetbrains/mcp/mcp.json"
+    if client == "vscode":
+        return Path(os.getenv("COPILOT_HOME") or home / ".copilot") / "mcp-config.json"
+    if client == "zcode":
+        return home / ".zcode/cli/config.json"
+    if client == "zed":
+        if sys.platform == "win32":
+            return Path(os.getenv("APPDATA") or home / "AppData/Roaming") / "Zed/settings.json"
+        if sys.platform == "darwin":
+            return home / ".config/zed/settings.json"
+        config = os.getenv("FLATPAK_XDG_CONFIG_HOME") or os.getenv("XDG_CONFIG_HOME")
+        return Path(config or home / ".config") / "zed/settings.json"
     if client == "antigravity":
         return home / ".gemini/config/mcp_config.json"
     if client == "hermes":
@@ -163,12 +179,99 @@ def _registration(client: str, command: list[str]) -> dict[str, Any]:
     entry: dict[str, Any] = {"command": command[0], "args": command[1:]}
     if client == "opencode":
         entry = {"type": "local", "command": command, "enabled": True}
+    if client == "vscode":
+        entry.update(type="stdio", tools=["*"])
+    if client == "zcode":
+        entry.update(type="stdio", enabled=True)
     if client == "pi":
         entry["toolExposure"] = {"*": "direct"}
     if client == "claude":
         entry["type"] = "stdio"
         entry["env"] = {}
     return entry
+
+
+def _zed_settings(source: bytes) -> tuple[Node, dict[str, Any]]:
+    # Mask JSONC trivia for strict JSON validation, keeping byte offsets for edits.
+    import tree_sitter_javascript
+    from tree_sitter import Language, Parser, Query, QueryCursor
+
+    lang = Language(tree_sitter_javascript.language())
+    root = Parser(lang).parse(source).root_node
+    if root.has_error:
+        raise click.ClickException("Invalid Zed settings.")
+    trivia = Query(
+        lang,
+        '(comment) @skip (object "," @skip . (comment)* . "}") '
+        '(array "," @skip . (comment)* . "]")',
+    )
+    clean = bytearray(source)
+    for node in QueryCursor(trivia).captures(root).get("skip", []):
+        clean[node.start_byte : node.end_byte] = b" " * (node.end_byte - node.start_byte)
+    data = json.loads(clean[1:-2], object_pairs_hook=_unique_keys)
+    if not isinstance(data, dict) or not isinstance(data.get("context_servers", {}), dict):
+        raise click.ClickException("Expected a Zed settings object with a context_servers object.")
+    group = root.named_children[0].named_children[0]
+    return next(n for n in group.named_children if n.type == "object"), data
+
+
+def _zed_field(node: Node, name: str) -> Node | None:
+    for child in node.named_children:
+        key = child.child_by_field_name("key")
+        if key and key.text and json.loads(key.text) == name:
+            return child
+    return None
+
+
+def _zed_edit(source: bytes, remove: bool) -> bytes | None:
+    target, data = _zed_settings(source)
+    servers = data.get("context_servers", {})
+    entry = _registration("zed", _command())
+    if _NAME in servers and servers[_NAME] != entry:
+        raise click.ClickException(f"Existing {_NAME} differs in Zed settings. Left it unchanged.")
+    if (_NAME in servers) != remove:
+        return None
+    section = _zed_field(target, "context_servers")
+    whole = json.dumps({"context_servers": {_NAME: entry}})[1:-1].encode()
+    if not remove:
+        field = whole
+        if section:
+            target = section.named_children[-1]
+            data = servers
+            field = json.dumps({_NAME: entry})[1:-1].encode()
+        pos = target.start_byte + 1
+        comma = b"," if data else b""
+        return source[:pos] + field + comma + source[pos:]
+
+    assert section is not None
+    pair = section if section.text == whole else _zed_field(section.named_children[-1], _NAME)
+    assert pair is not None
+    after = pair.next_sibling
+    while after and after.type == "comment":
+        after = after.next_sibling
+    if after and after.type == ",":
+        source = source[: after.start_byte] + source[after.end_byte :]
+    return source[: pair.start_byte] + source[pair.end_byte :]
+
+
+def _zed_config(path: Path, remove: bool) -> bool:
+    if path.is_symlink():
+        raise click.ClickException(f"Refusing to replace symlink {path}.")
+    original = path.read_bytes() if path.exists() else None
+    # Parentheses distinguish an object literal from a JavaScript statement block.
+    edited = _zed_edit(b"(" + (original or b"{}") + b"\n)", remove)
+    if edited is None:
+        return False
+    _zed_settings(edited)
+    return _save_settings(path, original, edited[1:-2].decode("utf-8"), newline="")
+
+
+def _save_settings(path: Path, original: bytes | None, content: str, *, newline: str) -> bool:
+    with _stage(path, content, newline=newline) as staged:
+        if (path.read_bytes() if path.exists() else None) != original:
+            raise click.ClickException(f"{path} changed during setup. Retry the command.")
+        staged.replace(path)
+    return True
 
 
 def _dsh_patch(patches: list[Any], entry: dict[str, Any], remove: bool) -> bool:
@@ -255,11 +358,7 @@ def _yaml_config(client: str, path: Path, remove: bool) -> bool:
         yaml.dump(data, output)
     except YAMLError as exc:
         raise click.ClickException(f"Could not safely edit YAML in {path}.") from exc
-    with _stage(path, output.getvalue(), newline=newline) as staged:
-        if (path.read_bytes() if path.exists() else None) != original:
-            raise click.ClickException(f"{path} changed during setup. Retry the command.")
-        staged.replace(path)
-    return True
+    return _save_settings(path, original, output.getvalue(), newline=newline)
 
 
 def configure(client: str, *, remove: bool) -> None:
@@ -283,8 +382,11 @@ def configure(client: str, *, remove: bool) -> None:
 
 
 def _configure(client: str, path: Path, remove: bool) -> None:
-    if client in ("hermes", "dsh"):
-        if _yaml_config(client, path, remove):
+    if client in ("hermes", "dsh", "zed"):
+        changed = (
+            _zed_config(path, remove) if client == "zed" else _yaml_config(client, path, remove)
+        )
+        if changed:
             click.echo(
                 f"{'Removed' if remove else 'Installed'} {_NAME} for {client}. Start a new session."
             )
@@ -294,10 +396,17 @@ def _configure(client: str, path: Path, remove: bool) -> None:
     original = _read(path)
     data = original.copy()
     key = {"codex": "mcp_servers", "opencode": "mcp"}.get(client, "mcpServers")
-    servers = data.setdefault(key, {})
+    parent = data
+    if client == "zcode":
+        mcp = data.setdefault("mcp", {})
+        if not isinstance(mcp, dict):
+            raise click.ClickException(f"Expected an object for mcp in {path}.")
+        data["mcp"] = parent = mcp.copy()
+        key = "servers"
+    servers = parent.setdefault(key, {})
     if not isinstance(servers, dict):
         raise click.ClickException(f"Expected an object for {key} in {path}.")
-    data[key] = servers = servers.copy()
+    parent[key] = servers = servers.copy()
     command = _command()
     entry = _registration(client, command)
     exists = _NAME in servers

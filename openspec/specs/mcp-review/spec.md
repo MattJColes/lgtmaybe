@@ -84,7 +84,7 @@ settings and reject conflicting registrations.
 <!-- anchor: cli.mcp-install -->
 
 #### Scenario: Install twice
-- **WHEN** a user installs twice for claude, codex, omp, pi, opencode, hermes, dsh or antigravity
+- **WHEN** a user installs twice for claude, codex, omp, pi, opencode, hermes, dsh, antigravity, zcode, zed, vscode or webstorm
 - **THEN** one lgtmaybe-reviewer entry starts the server without provider flags
 
 #### Scenario: Remove the OMP registration

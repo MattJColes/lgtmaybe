@@ -49,7 +49,8 @@ lgtmaybe mcp install
 
 You can also name the client directly. For example, run
 `lgtmaybe mcp install codex` for Codex. The other choices are `claude`,
-`omp`, `pi`, `opencode`, `hermes`, `dsh` and `antigravity`.
+`omp`, `pi`, `opencode`, `hermes`, `dsh`, `antigravity`, `zcode`, `zed`,
+`vscode` and `webstorm`.
 
 The installer registers `lgtmaybe-reviewer` for your user account. It keeps
 your current provider and model. For Oh My Pi it adds a blocking reviewer,
