@@ -93,6 +93,39 @@ class TestRedactInputs:
     def test_no_stated_intent_is_none(self) -> None:
         assert stages.redact_inputs(_ctx()).intent is None
 
+    def test_stated_intent_is_capped_by_the_budget(self) -> None:
+        """A fork PR author controls the description; it cannot grow the intent
+        block past the share it was given."""
+        ctx = _ctx(description="A" * 20_000)
+        redacted = stages.redact_inputs(ctx, max_tokens=100)
+        assert redacted.intent is not None
+        assert stages.count_tokens(redacted.intent) <= 100
+        assert "[cut to fit]" in redacted.intent
+
+    def test_the_reserve_covers_per_batch_blocks(self) -> None:
+        # A budget where the prompt itself fits in half: the blocks still
+        # come out of the diff's share.
+        cfg = make_cfg(max_input_tokens=8000)
+        lenses = _build_lenses(cfg, has_intent=False)
+        without = stages._batch_budget(lenses, cfg)
+        one_block = stages.batch_block_reserve(
+            cfg, has_intent=True, has_spec=False, has_directory=False
+        )
+        assert one_block == 1000
+        assert stages._batch_budget(lenses, cfg, one_block) == without - one_block
+        both = stages.batch_block_reserve(cfg, has_intent=True, has_spec=True, has_directory=True)
+        assert both == 3000
+
+    def test_a_block_cannot_push_a_batch_over_the_request_budget(self) -> None:
+        # The measured case: max_input_tokens=8000, one 1/8 block, a packed diff.
+        cfg = make_cfg(max_input_tokens=8000)
+        lenses = _build_lenses(cfg, has_intent=False)
+        reserve = stages.batch_block_reserve(
+            cfg, has_intent=True, has_spec=False, has_directory=False
+        )
+        budget = stages._batch_budget(lenses, cfg, reserve)
+        assert stages._prompt_overhead_tokens(lenses, cfg, reserve) + budget <= 8000
+
     def test_every_stack_field_is_redacted_before_egress(self) -> None:
         """The stack rides the shared prefix of every call, so each title, path
         and ref in it leaves the process like the diff does."""

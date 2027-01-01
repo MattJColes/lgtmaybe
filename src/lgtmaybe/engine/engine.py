@@ -113,9 +113,11 @@ from .shadow_duplicates import (
 from .shadow_proof import verify_shadow
 from .stages import (
     _FOCUS_TOKENS,
+    _INTENT_BUDGET_DIVISOR,
     _WRAPPER_OVERHEAD_TOKENS,
     UnbatchedHints,
     _redacted_stack,
+    batch_block_reserve,
     batch_patches,
     blocks_builder,
     cap_files,
@@ -848,7 +850,9 @@ class LLMReviewEngine:
         state = _RunState()
         provider = _MeteredProvider(self._provider, state)
 
-        clean_diff, clean_intent = redact_inputs(ctx)
+        clean_diff, clean_intent = redact_inputs(
+            ctx, max_tokens=cfg.batching.max_input_tokens // _INTENT_BUDGET_DIVISOR
+        )
         spec = spec_context(cfg, ctx, self._workspace_root)
         clean_spec = spec.text
         items_block = linked_issues(ctx, cfg)
@@ -895,8 +899,14 @@ class LLMReviewEngine:
         # The focused recheck below never carries the issues, so it keeps these.
         focus_lenses = lenses
         lenses = work_items_context(lenses, items_block)
-        batches = batch_patches(file_patches, lenses, cfg)
         dir_contents = directory_context(cfg, self._workspace_root, local=ctx.is_local)
+        reserve = batch_block_reserve(
+            cfg,
+            has_intent=clean_intent is not None,
+            has_spec=clean_spec is not None,
+            has_directory=bool(cfg.directory_rules and dir_contents),
+        )
+        batches = batch_patches(file_patches, lenses, cfg, extra_reserve=reserve)
 
         # Announce the queued work before any model call returns, so a long run
         # on a slow provider shows up immediately in the Action log instead of
