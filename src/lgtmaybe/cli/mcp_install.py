@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -32,6 +33,12 @@ _MANAGED_LENS = _LENS + "\n<!-- Installed by lgtmaybe mcp install omp -->\n"
 
 def _location(client: str) -> Path:
     home = Path.home()
+    if client == "antigravity":
+        return home / ".gemini/config/mcp_config.json"
+    if client == "hermes":
+        return Path(os.getenv("HERMES_HOME") or home / ".hermes") / "config.yaml"
+    if client == "dsh":
+        return Path(os.getenv("DSH_HOME") or home / ".dsh") / "cordis.patch.yml"
     if client == "claude":
         claude_dir = os.getenv("CLAUDE_CONFIG_DIR")
         return Path(claude_dir) / ".claude.json" if claude_dir else home / ".claude.json"
@@ -162,6 +169,95 @@ def _registration(client: str, command: list[str]) -> dict[str, Any]:
     return entry
 
 
+def _dsh_patch(patches: list[Any], entry: dict[str, Any], remove: bool) -> bool:
+    config = {"serverName": _NAME, "transport": "stdio", **entry}
+    row = {"id": _NAME, "name": "@deepseek-ai/dsh-mcp-client", "config": config}
+    patch = {"insert": [row]}
+    matches = []
+    for item in patches:
+        if not isinstance(item, dict) or not isinstance(item.get("insert", []), list):
+            raise click.ClickException("Expected a list of DeepSeek Harness patches.")
+        for plugin in [item, *item.get("insert", [])]:
+            if not isinstance(plugin, dict):
+                raise click.ClickException("Expected a DeepSeek Harness plugin mapping.")
+            settings = plugin.get("config")
+            managed = settings.get("servers") if isinstance(settings, dict) else None
+            if (
+                plugin.get("id") == _NAME
+                or (isinstance(managed, dict) and _NAME in managed)
+                or (isinstance(settings, dict) and settings.get("serverName") == _NAME)
+            ):
+                matches.append(item)
+    if matches and matches != [patch]:
+        raise click.ClickException(f"Existing {_NAME} patch differs. Left it unchanged.")
+    if bool(matches) != remove:
+        return False
+    if remove:
+        patches.remove(patch)
+    else:
+        patches.insert(0, patch)
+    return True
+
+
+def _yaml_config(client: str, path: Path, remove: bool) -> bool:
+    try:
+        from ruamel.yaml import YAML
+        from ruamel.yaml.comments import CommentedMap
+        from ruamel.yaml.error import YAMLError
+    except ImportError as exc:
+        raise click.ClickException(
+            "Install YAML support with pip install 'lgtmaybe[mcp]'."
+        ) from exc
+
+    if path.is_symlink():
+        raise click.ClickException(f"Refusing to replace symlink {path}.")
+    original = path.read_bytes() if path.exists() else None
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    try:
+        text = (original or b"").decode("utf-8")
+        data = yaml.load(text)
+        if data is None and text.strip():
+            raise click.ClickException(f"Expected a YAML document in {path}.")
+        entry = _registration(client, _command())
+        if client == "dsh":
+            if data is None:
+                data = []
+            if not isinstance(data, list):
+                raise click.ClickException(f"Expected a list of patches in {path}.")
+            if not _dsh_patch(data, entry, remove):
+                return False
+        else:
+            if data is None:
+                data = {}
+            if not isinstance(data, dict) or not isinstance(
+                data.setdefault("mcp_servers", CommentedMap()), dict
+            ):
+                raise click.ClickException(f"Expected an mcp_servers mapping in {path}.")
+            servers = data["mcp_servers"]
+            if servers.anchor.value or servers.merge:
+                raise click.ClickException(f"Use manual setup for shared YAML settings in {path}.")
+            if _NAME in servers and servers[_NAME] != entry:
+                raise click.ClickException(
+                    f"Existing {_NAME} differs in {path}. Left it unchanged."
+                )
+            if (_NAME in servers) != remove:
+                return False
+            if remove:
+                del servers[_NAME]
+            else:
+                servers.insert(0, _NAME, entry)
+        output = io.StringIO()
+        yaml.dump(data, output)
+    except YAMLError as exc:
+        raise click.ClickException(f"Could not safely edit YAML in {path}.") from exc
+    with _stage(path, output.getvalue()) as staged:
+        if (path.read_bytes() if path.exists() else None) != original:
+            raise click.ClickException(f"{path} changed during setup. Retry the command.")
+        staged.replace(path)
+    return True
+
+
 def configure(client: str, *, remove: bool) -> None:
     """Change only the named server and OMP's matching blocking reviewer."""
     path = _location(client)
@@ -183,6 +279,14 @@ def configure(client: str, *, remove: bool) -> None:
 
 
 def _configure(client: str, path: Path, remove: bool) -> None:
+    if client in ("hermes", "dsh"):
+        if _yaml_config(client, path, remove):
+            click.echo(
+                f"{'Removed' if remove else 'Installed'} {_NAME} for {client}. Start a new session."
+            )
+        else:
+            click.echo(f"{_NAME} already {'absent' if remove else 'installed'} for {client}.")
+        return
     original = _read(path)
     data = original.copy()
     key = {"codex": "mcp_servers", "opencode": "mcp"}.get(client, "mcpServers")

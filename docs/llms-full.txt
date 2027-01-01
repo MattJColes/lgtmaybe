@@ -203,7 +203,7 @@ lgtmaybe mcp install
 
 You can also name the client directly. For example, run
 `lgtmaybe mcp install codex` for Codex. The other choices are `claude`,
-`omp`, `pi` and `opencode`.
+`omp`, `pi`, `opencode`, `hermes`, `dsh` and `antigravity`.
 
 The installer registers `lgtmaybe-native` for your user account. It keeps
 your current provider and model. For Oh My Pi it adds a blocking reviewer,
@@ -427,7 +427,8 @@ Choose your code host to set up inline comments and a summary.
 # Use from a Coding Agent over MCP
 
 For local changes, start with the coding agent you already use. Claude Code,
-Codex, Oh My Pi, Pi and OpenCode can all run the review.
+Codex, Oh My Pi, Pi, OpenCode, Hermes Agent, DeepSeek Harness and Google
+Antigravity all support local MCP servers.
 With **agent-native mode**, lgtmaybe prepares the review and checks the
 answers. Your coding agent does the model work. You need no separate API
 key or lgtmaybe login.
@@ -449,6 +450,7 @@ output (stdio).
 - [Register Your Client](#register-your-client)
 - [Use Your Claude Code or Codex Plan](#use-your-claude-code-or-codex-plan)
 - [Use Oh My Pi, Pi or OpenCode](#use-oh-my-pi-pi-or-opencode)
+- [Use Hermes Agent, DeepSeek Harness or Google Antigravity](#use-hermes-agent-deepseek-harness-or-google-antigravity)
 - [Choose a Provider and Model](#choose-a-provider-and-model)
 - [Run Your First Agent-Native Review](#run-your-first-agent-native-review)
 - [Add It to Claude Code](#add-it-to-claude-code)
@@ -487,9 +489,12 @@ one command from this table.
 | Oh My Pi | `lgtmaybe mcp install omp` |
 | Pi | `lgtmaybe mcp install pi` |
 | OpenCode | `lgtmaybe mcp install opencode` |
+| Hermes Agent | `lgtmaybe mcp install hermes` |
+| DeepSeek Harness | `lgtmaybe mcp install dsh` |
+| Google Antigravity | `lgtmaybe mcp install antigravity` |
 
 Claude Code and Codex use their own CLI, so put that command on your PATH.
-For the other clients the installer updates the user JSON file. It adds a
+For the other clients the installer updates a JSON or YAML file. It adds a
 blocking `lens` reviewer for OMP. For Pi, [enable subagents](#use-oh-my-pi-pi-or-opencode)
 if needed. The installer leaves your model, credentials and agent
 instructions alone.
@@ -503,6 +508,9 @@ environment for both commands so they find the same settings.
 | Claude Code | `CLAUDE_CONFIG_DIR`, otherwise your home directory |
 | Codex | `CODEX_HOME`, otherwise `~/.codex` |
 | OpenCode | `OPENCODE_CONFIG`, then `OPENCODE_CONFIG_DIR`, then `opencode` under `XDG_CONFIG_HOME` or `~/.config` |
+| Hermes Agent | `config.yaml` under `HERMES_HOME` or `~/.hermes` |
+| DeepSeek Harness | `cordis.patch.yml` under `DSH_HOME` or `~/.dsh` (all profiles) |
+| Google Antigravity | `~/.gemini/config/mcp_config.json` |
 | Pi | `PI_CODING_AGENT_DIR`, otherwise `~/.pi/agent` |
 | Oh My Pi | A named `OMP_PROFILE` or `PI_PROFILE` under the home-relative `PI_CONFIG_DIR` (default `.omp`). Without a named profile, `PI_CODING_AGENT_DIR` overrides the default agent directory. |
 
@@ -629,6 +637,58 @@ Merge this entry into the `mcp` section of `opencode.json`.
 
 Allow the three review tools and `task` for delegation. Ask OpenCode to
 use a fresh `general` subagent for each request.
+
+## Use Hermes Agent, DeepSeek Harness or Google Antigravity
+
+After setup, start a new session in the Git repository. Check for
+`start_review`, `submit_review` and `cancel_review` under `lgtmaybe-native`.
+Then [try a review](#run-your-first-agent-native-review). If the client
+cannot delegate and you want it to answer each task itself, say so in
+the request in place of the instruction to cancel.
+
+For manual setup, choose one example below. Keep your existing entries.
+Replace `/full/path/to/lgtmaybe` with the path to your executable. If the
+client starts outside your repository, append `-C` and the absolute path
+to the repository as two more arguments. This pins reviews to that folder.
+Uninstall the automatic entry before switching to manual setup.
+
+**Hermes Agent**
+
+For a separate profile, set `HERMES_HOME` to its directory before running
+install and uninstall. To set up [Hermes](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
+by hand, merge this entry into `config.yaml`. Run `hermes mcp list` to check it.
+
+```yaml
+mcp_servers:
+  lgtmaybe-native:
+    command: /full/path/to/lgtmaybe
+    args: [mcp, --agent-native]
+```
+
+**DeepSeek Harness**
+
+The installer adds a [DeepSeek MCP client](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/mcp-memory.md)
+to the shared patch list. For one profile only, add this item by hand to
+`~/.dsh/profiles/<name>/cordis.patch.yml` instead. Replace an empty `[]`.
+Restart the profile and look for `mcp__lgtmaybe-native__start_review`.
+
+```yaml
+- insert:
+    - id: lgtmaybe-native
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: lgtmaybe-native
+        transport: stdio
+        command: /full/path/to/lgtmaybe
+        args: [mcp, --agent-native]
+```
+
+**Google Antigravity**
+
+The [Antigravity app, IDE and CLI](https://antigravity.google/docs/mcp/)
+share the user file. For manual setup, use the `mcpServers` JSON example
+[above](#use-oh-my-pi-pi-or-opencode) in `~/.gemini/config/mcp_config.json`.
+Check MCP Servers in the app or run `agy mcp list` in a terminal.
 
 ## Choose a Provider and Model
 

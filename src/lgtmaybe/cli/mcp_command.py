@@ -123,7 +123,7 @@ def mcp_command(
     mcp_server.serve(mcp_server.LocalReviewTools(load_config, runtime, agent_native=agent_native))
 
 
-_CLIENT = click.Choice(["claude", "codex", "omp", "pi", "opencode"])
+_CLIENT = click.Choice(["claude", "codex", "omp", "pi", "opencode", "hermes", "dsh", "antigravity"])
 
 
 @mcp_command.command()

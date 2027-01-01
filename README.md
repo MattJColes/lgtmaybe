@@ -21,7 +21,8 @@ pip install 'lgtmaybe[mcp]'
 ```
 
 Homebrew already includes MCP support. Run this command once and pick
-Claude Code, Codex, Oh My Pi, Pi or OpenCode.
+Claude Code, Codex, Oh My Pi, Pi, OpenCode, Hermes Agent, DeepSeek Harness
+or Google Antigravity.
 
 ```bash
 lgtmaybe mcp install
@@ -283,7 +284,7 @@ the docs root.
 - [Fix findings with an AI agent](docs/how-to/fix-findings-with-an-ai-agent.md)
 - [Review before you commit (pre-commit hooks)](docs/how-to/review-before-you-commit.md)
 - [Upload findings as SARIF](docs/how-to/upload-findings-as-sarif.md)
-- [Review with your Claude Code or Codex session over MCP, without a separate API key](docs/how-to/use-from-a-coding-agent-over-mcp.md)
+- [Review with your coding agent over MCP, without a separate API key](docs/how-to/use-from-a-coding-agent-over-mcp.md)
 - [Reduce review cost](docs/how-to/reduce-review-cost.md)
 - [Releasing (maintainers)](docs/how-to/releasing.md)
 

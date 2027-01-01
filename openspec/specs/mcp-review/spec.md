@@ -84,7 +84,7 @@ settings and reject conflicting registrations.
 <!-- anchor: cli.mcp-install -->
 
 #### Scenario: Install twice
-- **WHEN** a user installs twice for claude, codex, omp, pi or opencode
+- **WHEN** a user installs twice for claude, codex, omp, pi, opencode, hermes, dsh or antigravity
 - **THEN** one lgtmaybe-native entry starts the server without provider flags
 
 #### Scenario: Remove the OMP registration
