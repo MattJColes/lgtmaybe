@@ -1329,6 +1329,35 @@ def test_thinking_that_fills_the_raised_ceiling_too_steps_down() -> None:
     assert "higher `max_tokens`" not in summary
 
 
+@pytest.mark.parametrize("parser_cut", [False, True])
+def test_both_retries_must_fit_at_the_prompt_size_the_provider_billed(parser_cut: bool) -> None:
+    class _BilledPrompt(_ThinksPastTheDefaultCeiling):
+        def complete(self, messages: list[Message], model: str, **opts: Any) -> ProviderResult:
+            try:
+                return super().complete(messages, model, **opts)
+            except ProviderTruncated as exc:
+                if parser_cut:
+                    return ProviderResult(
+                        text='{"findings": [{',
+                        input_tokens=6_000,
+                        output_tokens=16_380,
+                        reasoning_tokens=16_200,
+                        output_ceiling=16_384,
+                    )
+                exc.input_tokens = 6_000
+                raise
+
+    # The lens has 99,000 tokens. Three prompts plus the three output caps
+    # need 99,920, even though counting only the message text says they fit.
+    provider = _BilledPrompt(30_000, Provider.openrouter)
+    LLMReviewEngine(provider).review(
+        _ctx(_ONE_FILE_ONE_HUNK, ["one.py"]),
+        _cfg(retry_raised_ceiling=True, max_review_tokens=110_000),
+    )
+
+    assert provider.sent == [(16384, None), (16384, "low")]
+
+
 def test_a_configured_ceiling_is_never_raised() -> None:
     provider = _ThinksPastTheDefaultCeiling(30_000, Provider.openrouter, max_tokens=16384)
 
