@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +93,18 @@ def _remove_lens(reviewer: Path | None) -> None:
         reviewer.unlink()
 
 
+@contextmanager
+def _stage(path: Path, content: str) -> Iterator[Path]:
+    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    staged = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(content)
+        yield staged
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def _json_config(
     path: Path, data: dict[str, Any], original: dict[str, Any], reviewer: Path | None, remove: bool
 ) -> None:
@@ -98,28 +112,35 @@ def _json_config(
         raise click.ClickException(f"Refusing to replace symlink {path}.")
     content = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
-    staged = Path(tmp.name)
-    created = False
-    try:
-        with tmp:
-            tmp.write(content)
+    with _stage(path, content) as staged:
+        created = False
         if reviewer and not remove and not reviewer.exists():
             reviewer.parent.mkdir(parents=True, exist_ok=True)
-            with reviewer.open("x", encoding="utf-8") as f:
-                f.write(_MANAGED_LENS)
-            created = True
-        if _read(path) != original:
-            raise click.ClickException(f"{path} changed during setup. Retry the command.")
-        staged.replace(path)
-    except (OSError, ValueError, click.ClickException):
-        if created:
-            _remove_lens(reviewer)
-        raise
-    finally:
-        staged.unlink(missing_ok=True)
+            with _stage(reviewer, _MANAGED_LENS) as lens:
+                reviewer.hardlink_to(lens)
+                created = True
+        try:
+            if _read(path) != original:
+                raise click.ClickException(f"{path} changed during setup. Retry the command.")
+            staged.replace(path)
+        except (OSError, ValueError, click.ClickException):
+            if created:
+                _remove_lens(reviewer)
+            raise
     if remove:
         _remove_lens(reviewer)
+
+
+def _registration(client: str, command: list[str]) -> dict[str, Any]:
+    entry: dict[str, Any] = {"command": command[0], "args": command[1:]}
+    if client == "opencode":
+        entry = {"type": "local", "command": command, "enabled": True}
+    if client == "pi":
+        entry["toolExposure"] = {"*": "direct"}
+    if client == "claude":
+        entry["type"] = "stdio"
+        entry["env"] = {}
+    return entry
 
 
 def configure(client: str, *, remove: bool) -> None:
@@ -138,20 +159,14 @@ def configure(client: str, *, remove: bool) -> None:
             raise click.ClickException(f"Expected an object for {key} in {path}.")
         data[key] = servers = servers.copy()
         command = _command()
-        entry: dict[str, Any] = {"command": command[0], "args": command[1:]}
-        if client == "opencode":
-            entry = {"type": "local", "command": command, "enabled": True}
-        if client == "pi":
-            entry["toolExposure"] = {"*": "direct"}
-        if client == "claude":
-            entry["type"] = "stdio"
-            entry["env"] = {}
+        entry = _registration(client, command)
         exists = _NAME in servers
         if exists and servers[_NAME] != entry:
             raise click.ClickException(f"Existing {_NAME} differs in {path}. Left it unchanged.")
         reviewer = path.parent / "agents/lens.md" if client == "omp" else None
         if (
-            reviewer
+            not remove
+            and reviewer
             and reviewer.exists()
             and reviewer.read_text(encoding="utf-8") not in (_LENS, _MANAGED_LENS)
         ):

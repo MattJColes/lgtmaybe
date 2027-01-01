@@ -188,5 +188,40 @@ def test_failed_write_leaves_no_reviewer(home, monkeypatch):
 
     monkeypatch.setattr(Path, "replace", fail)
     result = CliRunner().invoke(main, ["mcp", "install", "omp"])
-    assert result.exit_code == 1
+    assert result.exit_code == 1 and "write failed" in result.output
     assert not (home / ".omp/agent/agents/lens.md").exists()
+
+
+def test_omp_uninstall_keeps_edited_reviewer(home):
+    runner = CliRunner()
+    assert runner.invoke(main, ["mcp", "install", "omp"]).exit_code == 0
+    reviewer = home / ".omp/agent/agents/lens.md"
+    reviewer.write_text("custom", encoding="utf-8")
+    result = runner.invoke(main, ["mcp", "uninstall", "omp"])
+    assert result.exit_code == 0, result.output
+    assert reviewer.read_text(encoding="utf-8") == "custom"
+    config = json.loads((home / ".omp/agent/mcp.json").read_text(encoding="utf-8"))
+    assert "lgtmaybe-native" not in config["mcpServers"]
+
+
+def test_omp_failed_reviewer_write_leaves_no_partial_file(home, monkeypatch):
+    import tempfile
+
+    original = tempfile.NamedTemporaryFile
+
+    def stage(**kwargs):
+        stream = original(**kwargs)
+        if kwargs["dir"].name == "agents":
+
+            def fail(content):
+                stream.file.write(content[:5])
+                raise OSError("disk full")
+
+            stream.write = fail
+        return stream
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", stage)
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1 and "disk full" in result.output
+    assert not (home / ".omp/agent/agents/lens.md").exists()
+    assert not (home / ".omp/agent/mcp.json").exists()
