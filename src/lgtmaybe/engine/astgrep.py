@@ -94,6 +94,13 @@ class _LangSpec(NamedTuple):
     #: its name captured as ``$NAME``. Each branch pins the member's direct
     #: parent, so a nested value is never mistaken for a member.
     members: str = ""
+    #: Extra YAML alternatives for a NAMED definition whose name is not the
+    #: ``name`` field (a Python module- or class-level constant lives on
+    #: ``left``), with ``{match}`` standing for the name predicate. OR-ed with
+    #: the ``name``-field kinds by the symbol-resolution rule only: the
+    #: definition-name scan (outlines, related tests) deliberately ignores
+    #: module-level constants.
+    named_extra: str = ""
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -151,6 +158,20 @@ _TS_MEMBERS = (
 # ``.jsx`` maps to ``javascript`` and ``.tsx`` to ``tsx`` by ast-grep's own
 # extension table — we just supply the matching language name so its file
 # selection lines up.
+# A Python module-level or class-level constant (`MAX = 5`, `LIMIT: int = 3`);
+# the name is the assignment's `left`, never a local inside a function.
+_PY_CONST_ALT = """\
+    - kind: assignment
+      has: {field: left, kind: identifier, {match}}
+      inside:
+        kind: expression_statement
+        inside:
+          any:
+            - {kind: module}
+            - kind: block
+              inside: {kind: class_definition}
+"""
+
 _LANGS: dict[str, _LangSpec] = {
     "python": _LangSpec(
         (".py",),
@@ -158,6 +179,7 @@ _LANGS: dict[str, _LangSpec] = {
         decorators=("decorator",),
         containers=("class_definition", "dictionary"),
         members=_PY_MEMBERS,
+        named_extra=_PY_CONST_ALT,
     ),
     "javascript": _LangSpec(
         (".js", ".jsx", ".mjs", ".cjs"),
@@ -376,14 +398,23 @@ def rule_yaml(language: str, kinds: Sequence[str], symbol: str | None = None) ->
     kinds_flow = ", ".join(f"{{kind: {k}}}" for k in kinds)
     if symbol is None:
         return f"id: lgtmaybe-boundaries\nlanguage: {language}\nrule: {{any: [{kinds_flow}]}}\n"
-    return (
-        "id: lgtmaybe-find-def\n"
-        f"language: {language}\n"
-        "rule:\n"
-        "  all:\n"
+    spec = _LANGS.get(language)
+    named = (
+        "  any:\n"
+        "    - all:\n"
+        f"        - any: [{kinds_flow}]\n"
+        f"        - has: {{field: name, regex: ^{symbol}$, stopBy: end}}\n"
+        if spec is not None and spec.named_extra
+        else "  all:\n"
         f"    - any: [{kinds_flow}]\n"
         f"    - has: {{field: name, regex: ^{symbol}$, stopBy: end}}\n"
     )
+    extra = (
+        spec.named_extra.replace("{match}", f"regex: ^{symbol}$")
+        if spec is not None and spec.named_extra
+        else ""
+    )
+    return f"id: lgtmaybe-find-def\nlanguage: {language}\nrule:\n{named}{extra}"
 
 
 def definition_names_rule(language: str, kinds: Sequence[str]) -> str:
