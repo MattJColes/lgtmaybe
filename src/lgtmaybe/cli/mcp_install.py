@@ -138,10 +138,16 @@ def _check_lens(reviewer: Path) -> None:
         raise click.ClickException(f"Refusing to replace symlink {reviewer}.")
     if not reviewer.exists():
         return
+    if not reviewer.is_file():
+        raise click.ClickException(f"Expected a regular file at {reviewer}.")
     current = reviewer.read_text(encoding="utf-8")
     if current == _PREVIOUS_MANAGED_LENS:
         with _stage(reviewer, _MANAGED_LENS) as staged:
-            if reviewer.is_symlink() or reviewer.read_text(encoding="utf-8") != current:
+            if (
+                reviewer.is_symlink()
+                or not reviewer.is_file()
+                or reviewer.read_text(encoding="utf-8") != current
+            ):
                 raise click.ClickException(f"{reviewer} changed during setup. Retry the command.")
             staged.replace(reviewer)
     elif current not in (_LENS, _MANAGED_LENS):

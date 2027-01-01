@@ -53,3 +53,43 @@ Return only the JSON object for the supplied schema.
         assert "mcp: []" in expected
     else:
         assert not reviewer.exists()
+
+
+def test_omp_rejects_non_file_reviewer(reviewer):
+    reviewer.mkdir(parents=True)
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1 and "regular file" in result.output
+    assert not (reviewer.parent.parent / "mcp.json").exists()
+
+
+def test_omp_rejects_symlinked_reviewer(reviewer):
+    reviewer.parent.mkdir(parents=True)
+    target = reviewer.with_name("original.md")
+    target.write_text("custom", encoding="utf-8")
+    try:
+        reviewer.symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"Symlinks unavailable: {exc}")
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1 and "symlink" in result.output
+    assert reviewer.is_symlink() and target.read_text(encoding="utf-8") == "custom"
+
+
+def test_omp_upgrade_keeps_concurrent_edit(reviewer, monkeypatch):
+    import tempfile
+
+    runner = CliRunner()
+    assert runner.invoke(main, ["mcp", "install", "omp"]).exit_code == 0
+    previous = reviewer.read_text(encoding="utf-8").replace("mcp: []\n", "")
+    reviewer.write_text(previous, encoding="utf-8")
+    original = tempfile.NamedTemporaryFile
+
+    def edit_during_staging(**kwargs):
+        if kwargs["dir"] == reviewer.parent:
+            reviewer.write_text("edited", encoding="utf-8")
+        return original(**kwargs)
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", edit_during_staging)
+    result = runner.invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1 and "changed during setup" in result.output
+    assert reviewer.read_text(encoding="utf-8") == "edited"
