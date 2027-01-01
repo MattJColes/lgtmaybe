@@ -436,6 +436,15 @@ def test_lens_paths_unknown_pack_fails_clearly(tmp_path):
         load_config(config_path=cfg_file)
 
 
+def test_a_malformed_lens_paths_is_a_config_error(tmp_path):
+    """A scalar `lens_paths` is a config error naming the key, not a TypeError."""
+    cfg_file = tmp_path / ".lgtmaybe.yml"
+    cfg_file.write_text("provider: ollama\nmodel: m\nlens_paths: 5\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="lens_paths must be"):
+        load_config(config_path=cfg_file)
+
+
 @pytest.mark.parametrize("evil", ["pack:../secrets", "pack:../../etc", "pack:/etc", "pack:.."])
 def test_lens_paths_pack_cannot_escape_bundled_dir(tmp_path, evil):
     """A `pack:` name with a path separator or '..' is rejected, never resolved

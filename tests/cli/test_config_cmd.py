@@ -28,6 +28,195 @@ def test_set_then_show(cfg_home: Path) -> None:
     assert "qwen3:27b" in result.output
 
 
+# --- `config show`: the resolved config with layer provenance ---------------
+
+
+def test_show_names_the_layer_and_file_for_a_user_key(cfg_home: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(main, ["config", "set", "model", "qwen3:27b"])
+
+    result = runner.invoke(main, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert f"model: qwen3:27b  # user {cfg_home / 'lgtmaybe' / 'config.yml'}" in result.output
+
+
+def test_a_repo_key_wins_and_shows_repo_provenance(cfg_home: Path) -> None:
+    from lgtmaybe.config import store
+
+    store.save({"model": "user-model"}, cfg_home / "lgtmaybe" / "config.yml")
+    (cfg_home / ".lgtmaybe.yml").write_text("model: repo-model\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert "model: repo-model  # repo .lgtmaybe.yml" in result.output
+    assert "user-model" not in result.output
+
+
+def test_untouched_defaults_are_hidden_unless_asked(cfg_home: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(main, ["config", "set", "model", "qwen3:27b"])
+
+    plain = runner.invoke(main, ["config", "show"])
+    with_defaults = runner.invoke(main, ["config", "show", "--defaults"])
+
+    assert "temperature" not in plain.output
+    assert "temperature:" in with_defaults.output
+    assert "# built-in default" in with_defaults.output
+    # One line per key, however long the value: the categories list must not wrap.
+    categories = next(
+        line for line in with_defaults.output.splitlines() if line.startswith("categories:")
+    )
+    assert categories.endswith("# built-in default")
+    # A set key keeps its layer even with --defaults.
+    user_line = f"model: qwen3:27b  # user {cfg_home / 'lgtmaybe' / 'config.yml'}"
+    assert user_line in with_defaults.output
+
+
+def test_show_expands_groups_and_the_prototype_stage(cfg_home: Path) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text(
+        "request:\n  timeout: 30\nproject:\n  stage: prototype\n", encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(main, ["config", "show", "--defaults"])
+
+    assert result.exit_code == 0
+    assert "timeout: 30  # repo .lgtmaybe.yml" in result.output
+    assert "min_severity: medium  # built-in default" in result.output
+
+
+def test_show_reflects_lens_paths_packs(cfg_home: Path) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text("lens_paths:\n  - pack:design\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert "extra_lenses:" in result.output
+    assert "errors-out-of-existence" in result.output
+    assert "# repo .lgtmaybe.yml" in result.output
+
+
+def test_show_never_prints_a_non_field_key_or_unknown_subkey(cfg_home: Path) -> None:
+    from lgtmaybe.config import store
+
+    store.save(
+        {"api_key": "sk-secret-value", "model": "qwen3:27b"},
+        cfg_home / "lgtmaybe" / "config.yml",
+    )
+    (cfg_home / ".lgtmaybe.yml").write_text(
+        "project:\n  stage: prototype\n  nope: hidden\n", encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(main, ["config", "show", "--defaults"])
+
+    assert result.exit_code == 0
+    assert "sk-secret-value" not in result.output
+    assert "api_key" not in result.output
+    assert "nope" not in result.output
+    assert "hidden" not in result.output
+
+
+def test_show_with_no_config_names_where_it_looks(cfg_home: Path) -> None:
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert str(cfg_home / "lgtmaybe" / "config.yml") in result.output
+    assert ".lgtmaybe.yml" in result.output
+
+
+def test_show_reports_broken_yaml_cleanly(cfg_home: Path) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text("model: [oops\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code != 0
+    assert "Traceback" not in result.output
+    assert ".lgtmaybe.yml" in result.output
+
+
+def test_show_never_prints_an_undclared_key_inside_a_list_item(cfg_home: Path) -> None:
+    """A lens file is trusted config, but one key no field owns must not print:
+    `load_config` rejects it, so the report hides it too."""
+    (cfg_home / "lens.yml").write_text(
+        "id: mine\ninstructions: hi\napi_key: sk-super-secret\n", encoding="utf-8"
+    )
+    (cfg_home / ".lgtmaybe.yml").write_text("lens_paths: [./lens.yml]\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert "sk-super-secret" not in result.output
+    assert "api_key" not in result.output
+    assert "mine" in result.output
+    assert "instructions" in result.output
+
+
+def test_show_trims_nested_subkeys_of_list_items(cfg_home: Path) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text(
+        "finding_rules:\n"
+        "  - match:\n"
+        "      path: src/**\n"
+        "      nope: 1\n"
+        "    action:\n"
+        "      drop: true\n"
+        "      also_nope: 2\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert "nope" not in result.output
+    assert "also_nope" not in result.output
+    assert "path" in result.output
+    assert "drop" in result.output
+
+
+@pytest.mark.parametrize("lens_paths_value", ["5", "true"])
+def test_show_reports_a_malformed_lens_paths_cleanly(cfg_home: Path, lens_paths_value: str) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text(f"lens_paths: {lens_paths_value}\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code != 0
+    assert "Traceback" not in result.output
+    assert "lens_paths" in result.output
+
+
+def test_show_reports_a_malformed_extra_lenses_cleanly(cfg_home: Path) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text(
+        "extra_lenses: 5\nlens_paths: [pack:design]\n", encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code != 0
+    assert "Traceback" not in result.output
+    assert "extra_lenses" in result.output
+
+
+def test_show_reports_an_unknown_pack_cleanly(cfg_home: Path) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text("lens_paths:\n  - pack:nope\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code != 0
+    assert "unknown lens pack" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_show_renders_a_multiline_string_on_one_line(cfg_home: Path) -> None:
+    (cfg_home / ".lgtmaybe.yml").write_text(
+        'summary_template: "first\\nsecond"\n', encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(main, ["config", "show"])
+
+    assert result.exit_code == 0
+    assert 'summary_template: "first\\nsecond"  # repo .lgtmaybe.yml' in result.output
+
+
 def test_get_prints_value(cfg_home: Path) -> None:
     runner = CliRunner()
     runner.invoke(main, ["config", "set", "provider", "ollama"])

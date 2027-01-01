@@ -142,3 +142,97 @@ def test_a_floor_a_layer_set_survives_the_stage(tmp_path: Path) -> None:
     resolved = provenance.resolve(config_path=repo)
 
     assert resolved["min_severity"] == (Severity.high, provenance.REPO_LAYER)
+
+
+def test_lens_paths_packs_reach_extra_lenses(tmp_path: Path) -> None:
+    """`lens_paths` is a loader directive, not a field, but it feeds
+    `extra_lenses`: provenance must resolve it the way `load_config` does."""
+    repo = tmp_path / ".lgtmaybe.yml"
+    repo.write_text("lens_paths:\n  - pack:design\n", encoding="utf-8")
+
+    resolved = provenance.resolve(config_path=repo)
+
+    value, layer = resolved["extra_lenses"]
+    assert layer == provenance.REPO_LAYER
+    loaded = load_config(config_path=repo, provider="ollama", model="m")
+    assert [lens["id"] for lens in value] == [lens.id for lens in loaded.extra_lenses]
+    assert "errors-out-of-existence" in {lens["id"] for lens in value}
+
+
+def test_inline_and_pack_lenses_merge_across_layers(tmp_path: Path, home: Path) -> None:
+    """The base `extra_lenses` survives the merge; the pack lenses append to it,
+    and the merged list is attributed to the highest-precedence layer that
+    contributed (the repo here, which supplies `lens_paths`)."""
+    user = home / "lgtmaybe" / "config.yml"
+    store.save(
+        {"extra_lenses": [{"id": "inline-lens", "instructions": "Flag everything."}]},
+        user,
+    )
+    repo = tmp_path / ".lgtmaybe.yml"
+    repo.write_text("lens_paths:\n  - pack:frontend\n", encoding="utf-8")
+
+    resolved = provenance.resolve(config_path=repo, user_config_path=user)
+
+    value, layer = resolved["extra_lenses"]
+    assert layer == provenance.REPO_LAYER
+    assert [lens["id"] for lens in value][0] == "inline-lens"
+    loaded = load_config(config_path=repo, user_config_path=user, provider="ollama", model="m")
+    assert [lens["id"] for lens in value] == [lens.id for lens in loaded.extra_lenses]
+
+
+def test_the_merge_is_attributed_to_the_highest_precedence_contributor(
+    tmp_path: Path, home: Path
+) -> None:
+    """The reverse direction: the user supplies `lens_paths`, the repo supplies
+    `extra_lenses`. The repo entry is in effect, so the repo layer is reported."""
+    user = home / "lgtmaybe" / "config.yml"
+    store.save({"lens_paths": ["pack:frontend"]}, user)
+    repo = tmp_path / ".lgtmaybe.yml"
+    repo.write_text(
+        "extra_lenses:\n  - id: repo-lens\n    instructions: Flag everything.\n",
+        encoding="utf-8",
+    )
+
+    resolved = provenance.resolve(config_path=repo, user_config_path=user)
+
+    value, layer = resolved["extra_lenses"]
+    assert layer == provenance.REPO_LAYER
+    assert [lens["id"] for lens in value][0] == "repo-lens"
+    loaded = load_config(config_path=repo, user_config_path=user, provider="ollama", model="m")
+    assert [lens["id"] for lens in value] == [lens.id for lens in loaded.extra_lenses]
+
+
+def test_a_malformed_lens_paths_is_a_reported_error(tmp_path: Path) -> None:
+    repo = tmp_path / ".lgtmaybe.yml"
+    repo.write_text("lens_paths: 5\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="lens_paths must be"):
+        provenance.resolve(config_path=repo)
+
+
+def test_a_malformed_extra_lenses_base_is_a_reported_error(tmp_path: Path) -> None:
+    repo = tmp_path / ".lgtmaybe.yml"
+    repo.write_text("extra_lenses: 5\nlens_paths: [pack:design]\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="extra_lenses"):
+        provenance.resolve(config_path=repo)
+
+
+def test_null_extra_lenses_with_a_pack_still_resolves(tmp_path: Path) -> None:
+    """An empty `extra_lenses:` key plus a pack is valid to load_config."""
+    repo = tmp_path / ".lgtmaybe.yml"
+    repo.write_text("extra_lenses:\nlens_paths:\n  - pack:design\n", encoding="utf-8")
+
+    resolved = provenance.resolve(config_path=repo)
+
+    value, _layer = resolved["extra_lenses"]
+    loaded = load_config(config_path=repo, provider="ollama", model="m")
+    assert [lens["id"] for lens in value] == [lens.id for lens in loaded.extra_lenses]
+
+
+def test_an_unknown_pack_is_reported_not_guessed(tmp_path: Path) -> None:
+    repo = tmp_path / ".lgtmaybe.yml"
+    repo.write_text("lens_paths:\n  - pack:nope\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="unknown lens pack"):
+        provenance.resolve(config_path=repo)

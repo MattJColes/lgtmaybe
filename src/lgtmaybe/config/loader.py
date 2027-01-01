@@ -103,7 +103,7 @@ def load_config(
     # ReviewConfig would otherwise reject it).
     lens_paths = merged.pop("lens_paths", None)
     if lens_paths:
-        loaded = _load_lens_files(lens_paths)
+        loaded = load_lenses(lens_paths)
         merged["extra_lenses"] = list(merged.get("extra_lenses") or []) + loaded
 
     missing = tuple(key for key in ("provider", "model") if not merged.get(key))
@@ -117,7 +117,7 @@ def load_config(
     return cfg
 
 
-def _load_lens_files(lens_paths: Any) -> list[dict[str, Any]]:
+def load_lenses(lens_paths: Any) -> list[dict[str, Any]]:
     """Load custom-lens definitions from skill files / directories.
 
     Each path is a YAML file (one lens, or a list of lenses) or a directory of
@@ -125,7 +125,12 @@ def _load_lens_files(lens_paths: Any) -> list[dict[str, Any]]:
     them as ``CustomLens`` when the ReviewConfig is built. Lens files are trusted
     config (committed to the repo), never PR-author content.
     """
-    paths = [lens_paths] if isinstance(lens_paths, str) else list(lens_paths)
+    if isinstance(lens_paths, str):
+        paths = [lens_paths]
+    elif isinstance(lens_paths, (list, tuple)):
+        paths = list(lens_paths)
+    else:
+        raise ValueError("lens_paths must be a path or a list of paths")
     lenses: list[dict[str, Any]] = []
     for raw_path in paths:
         path = _resolve_lens_path(raw_path)
