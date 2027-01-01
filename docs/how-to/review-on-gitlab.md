@@ -128,6 +128,11 @@ It falls back to a full review whenever the increment can't be trusted:
   the diff out because it is too large;
 - any API call fails.
 
+A rebase that only moved the merge request onto a new base changes nothing a
+reviewer would read, and lgtmaybe skips it. A fingerprint of the whole diff
+rides beside the watermark, and a new head whose fingerprint matches the last
+reviewed one posts nothing. A rebase that changed the diff falls back as above.
+
 A failed or partial run leaves the watermark where it was. The next run then
 still covers the commits it missed. Running a pipeline again on a head that was
 already reviewed completely posts nothing, unless a merge gate is set.

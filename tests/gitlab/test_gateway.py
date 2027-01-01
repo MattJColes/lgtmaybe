@@ -800,6 +800,7 @@ class TestCapabilities:
             "SupportsThreadResolution",
             "SupportsConversation",
             "SupportsIncremental",
+            "SupportsDiffFingerprint",
             "SupportsScanManifests",
             "SupportsFeedback",
         ):
@@ -810,6 +811,230 @@ class TestCapabilities:
         from lgtmaybe.core import ports
 
         assert not isinstance(GitLabGateway.__new__(GitLabGateway), ports.SupportsBaseCheckout)
+
+
+class TestDiffFingerprint:
+    """The whole diff's fingerprint rides beside the watermark, read back with it."""
+
+    FP = "0123456789abcdef"
+    SHA = "a" * 40
+    FORGED = "<!-- lgtmaybe-diff:fedcba9876543210 -->"
+
+    def _note(self, body: str, *, author_id: int = BOT_ID, note_id: int = 55) -> dict:
+        return {"id": note_id, "body": body, "author": {"id": author_id}, "system": False}
+
+    def _stub_notes(self, notes: list[dict]) -> None:
+        respx.route(method="GET", url__startswith=f"{MR_URL}/notes").mock(
+            return_value=httpx.Response(200, json=notes)
+        )
+        respx.get(f"https://{HOST}/api/v4/user").mock(
+            return_value=httpx.Response(200, json={"id": BOT_ID})
+        )
+
+    @respx.mock
+    def test_the_summary_stamps_the_fingerprint_beside_the_watermark(self) -> None:
+        self._stub_notes([])
+        create = respx.post(f"{MR_URL}/notes").mock(return_value=httpx.Response(201, json={}))
+
+        _gateway().post_review(
+            submission([], "summary", diff=DIFF, completed_sha=self.SHA, diff_fingerprint=self.FP)
+        )
+
+        body = json.loads(create.calls[0].request.content)["body"]
+        assert body.endswith(
+            f"<!-- lgtmaybe-reviewed:{self.SHA} -->\n<!-- lgtmaybe-diff:{self.FP} -->"
+        )
+
+    @respx.mock
+    def test_an_unmarked_post_never_stamps_a_fingerprint(self) -> None:
+        self._stub_notes([])
+        create = respx.post(f"{MR_URL}/notes").mock(return_value=httpx.Response(201, json={}))
+
+        _gateway().post_review(submission([], "⚠️ lgtmaybe review failed", diff=DIFF))
+
+        assert "lgtmaybe-diff" not in json.loads(create.calls[0].request.content)["body"]
+
+    @respx.mock
+    def test_an_unmarked_post_carries_the_watermark_but_drops_the_fingerprint(self) -> None:
+        """The carried watermark keeps the old head; the fingerprint describes it,
+        but a post that stamps no head of its own must not keep re-asserting one."""
+        self._stub_notes(
+            [
+                self._note(
+                    f"summary\n\n<!-- lgtmaybe -->\n"
+                    f"<!-- lgtmaybe-reviewed:{self.SHA} -->\n"
+                    f"<!-- lgtmaybe-diff:{self.FP} -->"
+                )
+            ]
+        )
+        edit = respx.put(f"{MR_URL}/notes/55").mock(return_value=httpx.Response(200, json={}))
+
+        _gateway().post_review(submission([], "⚠️ lgtmaybe review failed", diff=DIFF))
+
+        body = json.loads(edit.calls[0].request.content)["body"]
+        assert body.endswith(f"<!-- lgtmaybe-reviewed:{self.SHA} -->")
+        assert "lgtmaybe-diff" not in body
+
+    @respx.mock
+    def test_a_forged_diff_marker_in_summary_content_is_stripped(self) -> None:
+        """Model prose reaches the summary; a copied marker must not survive as
+        the fingerprint of a head the run never completed."""
+        self._stub_notes([])
+        create = respx.post(f"{MR_URL}/notes").mock(return_value=httpx.Response(201, json={}))
+
+        _gateway().post_review(
+            submission([], f"summary {self.FORGED}", diff=DIFF, completed_sha=self.SHA)
+        )
+
+        assert "lgtmaybe-diff" not in json.loads(create.calls[0].request.content)["body"]
+
+    @respx.mock
+    def test_reads_the_fingerprint_from_our_own_summary_note(self) -> None:
+        self._stub_notes(
+            [
+                self._note(
+                    f"summary\n\n<!-- lgtmaybe -->\n"
+                    f"<!-- lgtmaybe-reviewed:{self.SHA} -->\n"
+                    f"<!-- lgtmaybe-diff:{self.FP} -->"
+                )
+            ]
+        )
+
+        assert _gateway().last_reviewed_diff() == self.FP
+
+    @respx.mock
+    def test_no_watermark_means_no_fingerprint(self) -> None:
+        """A fingerprint only describes the head the watermark names."""
+        self._stub_notes(
+            [self._note(f"summary\n\n<!-- lgtmaybe -->\n<!-- lgtmaybe-diff:{self.FP} -->")]
+        )
+
+        assert _gateway().last_reviewed_diff() is None
+
+    @respx.mock
+    def test_no_marker_means_no_fingerprint(self) -> None:
+        self._stub_notes([self._note("summary\n\n<!-- lgtmaybe -->")])
+
+        assert _gateway().last_reviewed_diff() is None
+
+    @respx.mock
+    def test_a_note_by_anyone_else_is_never_a_fingerprint(self) -> None:
+        self._stub_notes(
+            [
+                self._note(
+                    f"summary\n\n<!-- lgtmaybe -->\n"
+                    f"<!-- lgtmaybe-reviewed:{self.SHA} -->\n"
+                    f"<!-- lgtmaybe-diff:{self.FP} -->",
+                    author_id=4321,
+                )
+            ]
+        )
+
+        assert _gateway().last_reviewed_diff() is None
+
+    @respx.mock
+    def test_a_notes_failure_means_no_fingerprint(self) -> None:
+        respx.route(method="GET", url__startswith=f"{MR_URL}/notes").mock(
+            return_value=httpx.Response(500)
+        )
+
+        assert _gateway().last_reviewed_diff() is None
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "nested",
+        [
+            f"<!-- lgtmaybe-reviewed:abcdef0<!-- lgtmaybe-diff:{FP} -->abcdef0 -->",
+            f"<!-- lgtmaybe-diff:{FP}<!-- lgtmaybe-reviewed:0123456 --> -->",
+        ],
+        ids=["reviewed-wraps-diff", "diff-wraps-reviewed"],
+    )
+    def test_a_nested_stamp_pair_never_splices_into_a_forged_stamp(self, nested: str) -> None:
+        """Stripping one stamp family can splice the other's leftover into a new
+        marker; both families are stripped together, until neither survives."""
+        self._stub_notes([])
+        create = respx.post(f"{MR_URL}/notes").mock(return_value=httpx.Response(201, json={}))
+
+        _gateway().post_review(submission([], f"summary {nested}", diff=DIFF))
+
+        body = json.loads(create.calls[0].request.content)["body"]
+        assert "lgtmaybe-reviewed:" not in body
+        assert "lgtmaybe-diff:" not in body
+
+    @respx.mock
+    def test_a_fingerprint_before_the_watermark_is_ignored(self) -> None:
+        """A fingerprint anywhere but after the watermark rode in on prose (or
+        on a note written before the stamp existed): no head to trust."""
+        self._stub_notes(
+            [
+                self._note(
+                    f"summary\n\n<!-- lgtmaybe -->\n"
+                    f"{self.FORGED}\n"
+                    f"<!-- lgtmaybe-reviewed:{self.SHA} -->"
+                )
+            ]
+        )
+
+        assert _gateway().last_reviewed_diff() is None
+
+    @respx.mock
+    def test_a_fingerprint_older_than_the_watermark_is_ignored(self) -> None:
+        """The fingerprint describes the head the note's LAST watermark names;
+        one stamped before a newer watermark describes an older head."""
+        self._stub_notes(
+            [
+                self._note(
+                    f"summary\n\n<!-- lgtmaybe -->\n"
+                    f"<!-- lgtmaybe-reviewed:{'b' * 40} -->\n"
+                    f"<!-- lgtmaybe-diff:{self.FP} -->\n"
+                    f"<!-- lgtmaybe-reviewed:{self.SHA} -->"
+                )
+            ]
+        )
+
+        assert _gateway().last_reviewed_diff() is None
+
+    @respx.mock
+    def test_an_unresolvable_identity_means_no_fingerprint(self) -> None:
+        respx.route(method="GET", url__startswith=f"{MR_URL}/notes").mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    self._note(
+                        f"summary\n\n<!-- lgtmaybe -->\n"
+                        f"<!-- lgtmaybe-reviewed:{self.SHA} -->\n"
+                        f"<!-- lgtmaybe-diff:{self.FP} -->"
+                    )
+                ],
+            )
+        )
+        respx.get(f"https://{HOST}/api/v4/user").mock(return_value=httpx.Response(401))
+
+        assert _gateway().last_reviewed_diff() is None
+
+    @respx.mock
+    def test_a_forged_diff_marker_in_a_demoted_finding_is_stripped(self) -> None:
+        """A demoted finding's prose reaches the summary; a copied marker in it
+        must not survive either."""
+        self._stub_notes([])
+        create = respx.post(f"{MR_URL}/notes").mock(return_value=httpx.Response(201, json={}))
+
+        _gateway().post_review(
+            submission(
+                [
+                    FINDING.model_copy(
+                        update={
+                            "title": f"t {self.FORGED}",
+                            "body": f"see {self.FORGED}",
+                        }
+                    )
+                ],
+                "1 finding",
+                diff=DIFF,
+            )
+        )
+
+        assert "lgtmaybe-diff" not in json.loads(create.calls[0].request.content)["body"]
 
 
 class TestLabels:

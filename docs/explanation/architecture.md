@@ -104,7 +104,7 @@ feature at all.
 | `SupportsChecks`: check run / commit status | ✅ | ✅ | ✅ | not yet |
 | `SupportsThreadResolution`: auto-resolve a fixed finding | ✅ GraphQL | ✅ REST | ✗ no API | not yet |
 | `SupportsIncremental`: review only new commits | ✅ | ✅ | ✅ | not yet |
-| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | not yet | not yet | not yet |
+| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | ✅ | not yet | not yet |
 | `SupportsScanManifests`: fetch dependency manifests for scanning | ✅ | ✅ | ✅ | ✅ |
 | `SupportsPermissions`: only writers run slash commands | ✅ | ✗ no slash commands | ✅ | ✗ no slash commands |
 | `SupportsFeedback`: learn from 👎 reactions | ✅ | ✅ award emoji | ✗ | not yet |

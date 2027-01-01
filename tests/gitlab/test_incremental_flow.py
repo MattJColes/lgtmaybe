@@ -15,7 +15,8 @@ import httpx
 import respx
 
 from lgtmaybe.cli import _post_failure
-from lgtmaybe.core.models import PRContext, ProviderResult, ReviewConfig, ReviewFinding
+from lgtmaybe.core.diff import diff_fingerprint
+from lgtmaybe.core.models import PRContext, ProviderResult, ReviewConfig, ReviewFinding, Severity
 from lgtmaybe.engine import INCOMPLETE_MARKER
 from lgtmaybe.gitlab import GitLabGateway
 from lgtmaybe.review import run_review
@@ -71,6 +72,7 @@ def _stub_mr(
     *,
     commits: list[dict[str, Any]] | None = None,
     notes_sha: str | None = LAST,
+    notes_diff: str | None = None,
     hunk: str = INCREMENT_HUNK,
 ):
     respx.get(MR_URL).mock(
@@ -106,13 +108,14 @@ def _stub_mr(
         )
     )
     stamp = f"\n<!-- lgtmaybe-reviewed:{notes_sha} -->" if notes_sha else ""
+    diff_stamp = f"\n<!-- lgtmaybe-diff:{notes_diff} -->" if notes_diff else ""
     respx.route(method="GET", url__startswith=f"{MR_URL}/notes").mock(
         return_value=httpx.Response(
             200,
             json=[
                 {
                     "id": 55,
-                    "body": f"summary\n\n<!-- lgtmaybe -->{stamp}",
+                    "body": f"summary\n\n<!-- lgtmaybe -->{stamp}{diff_stamp}",
                     "author": BOT,
                 }
             ],
@@ -184,6 +187,14 @@ def _summary_body(route: respx.Route) -> str:
     return str(json.loads(route.calls[-1].request.content)["body"])
 
 
+def _assert_completed(body: str, sha: str) -> None:
+    """A completed review's summary ends with the head's stamps: the watermark,
+    then the whole diff's fingerprint beside it."""
+    assert body.endswith(
+        f"<!-- lgtmaybe-reviewed:{sha} -->\n<!-- lgtmaybe-diff:{diff_fingerprint(FULL_DIFF)} -->"
+    )
+
+
 @respx.mock
 def test_a_follow_up_push_reviews_only_the_increment_and_resolves_only_what_it_touched() -> None:
     routes = _stub_mr()
@@ -199,7 +210,7 @@ def test_a_follow_up_push_reviews_only_the_increment_and_resolves_only_what_it_t
     assert "Incremental review of the changes since aaaaaaa" in summary
     assert routes["thread-app"].called, "outdated, re-reviewed, validated fixed"
     assert not routes["thread-other"].called, "its file was untouched, so no evidence"
-    assert _summary_body(routes["summary"]).endswith(f"<!-- lgtmaybe-reviewed:{HEAD} -->")
+    _assert_completed(_summary_body(routes["summary"]), HEAD)
 
 
 @respx.mock
@@ -225,7 +236,7 @@ def test_a_later_failure_does_not_overwrite_a_summary_completed_this_run() -> No
 
     _post_failure(gateway, RuntimeError("diagram failed"))
 
-    assert _summary_body(routes["summary"]).endswith(f"<!-- lgtmaybe-reviewed:{HEAD} -->")
+    _assert_completed(_summary_body(routes["summary"]), HEAD)
     assert "diagram failed" in _summary_body(routes["note"])
 
 
@@ -241,7 +252,7 @@ def test_a_force_push_falls_back_to_a_full_review() -> None:
     assert engine.diffs == [FULL_DIFF]
     assert "Incremental review" not in summary
     assert not routes["thread-app"].called, "a full review installs no validated allowlist"
-    assert _summary_body(routes["summary"]).endswith(f"<!-- lgtmaybe-reviewed:{HEAD} -->")
+    _assert_completed(_summary_body(routes["summary"]), HEAD)
 
 
 @respx.mock
@@ -298,3 +309,77 @@ def test_incremental_off_never_reads_the_watermark() -> None:
 
     assert engine.diffs == [FULL_DIFF]
     assert not routes["compare"].called
+
+
+# ---------------------------------------------------------------------------
+# A rebase that leaves the whole diff unchanged is skipped, on this forge too
+# ---------------------------------------------------------------------------
+
+
+@respx.mock
+def test_a_rebase_that_leaves_the_diff_unchanged_is_skipped() -> None:
+    """A new head whose whole diff fingerprints the same as the completed head's
+    (a rebase that only moved the MR onto a new base) has nothing new to review."""
+    routes = _stub_mr(notes_diff=diff_fingerprint(FULL_DIFF))
+    engine = RecordingEngine()
+
+    _findings, summary = run_review(github=_gateway(), engine=engine, cfg=_cfg(), dry_run=False)
+
+    assert engine.diffs == []
+    assert "diff is unchanged" in summary
+    assert not routes["summary"].called, "the existing summary stays untouched"
+    assert not routes["note"].called
+    assert not routes["compare"].called
+
+
+@respx.mock
+def test_a_head_with_a_different_diff_is_still_reviewed() -> None:
+    routes = _stub_mr(notes_diff="0" * 16)
+    engine = RecordingEngine()
+
+    _findings, summary = run_review(
+        github=_gateway(), engine=engine, cfg=_cfg(), dry_run=False, provider=_both_fixed()
+    )
+
+    assert len(engine.diffs) == 1
+    _assert_completed(_summary_body(routes["summary"]), HEAD)
+
+
+@respx.mock
+def test_a_note_without_a_watermark_reviews_in_full() -> None:
+    _stub_mr(notes_sha=None, notes_diff=diff_fingerprint(FULL_DIFF))
+    engine = RecordingEngine()
+
+    run_review(github=_gateway(), engine=engine, cfg=_cfg(), dry_run=False)
+
+    assert engine.diffs == [FULL_DIFF]
+
+
+@respx.mock
+def test_a_missing_fingerprint_never_skips() -> None:
+    routes = _stub_mr()  # watermark, no fingerprint
+    engine = RecordingEngine()
+
+    _findings, summary = run_review(
+        github=_gateway(), engine=engine, cfg=_cfg(), dry_run=False, provider=_both_fixed()
+    )
+
+    assert len(engine.diffs) == 1
+    _assert_completed(_summary_body(routes["summary"]), HEAD)
+
+
+@respx.mock
+def test_a_merge_gate_still_reviews_a_rebased_head() -> None:
+    """The gate is a verdict on this head, so the unchanged-diff skip never applies."""
+    _stub_mr(notes_diff=diff_fingerprint(FULL_DIFF))
+    respx.post(f"{API}/statuses/{HEAD}").mock(return_value=httpx.Response(201, json={}))
+    engine = RecordingEngine()
+
+    run_review(
+        github=_gateway(),
+        engine=engine,
+        cfg=make_cfg(incremental=True, risk={"enabled": False}, fail_on=Severity.high),
+        dry_run=False,
+    )
+
+    assert engine.diffs == [FULL_DIFF]

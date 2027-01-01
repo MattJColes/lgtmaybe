@@ -46,6 +46,12 @@ gitlab.incremental:
       has: { field: name, regex: '^last_reviewed_sha$' }
     files: [src/lgtmaybe/gitlab/**/*.py]
 
+gitlab.diff-fingerprint:
+  rule:
+    kind: function_definition
+    has: { field: name, regex: '^last_reviewed_diff$' }
+  files: [src/lgtmaybe/gitlab/**/*.py]
+
 gitlab.feedback:
   rule:
     kind: function_definition

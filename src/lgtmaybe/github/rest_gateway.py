@@ -32,6 +32,7 @@ from lgtmaybe.core.comment import (
     diagrammed_marker,
     finding_keys,
     last_match,
+    last_reviewed_diff_marker,
     marker,
     partition_findings,
     render_broad,
@@ -558,15 +559,15 @@ class RestGitHubGateway:
         existing = self._find_existing_review_entry()
 
         def build_body(demoted_findings: list[ReviewFinding]) -> str:
-            # A watermark is only ever the one appended below, so any in the
-            # content is stripped rather than left for a reader to take as ours.
-            # Only that family: the summary carries the engine's own lenses and
-            # risk markers, and finding prose is already stripped of every one.
+            # A watermark and a fingerprint are only ever the ones appended
+            # below, so any in the content is stripped rather than left for a
+            # reader to take as ours. Both families in ONE call: finishing one
+            # can splice the other's leftover into a new marker. Only those
+            # families: the summary carries the engine's own lenses and risk
+            # markers, and finding prose is already stripped of every one.
             content = strip_markers(
-                strip_markers(
-                    f"{summary}{render_demoted(demoted_findings)}{render_broad(broad)}",
-                    _REVIEWED_MARKER,
-                ),
+                f"{summary}{render_demoted(demoted_findings)}{render_broad(broad)}",
+                _REVIEWED_MARKER,
                 _REVIEWED_DIFF_MARKER,
             )
             body = f"{content}\n\n{self._marker}"
@@ -884,8 +885,8 @@ class RestGitHubGateway:
     def last_reviewed_diff(self) -> str | None:
         """The PR diff fingerprint stamped beside the watermark, or None.
 
-        Read from the same summary as ``last_reviewed_sha`` and only when that
-        summary carries a watermark, so it always describes that head. None on a
+        Read from the same summary as ``last_reviewed_sha``, and only from text
+        after the watermark, so it always describes that head. None on a
         missing marker or an HTTP failure, and the caller then reviews.
         """
         try:
@@ -895,9 +896,7 @@ class RestGitHubGateway:
         if entry is None:
             return None
         _review_id, body, _commit_id = entry
-        if last_match(_REVIEWED_MARKER, body) is None:
-            return None
-        return last_match(_REVIEWED_DIFF_MARKER, body)
+        return last_reviewed_diff_marker(body)
 
     def last_completed_sha(self, *, diagram_required: bool) -> str | None:
         """Return the latest head whose required review outputs were posted.

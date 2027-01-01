@@ -343,6 +343,27 @@ def test_a_core_path_is_at_least_high(tmp_path: Path) -> None:
     assert "`src/shared/clock.py` is a configured core path, imported by 2 files" in _texts(result)
 
 
+@pytest.mark.parametrize(
+    ("path", "change", "unassessed"),
+    [
+        ("src/new.py", "added", False),
+        ("src/clock.py", "", True),
+        ("src/clock.go", "", True),
+        ("src/settings.toml", "", False),
+    ],
+)
+def test_core_paths_do_not_require_an_import_scan(path: str, change: str, unassessed: bool) -> None:
+    result = assess_risk(_ctx((path, 1, change)), _cfg(core_paths=["src/**"]), None)
+    assert result.level == "high"
+    assert _texts(result) == [f"`{path}` is a configured core path"]
+    assert result.unassessed == ([path] if unassessed else [])
+
+
+def test_core_glob_does_not_promote_tests_and_docs() -> None:
+    ctx = _ctx(("src/test_x.py", 1), ("src/README.md", 1), ("other.go", 1))
+    assert assess_risk(ctx, _cfg(core_paths=["src/**"]), None).level == "low"
+
+
 def test_a_regulated_project_floors_a_code_change_at_medium(tmp_path: Path) -> None:
     root = _write(tmp_path, {"app/view.py": ""})
     cfg = make_cfg(project={"stage": "regulated"})

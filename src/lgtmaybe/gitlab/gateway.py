@@ -36,15 +36,18 @@ from lgtmaybe.core.comment import (
     DESCRIBE_MARKER_FAMILY,
     DIAGRAM_MARKER_FAMILY,
     DIAGRAMMED_MARKER,
+    REVIEWED_DIFF_MARKER,
     REVIEWED_MARKER,
     diagrammed_marker,
     finding_keys,
     last_match,
+    last_reviewed_diff_marker,
     marker,
     partition_findings,
     render_broad,
     render_demoted,
     render_inline_body,
+    reviewed_diff_marker,
     reviewed_marker,
     stamped_ids,
     strip_markers,
@@ -251,19 +254,22 @@ class GitLabGateway:
         through leaves the record honest rather than closing a finding that was
         never re-stated — and only when the submission names a completed head.
 
-        The summary note carries the incremental-review watermark, under three
-        rules:
+        The summary note carries the incremental-review watermark and the diff
+        fingerprint, under these rules:
 
-        - Any ``REVIEWED_MARKER`` watermark already in the summary or the
-          demoted/broad findings is stripped. That text includes model prose,
-          and a forged marker there must never become the watermark.
+        - Any ``REVIEWED_MARKER`` watermark or ``REVIEWED_DIFF_MARKER``
+          fingerprint already in the summary or the demoted/broad findings is
+          stripped. That text includes model prose, and a forged marker there
+          must never become ours.
         - A new ``reviewed_marker(sha)`` is appended only from the
           submission's ``completed_sha``, which the orchestrator sets on the
           success path only. A failure notice or partial run carries None and
-          can never stamp the new head.
+          can never stamp the new head. The ``reviewed_diff_marker`` rides
+          beside it only when the submission completed with one.
         - An unmarked post carries forward the watermark already on the note it
-          edits. The note is edited in place, so leaving it out would erase the
-          record of commits that were reviewed; carrying it never moves it.
+          edits, but never its fingerprint. The note is edited in place, so
+          leaving the watermark out would erase the record of commits that
+          were reviewed; carrying it never moves it.
         """
         findings, summary, diff = submission.findings, submission.summary, submission.diff
         if diff is None and findings:
@@ -278,20 +284,27 @@ class GitLabGateway:
             if not self._post_discussion(position, render_inline_body(finding)):
                 demoted.append(finding)
 
-        # A watermark is only ever the one appended below, so any in the
-        # content is stripped rather than left for a reader to mistake for
-        # ours. Only that family: the summary carries the engine's own lenses
-        # and risk markers, and finding prose is already stripped of every one.
+        # A watermark and a fingerprint are only ever the ones appended below,
+        # so any in the content is stripped rather than left for a reader to
+        # mistake for ours. Both families in ONE call: finishing one can splice
+        # the other's leftover into a new marker. Only those families: the
+        # summary carries the engine's own lenses and risk markers, and finding
+        # prose is already stripped of every one.
         content = strip_markers(
-            f"{summary}{render_demoted(demoted)}{render_broad(broad)}", REVIEWED_MARKER
+            f"{summary}{render_demoted(demoted)}{render_broad(broad)}",
+            REVIEWED_MARKER,
+            REVIEWED_DIFF_MARKER,
         )
         body = f"{content}\n\n{self._marker}"
         # The note is edited in place, so an unmarked post (a failure notice, a
         # partial run) keeps the head the last successful run recorded instead
         # of erasing it: those commits were reviewed, and nothing since was.
+        # Its fingerprint is not carried: only a completed submission stamps one.
         watermark = submission.completed_sha or self._carried_marker(self._marker, REVIEWED_MARKER)
         if watermark:
             body += f"\n{reviewed_marker(watermark)}"
+            if submission.diff_fingerprint:
+                body += f"\n{reviewed_diff_marker(submission.diff_fingerprint)}"
         self._upsert_note(body, self._marker)
         if self._resolve_fixed:
             self._resolve_fixed_threads(submission)
@@ -367,6 +380,23 @@ class GitLabGateway:
             _log.info("reading the review watermark failed — full review: %s", exc)
             return None
         return last_match(REVIEWED_MARKER, note.get("body")) if note is not None else None
+
+    def last_reviewed_diff(self) -> str | None:
+        """The diff fingerprint stamped beside the watermark, or None.
+
+        Read from the same summary note ``last_reviewed_sha`` reads, and only
+        from text after its watermark, so the fingerprint always describes
+        that head. None on a missing marker, an identity that cannot be
+        established, or any API failure: the caller then reviews.
+        """
+        try:
+            note = self._own_note(self._marker, REVIEWED_MARKER)
+        except (httpx.HTTPError, ValueError) as exc:
+            _log.info("reading the diff fingerprint failed — full review: %s", exc)
+            return None
+        if note is None:
+            return None
+        return last_reviewed_diff_marker(note.get("body"))
 
     def last_completed_sha(self, *, diagram_required: bool) -> str | None:
         """The latest head whose required review outputs all posted.

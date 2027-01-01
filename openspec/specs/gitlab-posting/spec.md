@@ -146,11 +146,34 @@ partial run) SHALL keep the previous watermark rather than move it.
 
 #### Scenario: the branch was rebased
 - **WHEN** the commit chain from the head does not reach the watermark
-- **THEN** the whole merge request is reviewed
+- **THEN** the whole merge request is reviewed, unless its whole diff
+  fingerprints the same as the watermark's, which skips the review
 
 #### Scenario: a forged watermark
 - **WHEN** a note by another user carries the summary marker and a watermark
 - **THEN** it is ignored
+
+### Requirement: An unchanged diff skips a rebased head
+
+A completed review SHALL stamp the whole merge request's diff fingerprint
+beside its watermark. With no merge gate, a head whose whole diff
+fingerprints the same SHALL skip the review; `fail_on` set reviews the whole
+merge request. The fingerprint SHALL be read from the token's own note only
+after the watermark, and SHALL count only for the head that watermark
+names; a missing one never skips.
+<!-- anchor: gitlab.diff-fingerprint -->
+
+#### Scenario: a rebase that only moved the merge request
+- **WHEN** a new head's whole diff fingerprints the same as the stamped one
+- **THEN** the review is skipped and the existing summary stays untouched
+
+#### Scenario: a merge gate is set
+- **WHEN** `fail_on` is set and the rebase leaves the diff unchanged
+- **THEN** the whole merge request is reviewed, so the new head gets its status
+
+#### Scenario: the fingerprint without its watermark
+- **WHEN** the note carries a fingerprint but no watermark
+- **THEN** nothing is skipped, because no head it describes is known
 
 ### Requirement: Downvoted findings are read from award emoji
 
