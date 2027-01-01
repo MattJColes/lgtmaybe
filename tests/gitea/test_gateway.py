@@ -1390,3 +1390,42 @@ def test_partial_summary_only_retains_the_prior_stamp():
     )
     body = json.loads(edit.calls.last.request.content)["body"]
     assert LAST in body and HEAD not in body
+
+
+@respx.mock
+def test_summary_update_stops_at_our_first_matching_page() -> None:
+    listed = respx.get(COMMENTS).mock(
+        side_effect=[
+            httpx.Response(200, json=[_summary(HEAD, "mallory")], headers={"X-Total-Count": "3"}),
+            httpx.Response(200, json=[_summary(LAST)], headers={"X-Total-Count": "3"}),
+            httpx.Response(503),
+        ]
+    )
+    edited = respx.patch(f"{API}/issues/comments/1").respond(200)
+    _gateway(httpx.Client()).post_review(submission(summary="done", completed_sha=HEAD))
+    assert listed.call_count == 2
+    assert HEAD in json.loads(edited.calls.last.request.content)["body"]
+
+
+@respx.mock
+def test_missing_parent_reviews_and_posts_the_whole_pr() -> None:
+    from lgtmaybe.core.models import ReviewConfig
+    from lgtmaybe.review import run_review
+    from tests.fakes import FakeEngine, FakeProvider
+
+    _stub_context_routes()
+    respx.get(PR_URL).respond(json={**PR_DETAIL, "head": {"sha": HEAD}})
+    respx.get(f"{API}/compare/base123...{HEAD}").respond(text=DIFF)
+    respx.get(COMMENTS).respond(json=[_summary(LAST)])
+    respx.get(INCREMENT).respond(json={"total_commits": 1, "commits": [{"sha": HEAD}]})
+    respx.get(f"{PR_URL}/reviews").respond(json=[])
+    edited = respx.patch(f"{API}/issues/comments/1").respond(200)
+    provider = FakeProvider([])
+    run_review(
+        github=_gateway(httpx.Client()),
+        engine=FakeEngine(provider),
+        cfg=ReviewConfig(provider="openai", model="test", incremental=True),
+        dry_run=False,
+    )
+    assert provider.calls[0]["messages"][0]["content"] == DIFF
+    assert HEAD in json.loads(edited.calls.last.request.content)["body"]

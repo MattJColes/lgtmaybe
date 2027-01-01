@@ -31,6 +31,7 @@ trees. Base-branch checkout for symbol resolution remains unavailable.
 from __future__ import annotations
 
 import base64
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from typing import Any
@@ -74,7 +75,7 @@ from lgtmaybe.core.forge import (
 from lgtmaybe.core.head_texts import fetch_head_texts, is_repository_path
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import LinkedWorkItems, PRContext, ReviewFinding, ReviewSubmission
-from lgtmaybe.core.paginate import paginate_pages
+from lgtmaybe.core.paginate import iter_items
 from lgtmaybe.core.stable_head import fetch_at_stable_head
 
 _log = get_logger(__name__)
@@ -808,9 +809,9 @@ class GiteaGateway:
         payload = self._get_json(url)
         return payload if isinstance(payload, list) else []
 
-    def _paginate(self, url: str) -> list[dict[str, Any]]:
+    def _paginate(self, url: str) -> Iterator[dict[str, Any]]:
         """Every page of a Gitea list endpoint, flattened."""
-        return paginate_pages(
+        return iter_items(
             self._client,
             url,
             self._headers,
