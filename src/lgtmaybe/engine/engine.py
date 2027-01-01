@@ -1330,28 +1330,6 @@ class LLMReviewEngine:
         batch_paths = {path for path, _ in batch}
         called = _diff_identifiers(batch)
         coverage: dict[str, list[str]] = {}
-        fetched = resolve_needs(
-            needs,
-            self._fetch_file,
-            already=batch_paths,
-            budget_tokens=run.retrieval_budget,
-            max_files=MAX_FETCH_FILES,
-            resolve_symbol=self._resolve_symbol,
-            sliced=coverage,
-            oversize=lambda text, path: outline_views(text, path, called),
-            batch=batch,
-            heads=run.heads,
-        )
-        if not fetched:
-            # Nothing readable came back (bad paths, a symbol with no definition,
-            # everything over budget). Re-asking with no new information would buy
-            # a second identical answer, so keep the first one.
-            _log.info(
-                "lens deferral resolved to nothing — keeping the first answer",
-                extra={"lens": lens.id, "batch": batch_num, "needs": needs},
-            )
-            return findings, None
-
         earlier = wrap_earlier(redact(earlier_findings_list(findings)))
 
         def rerun(files: dict[str, str]) -> list[Message]:
@@ -1368,6 +1346,38 @@ class LLMReviewEngine:
                 context=f"{wrap_context(files, outlined=outlined)}\n\n{earlier}",
                 closing=RERUN_INSTRUCTION,
             )
+
+        # The re-run request is the full original prompt plus the fetched text,
+        # so the fetch must fit what the original request left unused.
+        base_tokens = sum(count_tokens(m["content"]) for m in rerun({}))
+        room = run.cfg.batching.max_input_tokens - base_tokens - 200
+        if room <= 0:
+            _log.info(
+                "lens deferral skipped — the re-run has no room for fetched context",
+                extra={"lens": lens.id, "batch": batch_num},
+            )
+            return findings, None
+        fetched = resolve_needs(
+            needs,
+            self._fetch_file,
+            already=batch_paths,
+            budget_tokens=min(run.retrieval_budget, room),
+            max_files=MAX_FETCH_FILES,
+            resolve_symbol=self._resolve_symbol,
+            sliced=coverage,
+            oversize=lambda text, path: outline_views(text, path, called),
+            batch=batch,
+            heads=run.heads,
+        )
+        if not fetched:
+            # Nothing readable came back (bad paths, a symbol with no definition,
+            # everything over budget). Re-asking with no new information would buy
+            # a second identical answer, so keep the first one.
+            _log.info(
+                "lens deferral resolved to nothing — keeping the first answer",
+                extra={"lens": lens.id, "batch": batch_num, "needs": needs},
+            )
+            return findings, None
 
         messages = rerun(fetched)
         # The retrieval quarter limits source text, not the full request.
