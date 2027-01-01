@@ -24,7 +24,7 @@ including code from your repository.
 ### 1. Install MCP Support
 
 **Already use the CLI?** Run `lgtmaybe mcp --help`. If it lists
-`--agent-native` and you installed with Homebrew, go straight to
+`install` and you installed with Homebrew, go straight to
 [connecting your agent](#2-connect-your-agent). Homebrew includes MCP
 support. You can keep your existing CLI settings.
 
@@ -36,34 +36,30 @@ support. You can keep your existing CLI settings.
 | Windows standalone executable | Use the Python install above for MCP. |
 
 Check `lgtmaybe mcp --help` again after upgrading. You need a version
-that lists `--agent-native`. The coding agent starts the server for you.
+that lists `install`. The coding agent starts the server for you.
 You can skip `lgtmaybe config init` and the model download.
 
 ### 2. Connect Your Agent
 
-In the repository, run the command for your client once. The name
-`lgtmaybe-native` lets you keep an existing `lgtmaybe` server. If you
-already have a rule that calls `review_changes`, replace that rule with
+Run the installer and pick your coding agent.
+
+```bash
+lgtmaybe mcp install
+```
+
+You can also name the client directly. For example, run
+`lgtmaybe mcp install codex` for Codex. The other choices are `claude`,
+`omp`, `pi` and `opencode`.
+
+The installer registers `lgtmaybe-native` for your user account. It keeps
+your current provider and model. For Oh My Pi it adds a blocking reviewer,
+so the agent waits for each answer. For Pi, install `pi-subagents` with
+`pi install npm:pi-subagents` if you need delegation.
+
+If you already have a rule that calls `review_changes`, replace it with
 [the new review instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review)
-to avoid running both reviews.
-
-**Claude Code**
-
-```bash
-claude mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
-```
-
-To use the server across all projects, add `--scope user` after `mcp add` instead.
-
-**Codex**
-
-```bash
-codex mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
-```
-
-**Oh My Pi, Pi and OpenCode** use a config file. Copy the
-[server entry for your client](../how-to/use-from-a-coding-agent-over-mcp.md#use-oh-my-pi-pi-or-opencode).
-For Oh My Pi, add the blocking reviewer so the agent waits for each answer.
+to avoid running both reviews. See [setup and removal](../how-to/use-from-a-coding-agent-over-mcp.md#register-your-client)
+for manual setup or to undo the registration.
 
 Start a new session in the repository. Check that `lgtmaybe-native`
 offers `start_review`, `submit_review` and `cancel_review`. You can keep

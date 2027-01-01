@@ -178,7 +178,7 @@ including code from your repository.
 ### 1. Install MCP Support
 
 **Already use the CLI?** Run `lgtmaybe mcp --help`. If it lists
-`--agent-native` and you installed with Homebrew, go straight to
+`install` and you installed with Homebrew, go straight to
 [connecting your agent](#2-connect-your-agent). Homebrew includes MCP
 support. You can keep your existing CLI settings.
 
@@ -190,34 +190,30 @@ support. You can keep your existing CLI settings.
 | Windows standalone executable | Use the Python install above for MCP. |
 
 Check `lgtmaybe mcp --help` again after upgrading. You need a version
-that lists `--agent-native`. The coding agent starts the server for you.
+that lists `install`. The coding agent starts the server for you.
 You can skip `lgtmaybe config init` and the model download.
 
 ### 2. Connect Your Agent
 
-In the repository, run the command for your client once. The name
-`lgtmaybe-native` lets you keep an existing `lgtmaybe` server. If you
-already have a rule that calls `review_changes`, replace that rule with
+Run the installer and pick your coding agent.
+
+```bash
+lgtmaybe mcp install
+```
+
+You can also name the client directly. For example, run
+`lgtmaybe mcp install codex` for Codex. The other choices are `claude`,
+`omp`, `pi` and `opencode`.
+
+The installer registers `lgtmaybe-native` for your user account. It keeps
+your current provider and model. For Oh My Pi it adds a blocking reviewer,
+so the agent waits for each answer. For Pi, install `pi-subagents` with
+`pi install npm:pi-subagents` if you need delegation.
+
+If you already have a rule that calls `review_changes`, replace it with
 [the new review instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review)
-to avoid running both reviews.
-
-**Claude Code**
-
-```bash
-claude mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
-```
-
-To use the server across all projects, add `--scope user` after `mcp add` instead.
-
-**Codex**
-
-```bash
-codex mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
-```
-
-**Oh My Pi, Pi and OpenCode** use a config file. Copy the
-[server entry for your client](../how-to/use-from-a-coding-agent-over-mcp.md#use-oh-my-pi-pi-or-opencode).
-For Oh My Pi, add the blocking reviewer so the agent waits for each answer.
+to avoid running both reviews. See [setup and removal](../how-to/use-from-a-coding-agent-over-mcp.md#register-your-client)
+for manual setup or to undo the registration.
 
 Start a new session in the repository. Check that `lgtmaybe-native`
 offers `start_review`, `submit_review` and `cancel_review`. You can keep
@@ -447,6 +443,7 @@ output (stdio).
 ## Contents
 
 - [Install the MCP Extra](#install-the-mcp-extra)
+- [Register Your Client](#register-your-client)
 - [Use Your Claude Code or Codex Plan](#use-your-claude-code-or-codex-plan)
 - [Use Oh My Pi, Pi or OpenCode](#use-oh-my-pi-pi-or-opencode)
 - [Choose a Provider and Model](#choose-a-provider-and-model)
@@ -474,6 +471,46 @@ instead of the standalone executable, which omits the SDK.
 ```bash
 pip install 'lgtmaybe[mcp]'
 ```
+
+## Register Your Client
+
+Run `lgtmaybe mcp install` and select a client. To skip the prompt, use
+one command from this table.
+
+| Client | Register for your user account |
+| --- | --- |
+| Claude Code | `lgtmaybe mcp install claude` |
+| Codex | `lgtmaybe mcp install codex` |
+| Oh My Pi | `lgtmaybe mcp install omp` |
+| Pi | `lgtmaybe mcp install pi` |
+| OpenCode | `lgtmaybe mcp install opencode` |
+
+Claude Code and Codex use their own CLI, so put that command on your PATH.
+For the other clients the installer updates the user JSON file. It adds a
+blocking `lens` reviewer for OMP. For Pi, [enable subagents](#use-oh-my-pi-pi-or-opencode)
+if needed. The installer leaves your model, credentials and agent
+instructions alone.
+
+Setup records the absolute path of the lgtmaybe command you ran, including
+spaces. Run uninstall before moving that installation. Use the same client
+environment for both commands so they find the same settings.
+
+| Client | Where setup looks |
+| --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR`, otherwise your home directory |
+| Codex | `CODEX_HOME`, otherwise `~/.codex` |
+| OpenCode | `OPENCODE_CONFIG`, then `OPENCODE_CONFIG_DIR`, then `opencode` under `XDG_CONFIG_HOME` or `~/.config` |
+| Pi | `PI_CODING_AGENT_DIR`, otherwise `~/.pi/agent` |
+| Oh My Pi | A named `OMP_PROFILE` or `PI_PROFILE` under the home-relative `PI_CONFIG_DIR` (default `.omp`). Without a named profile, `PI_CODING_AGENT_DIR` overrides the default agent directory. |
+
+Start a new session and [try a review](#run-your-first-agent-native-review).
+To remove the registration, use the same installation of lgtmaybe and
+replace `install` with `uninstall`, for example `lgtmaybe mcp uninstall omp`.
+This also removes the blocking reviewer it created if you left it unchanged.
+
+If an existing entry differs, check the client config before retrying.
+For OpenCode with `opencode.jsonc`, merge the server entry by hand to keep
+your comments. The next sections show manual setup if you need it.
 
 ## Use Your Claude Code or Codex Plan
 

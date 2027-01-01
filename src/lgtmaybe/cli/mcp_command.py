@@ -20,7 +20,7 @@ from lgtmaybe.config import store
 from lgtmaybe.core.models import ReviewConfig
 
 
-@main.command("mcp")
+@main.group("mcp", invoke_without_command=True)
 @click.option(
     "--agent-native",
     is_flag=True,
@@ -56,13 +56,16 @@ def mcp_command(
     apply to every call; config and credentials load as they do for `review`.
     Needs the MCP SDK: pip install 'lgtmaybe[mcp]'.
     """
+    ctx = click.get_current_context()
+    if ctx.invoked_subcommand is not None:
+        return
+
     from lgtmaybe.cli import mcp_server
 
     mcp_server.require_sdk()
     if directory is not None:
         os.chdir(directory)
 
-    ctx = click.get_current_context()
     if agent_native and any(
         ctx.get_parameter_source(name) == click.core.ParameterSource.COMMANDLINE
         for name in (
@@ -118,3 +121,26 @@ def mcp_command(
     load_config()
     runtime = RuntimeOptions() if agent_native else _runtime(api_key, api_base, fallback_model)
     mcp_server.serve(mcp_server.LocalReviewTools(load_config, runtime, agent_native=agent_native))
+
+
+_CLIENT = click.Choice(["claude", "codex", "omp", "pi", "opencode"])
+
+
+@mcp_command.command()
+@click.argument("client", type=_CLIENT, required=False)
+def install(client: str | None) -> None:
+    """Register agent-native reviews for your user account."""
+    from lgtmaybe.cli import mcp_server
+    from lgtmaybe.cli.mcp_install import configure
+
+    mcp_server.require_sdk()
+    configure(client or click.prompt("Coding agent", type=_CLIENT), remove=False)
+
+
+@mcp_command.command()
+@click.argument("client", type=_CLIENT)
+def uninstall(client: str) -> None:
+    """Remove the agent-native registration from this client."""
+    from lgtmaybe.cli.mcp_install import configure
+
+    configure(client, remove=True)

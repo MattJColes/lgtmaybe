@@ -20,18 +20,14 @@ answers. You need no separate API key. Your usual usage limits apply.
 pip install 'lgtmaybe[mcp]'
 ```
 
-Run the command for your client in the repository.
+Homebrew already includes MCP support. Run this command once and pick
+Claude Code, Codex, Oh My Pi, Pi or OpenCode.
 
 ```bash
-# Claude Code
-claude mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
-
-# Codex
-codex mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
+lgtmaybe mcp install
 ```
 
-For [Oh My Pi, Pi and OpenCode](docs/how-to/use-from-a-coding-agent-over-mcp.md#use-oh-my-pi-pi-or-opencode),
-add the same server to your client config. Start a new session and ask:
+Start a new session in your repository and ask:
 
 > Review my uncommitted changes with lgtmaybe-native. Use a fresh read-only
 > subagent for each task. Submit each answer until the review is complete.

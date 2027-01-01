@@ -1,0 +1,314 @@
+"""Install the agent-native server without disturbing the client's other settings."""
+
+import json
+import shutil
+import subprocess
+import sys
+
+import pytest
+from click.testing import CliRunner
+
+from lgtmaybe.cli import main
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    pytest.importorskip("mcp.server.mcpserver")
+    for key in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(key, str(tmp_path))
+    for key in (
+        "XDG_CONFIG_HOME",
+        "PI_CODING_AGENT_DIR",
+        "PI_CONFIG_DIR",
+        "PI_PROFILE",
+        "OMP_PROFILE",
+        "OPENCODE_CONFIG",
+        "OPENCODE_CONFIG_DIR",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "bin" / "lgtmaybe")])
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("client", "location", "key"),
+    [
+        ("pi", ".pi/agent/mcp.json", "mcpServers"),
+        ("omp", ".omp/agent/mcp.json", "mcpServers"),
+        ("opencode", ".config/opencode/opencode.json", "mcp"),
+    ],
+)
+def test_install_repeat_and_remove(home, client, location, key):
+    file = home / location
+    file.parent.mkdir(parents=True)
+    before = {"model": "keep", key: {"other": {"command": "keep"}}}
+    file.write_text(json.dumps(before), encoding="utf-8")
+    runner = CliRunner()
+    for _ in range(2):
+        result = runner.invoke(main, ["mcp", "install", client])
+        assert result.exit_code == 0, result.output
+        server = json.loads(file.read_text(encoding="utf-8"))[key]["lgtmaybe-native"]
+        command = [sys.argv[0], "mcp", "--agent-native"]
+        if client == "opencode":
+            assert server == {"type": "local", "command": command, "enabled": True}
+        else:
+            assert [server["command"], *server["args"]] == command
+        if client == "pi":
+            assert server["toolExposure"] == {"*": "direct"}
+    reviewer = file.parent / "agents/lens.md"
+    if client == "omp":
+        assert "blocking: true" in reviewer.read_text(encoding="utf-8")
+    assert runner.invoke(main, ["mcp", "uninstall", client]).exit_code == 0
+    assert json.loads(file.read_text(encoding="utf-8")) == before
+    assert not reviewer.exists()
+
+
+@pytest.mark.parametrize("original", ["{broken", "[]", '{"mcpServers":{"lgtmaybe-native":{}}}'])
+def test_refuses_to_overwrite_client_config(home, original):
+    file = home / ".pi/agent/mcp.json"
+    file.parent.mkdir(parents=True)
+    file.write_text(original, encoding="utf-8")
+    for action in ("install", "uninstall"):
+        result = CliRunner().invoke(main, ["mcp", action, "pi"])
+        assert result.exit_code == 1 and "Error" in result.output
+        assert file.read_text(encoding="utf-8") == original
+
+
+def test_custom_omp_reviewer_survives(home):
+    reviewer = home / ".omp/agent/agents/lens.md"
+    reviewer.parent.mkdir(parents=True)
+    reviewer.write_text("custom", encoding="utf-8")
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1
+    assert reviewer.read_text(encoding="utf-8") == "custom"
+    assert not (home / ".omp/agent/mcp.json").exists()
+
+
+@pytest.mark.parametrize("client", ["claude", "codex"])
+def test_prompt_registers_with_client_cli(home, monkeypatch, client):
+    commands = []
+    executable = str(home / "client-bin" / client)
+    monkeypatch.setattr(shutil, "which", lambda name: executable)
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = CliRunner().invoke(main, ["mcp", "install"], input=client + "\n")
+    assert result.exit_code == 0, result.output
+    scope = ["--scope", "user"] if client == "claude" else []
+    assert commands == [
+        [
+            executable,
+            "mcp",
+            "add",
+            *scope,
+            "lgtmaybe-native",
+            "--",
+            sys.argv[0],
+            "mcp",
+            "--agent-native",
+        ]
+    ]
+
+
+def test_existing_opencode_jsonc_is_not_shadowed(home):
+    file = home / ".config/opencode/opencode.jsonc"
+    file.parent.mkdir(parents=True)
+    file.write_text("// settings\n{}", encoding="utf-8")
+    result = CliRunner().invoke(main, ["mcp", "install", "opencode"])
+    assert result.exit_code == 1 and "jsonc" in result.output
+    assert not file.with_suffix(".json").exists()
+
+
+def test_duplicate_keys_are_not_silently_lost(home):
+    file = home / ".pi/agent/mcp.json"
+    file.parent.mkdir(parents=True)
+    original = '{"mcpServers":{"first":{}},"mcpServers":{}}'
+    file.write_text(original, encoding="utf-8")
+    result = CliRunner().invoke(main, ["mcp", "install", "pi"])
+    assert result.exit_code == 1
+    assert file.read_text(encoding="utf-8") == original
+
+
+def test_uninstall_preserves_preexisting_lens(home):
+    from lgtmaybe.cli.mcp_install import _LENS
+
+    reviewer = home / ".omp/agent/agents/lens.md"
+    reviewer.parent.mkdir(parents=True)
+    reviewer.write_text(_LENS, encoding="utf-8")
+    for action in ("install", "uninstall"):
+        assert CliRunner().invoke(main, ["mcp", action, "omp"]).exit_code == 0
+    assert reviewer.read_text(encoding="utf-8") == _LENS
+
+
+def test_uninstall_cleans_up_orphaned_managed_reviewer(home):
+    runner = CliRunner()
+    assert runner.invoke(main, ["mcp", "install", "omp"]).exit_code == 0
+    file = home / ".omp/agent/mcp.json"
+    file.unlink()
+    assert runner.invoke(main, ["mcp", "uninstall", "omp"]).exit_code == 0
+    assert not (file.parent / "agents/lens.md").exists()
+    assert not file.exists()
+
+
+def test_relative_client_home_rejected_before_launch(home, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", "relative")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unexpected launch"))
+    result = CliRunner().invoke(main, ["mcp", "install", "codex"])
+    assert result.exit_code == 1 and "absolute" in result.output
+
+
+@pytest.mark.parametrize("client", ["claude", "codex"])
+def test_uninstall_uses_client_cli(home, monkeypatch, client):
+    command = json.dumps(sys.argv[0])
+    if client == "claude":
+        entry = {
+            "command": sys.argv[0],
+            "args": ["mcp", "--agent-native"],
+            "type": "stdio",
+            "env": {},
+        }
+        (home / ".claude.json").write_text(
+            json.dumps({"mcpServers": {"lgtmaybe-native": entry}}), encoding="utf-8"
+        )
+    else:
+        (home / ".codex").mkdir()
+        (home / ".codex/config.toml").write_text(
+            f"[mcp_servers.lgtmaybe-native]\ncommand = {command}\n"
+            'args = ["mcp", "--agent-native"]\n',
+            encoding="utf-8",
+        )
+    commands = []
+    executable = str(home / "client-bin" / client)
+    monkeypatch.setattr(shutil, "which", lambda name: executable)
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kwargs: commands.append(cmd))
+    result = CliRunner().invoke(main, ["mcp", "uninstall", client])
+    assert result.exit_code == 0, result.output
+    scope = ["--scope", "user"] if client == "claude" else []
+    assert commands == [[executable, "mcp", "remove", *scope, "lgtmaybe-native"]]
+
+
+def test_failed_write_leaves_no_reviewer(home, monkeypatch):
+    from pathlib import Path
+
+    def fail(*args):
+        raise OSError("write failed")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1 and "write failed" in result.output
+    assert not (home / ".omp/agent/agents/lens.md").exists()
+
+
+def test_omp_uninstall_keeps_edited_reviewer(home):
+    runner = CliRunner()
+    assert runner.invoke(main, ["mcp", "install", "omp"]).exit_code == 0
+    reviewer = home / ".omp/agent/agents/lens.md"
+    reviewer.write_text("custom", encoding="utf-8")
+    result = runner.invoke(main, ["mcp", "uninstall", "omp"])
+    assert result.exit_code == 0, result.output
+    assert reviewer.read_text(encoding="utf-8") == "custom"
+    config = json.loads((home / ".omp/agent/mcp.json").read_text(encoding="utf-8"))
+    assert "lgtmaybe-native" not in config["mcpServers"]
+
+
+def test_omp_failed_reviewer_write_leaves_no_partial_file(home, monkeypatch):
+    import tempfile
+
+    original = tempfile.NamedTemporaryFile
+
+    def stage(**kwargs):
+        stream = original(**kwargs)
+        if kwargs["dir"].name == "agents":
+
+            def fail(content):
+                stream.file.write(content[:5])
+                raise OSError("disk full")
+
+            stream.write = fail
+        return stream
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", stage)
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1 and "disk full" in result.output
+    assert not (home / ".omp/agent/agents/lens.md").exists()
+    assert not (home / ".omp/agent/mcp.json").exists()
+    assert not any(p.is_file() for p in home.rglob("*"))
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_rejects_project_client_on_path(home, monkeypatch, nested):
+    repo = home / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "src").mkdir()
+    if nested:
+        (repo / "src/.git").touch()
+    monkeypatch.chdir(repo / "src")
+    monkeypatch.setattr(shutil, "which", lambda name: str(repo / "bin" / name))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unexpected launch"))
+    result = CliRunner().invoke(main, ["mcp", "install", "codex"])
+    assert result.exit_code == 1 and "PATH" in result.output
+
+
+def test_concurrent_omp_uninstall_cannot_remove_new_reviewer(home, monkeypatch):
+    from pathlib import Path
+
+    original = Path.replace
+    results = []
+
+    def replace(path, target):
+        results.append(CliRunner().invoke(main, ["mcp", "uninstall", "omp"]))
+        return original(path, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 0, result.output
+    assert results[0].exit_code == 1
+    assert (home / ".omp/agent/agents/lens.md").exists()
+
+
+@pytest.mark.parametrize(
+    ("client", "variable", "suffix"),
+    [
+        ("pi", "PI_CODING_AGENT_DIR", "mcp.json"),
+        ("omp", "PI_CODING_AGENT_DIR", "mcp.json"),
+        ("opencode", "OPENCODE_CONFIG", ""),
+        ("opencode", "OPENCODE_CONFIG_DIR", "opencode.json"),
+        ("opencode", "XDG_CONFIG_HOME", "opencode/opencode.json"),
+    ],
+)
+def test_custom_paths(home, monkeypatch, client, variable, suffix):
+    root = home / "custom settings" if suffix else home / "custom file.json"
+    monkeypatch.setenv(variable, str(root))
+    command = str(home / "my tools" / "lgtmaybe")
+    monkeypatch.setattr(sys, "argv", [command])
+    runner = CliRunner()
+    config = root / suffix
+    assert runner.invoke(main, ["mcp", "install", client]).exit_code == 0
+    data = json.loads(config.read_text(encoding="utf-8"))
+    if client == "opencode":
+        assert data["mcp"]["lgtmaybe-native"]["command"][0] == command
+    else:
+        assert data["mcpServers"]["lgtmaybe-native"]["command"] == command
+    assert runner.invoke(main, ["mcp", "uninstall", client]).exit_code == 0
+    assert "lgtmaybe-native" not in config.read_text(encoding="utf-8")
+
+
+def test_omp_profile(home, monkeypatch):
+    monkeypatch.setenv("PI_CONFIG_DIR", ".custom")
+    monkeypatch.setenv("PI_PROFILE", "work")
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 0, result.output
+    assert (home / ".custom/profiles/work/agent/agents/lens.md").exists()
+
+
+@pytest.mark.parametrize("variable", ["PI_CONFIG_DIR", "PI_PROFILE", "OMP_PROFILE"])
+def test_invalid_omp_paths_leave_home_untouched(home, monkeypatch, variable):
+    monkeypatch.setenv(variable, "../outside")
+    result = CliRunner().invoke(main, ["mcp", "install", "omp"])
+    assert result.exit_code == 1
+    assert not list(home.iterdir())
