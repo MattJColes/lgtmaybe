@@ -19,9 +19,10 @@ from pydantic.fields import FieldInfo
 Side = Literal["LEFT", "RIGHT"]
 
 # The PR-label families lgtmaybe owns (F4). Shared vocabulary between the engine
-# (which computes the labels) and the GitHub adapter (which reconciles them,
-# removing stale labels with these shapes) — one definition so a renamed family
-# can't silently break the reconcile.
+# (which computes the labels), `core.labels` (which decides which are managed)
+# and the forge adapters (which reconcile them, removing stale labels with
+# these shapes) — one definition so a renamed family can't silently break the
+# reconcile.
 EFFORT_PREFIX = "review-effort/"
 SECURITY_LABEL = "possible-security-issue"
 SPLITTING_LABEL = "consider-splitting"
@@ -1361,12 +1362,12 @@ class ReviewConfig(_Strict):
     # line, which names all of them; a template that fails to format falls back
     # to it too.
     summary_template: str | None = None
-    # PR labels (GitHub posting only): attach a review-effort/1-5 size
-    # estimate, a possible-security-issue flag when a high/critical
-    # security-lens finding posts, and a consider-splitting hint when the diff
-    # sprawls across many unrelated top-level directories. Derived entirely
-    # from data the review already computes — no extra model calls.
-    # Best-effort (a label failure never fails the review). Default off.
+    # PR labels (every forge whose adapter claims `SupportsLabels`): attach a
+    # review-effort/1-5 size estimate, a possible-security-issue flag when a
+    # high/critical security-lens finding posts, and a consider-splitting hint
+    # when the diff sprawls across many unrelated top-level directories.
+    # Derived entirely from data the review already computes — no extra model
+    # calls. Best-effort (a label failure never fails the review). Default off.
     pr_labels: bool = False
     # Description section of the change overview: title, change type, summary,
     # per-file walkthrough, and (when the PR states an intent) an intent check,

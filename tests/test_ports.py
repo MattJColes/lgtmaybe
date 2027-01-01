@@ -158,7 +158,7 @@ SHIPPED_GATEWAYS: dict[type, set[str]] = {
         "SupportsPermissions",
         "SupportsWorkItems",
     },
-    AzureDevOpsGateway: _EVERY_FORGE,
+    AzureDevOpsGateway: _EVERY_FORGE | {"SupportsLabels"},
 }
 
 

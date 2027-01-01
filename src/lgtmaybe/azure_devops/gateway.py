@@ -28,10 +28,12 @@ on a thread. Each finding thread records the iteration it was posted at
 iteration's head to its own to tell whether the flagged line changed. Only our
 own identity's threads are ever resolved, and only after a complete run.
 
-Deliberately absent, and not claimed: incremental review, labels, commit
-statuses, 👎 feedback, and base-branch checkout. The Azure DevOps API could
-serve most of them; they are "not yet", and the CLI runs a full review without
-them.
+Labels are reconciled best-effort (``apply_pr_labels``): only this tool's own
+families are ever added or removed, and a failure there never fails a review.
+
+Deliberately absent, and not claimed: incremental review, commit statuses, 👎
+feedback, and base-branch checkout. The Azure DevOps API could serve most of
+them; they are "not yet", and the CLI runs a full review without them.
 """
 
 from __future__ import annotations
@@ -68,6 +70,7 @@ from lgtmaybe.core.diff import (
     line_changed,
 )
 from lgtmaybe.core.diffbuild import binary_file_patch, file_patch, has_unsafe_path_chars
+from lgtmaybe.core.labels import reconcile_labels
 from lgtmaybe.core.logging import get_logger
 from lgtmaybe.core.models import PRContext, ReviewFinding, ReviewSubmission
 from lgtmaybe.core.ports import DiffUnavailable
@@ -442,6 +445,54 @@ class AzureDevOpsGateway:
         except Exception as exc:  # noqa: BLE001 (disclosure metadata only)
             _log.warning("counting open finding threads failed: %s", exc)
             return 0
+
+    def apply_pr_labels(self, labels: list[str]) -> None:
+        """Reconcile our managed PR labels to exactly *labels*. Best-effort.
+
+        Only labels this tool owns (the ``review-effort/`` and ``risk/``
+        families, ``possible-security-issue``, ``consider-splitting``) are ever
+        removed; anything a human applied is untouched. Any API failure is
+        logged and swallowed: a labelling hiccup must never fail an otherwise
+        successful review.
+        """
+        if not labels:
+            return
+        try:
+            entries = self._get_json(f"{self._pr_api}/labels").get("value")
+            if not isinstance(entries, list):
+                _log.warning("the labels endpoint returned no label list; leaving labels alone")
+                return
+            ids_by_name: dict[str, set[str]] = {}
+            for item in entries:
+                if (
+                    isinstance(item, dict)
+                    and isinstance(item.get("name"), str)
+                    and isinstance(item.get("id"), str)
+                ):
+                    ids_by_name.setdefault(item["name"], set()).add(item["id"])
+            stale, to_add = reconcile_labels(ids_by_name, labels)
+            # Delete by id, never by name: a managed name holds a slash
+            # ("review-effort/2"), and the delete route is unreliable for
+            # names with special characters.
+            for label_id in sorted({id_ for name in stale for id_ in ids_by_name[name]}):
+                resp = self._client.delete(
+                    f"{self._pr_api}/labels/{quote(label_id, safe='')}",
+                    headers=self._headers,
+                    params={"api-version": _API_VERSION},
+                    timeout=_TIMEOUT,
+                )
+                resp.raise_for_status()
+            for name in sorted(to_add):
+                resp = self._client.post(
+                    f"{self._pr_api}/labels",
+                    headers=self._headers,
+                    params={"api-version": _API_VERSION},
+                    json={"name": name},
+                    timeout=_TIMEOUT,
+                )
+                resp.raise_for_status()
+        except Exception as exc:  # noqa: BLE001 — labels are auxiliary, never fatal
+            _log.warning("applying PR labels failed: %s", exc)
 
     # ------------------------------------------------------------------
     # Internals: context

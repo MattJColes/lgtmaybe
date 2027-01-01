@@ -1420,6 +1420,7 @@ class TestCapabilities:
             "SupportsDiagram",
             "SupportsConversation",
             "SupportsScanManifests",
+            "SupportsLabels",
         ):
             assert isinstance(gateway, getattr(ports, name)), name
 
@@ -1431,12 +1432,148 @@ class TestCapabilities:
         for name in (
             "SupportsIncremental",
             "SupportsBaseCheckout",
-            "SupportsLabels",
             "SupportsChecks",
             "SupportsFeedback",
             "SupportsThreadResolution",
         ):
             assert not isinstance(gateway, getattr(ports, name)), name
+
+
+class TestLabels:
+    @respx.mock
+    def test_missing_labels_are_added(self) -> None:
+        respx.get(f"{PR_API}/labels").mock(return_value=httpx.Response(200, json={"value": []}))
+        created = respx.post(f"{PR_API}/labels").mock(
+            return_value=httpx.Response(200, json={"id": "1", "name": "x"})
+        )
+
+        _gateway().apply_pr_labels(["review-effort/2", "possible-security-issue"])
+
+        assert [json.loads(call.request.content) for call in created.calls] == [
+            {"name": "possible-security-issue"},
+            {"name": "review-effort/2"},
+        ]
+
+    @respx.mock
+    def test_stale_managed_labels_are_removed_by_id_and_human_labels_left_alone(self) -> None:
+        respx.get(f"{PR_API}/labels").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "value": [
+                        {"id": "1", "name": "review-effort/5"},
+                        {"id": "2", "name": "risk/high"},
+                        {"id": "3", "name": "possible-security-issue"},
+                        {"id": "4", "name": "human-label"},
+                    ]
+                },
+            )
+        )
+        deleted = respx.route(method="DELETE", url__startswith=f"{PR_API}/labels/").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        created = respx.post(f"{PR_API}/labels").mock(return_value=httpx.Response(200, json={}))
+
+        _gateway().apply_pr_labels(["review-effort/2", "possible-security-issue"])
+
+        # Deleted by id, never by name: every stale managed name holds a slash.
+        assert [call.request.url.path.rsplit("/", 1)[-1] for call in deleted.calls] == ["1", "2"]
+        # Only the missing label is created; the existing one is not re-posted.
+        assert [json.loads(call.request.content) for call in created.calls] == [
+            {"name": "review-effort/2"}
+        ]
+
+    @respx.mock
+    def test_a_failed_post_after_a_delete_is_logged_and_swallowed(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        respx.get(f"{PR_API}/labels").mock(
+            return_value=httpx.Response(200, json={"value": [{"id": "1", "name": "risk/high"}]})
+        )
+        respx.route(method="DELETE", url__startswith=f"{PR_API}/labels/").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        respx.post(f"{PR_API}/labels").mock(return_value=httpx.Response(500, text="boom"))
+
+        with caplog.at_level(logging.WARNING):
+            _gateway().apply_pr_labels(["review-effort/2"])  # must not raise
+
+        assert any("labels" in r.getMessage().lower() for r in caplog.records)
+
+    @respx.mock
+    @pytest.mark.parametrize("payload", [{}, {"value": None}], ids=["missing", "null"])
+    def test_a_response_without_a_label_list_makes_no_write(self, payload: dict[str, Any]) -> None:
+        respx.get(f"{PR_API}/labels").mock(return_value=httpx.Response(200, json=payload))
+        written = respx.route(method__in=["POST", "DELETE"]).mock(
+            return_value=httpx.Response(200, json={})
+        )
+
+        _gateway().apply_pr_labels(["review-effort/2"])
+
+        assert not written.calls
+
+    @respx.mock
+    def test_duplicate_label_names_delete_each_id_once(self) -> None:
+        respx.get(f"{PR_API}/labels").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "value": [
+                        {"id": "7", "name": "risk/high"},
+                        {"id": "7", "name": "risk/high"},
+                        {"id": "8", "name": "risk/low"},
+                    ]
+                },
+            )
+        )
+        deleted = respx.route(method="DELETE", url__startswith=f"{PR_API}/labels/").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        created = respx.post(f"{PR_API}/labels").mock(return_value=httpx.Response(200, json={}))
+
+        _gateway().apply_pr_labels(["consider-splitting"])
+
+        assert [call.request.url.path.rsplit("/", 1)[-1] for call in deleted.calls] == ["7", "8"]
+        assert [json.loads(call.request.content) for call in created.calls] == [
+            {"name": "consider-splitting"}
+        ]
+
+    @respx.mock
+    def test_a_matching_label_set_makes_no_write(self) -> None:
+        respx.get(f"{PR_API}/labels").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "value": [
+                        {"id": "1", "name": "review-effort/2"},
+                        {"id": "2", "name": "human"},
+                    ]
+                },
+            )
+        )
+        written = respx.route(method__in=["POST", "DELETE"]).mock(
+            return_value=httpx.Response(200, json={})
+        )
+
+        _gateway().apply_pr_labels(["review-effort/2"])
+
+        assert not written.calls
+
+    def test_an_empty_list_makes_no_request(self) -> None:
+        with respx.mock:
+            _gateway().apply_pr_labels([])
+            assert not respx.calls
+
+    @respx.mock
+    def test_a_failing_api_call_is_logged_and_swallowed(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        respx.get(f"{PR_API}/labels").mock(return_value=httpx.Response(500, text="boom"))
+
+        with caplog.at_level(logging.WARNING):
+            _gateway().apply_pr_labels(["review-effort/1"])  # must not raise
+
+        assert any("labels" in r.getMessage().lower() for r in caplog.records)
 
 
 def _forged_comment(target: ReviewFinding) -> str:
