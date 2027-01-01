@@ -64,6 +64,34 @@ where a setting goes.
 The workflow reads the file from the base branch. A `/review` comment has no
 base branch in its event, so the workflow uses the default branch instead.
 
+## Review Only New Commits
+
+The example workflow uses [incremental review](../reference/glossary.md#incremental-review)
+on pushes by default. If you pin the container to an older release, update it
+to a version that includes this feature. You need no new token scopes.
+Leave `incremental` unset for the default behaviour.
+
+1. Open a PR or push to one that has an old summary. The first full review
+   records the commit in the existing summary.
+2. Push another commit. Look for “Incremental review of the changes since”
+   and the previous commit ID in the summary.
+
+If the server cannot read the old review or prove which commits changed,
+lgtmaybe reviews the whole PR. This also covers merges and rewritten history.
+We tested two pushes on Gitea 1.25.5 and 29.0.0.
+
+For one full review, comment `/review full` with write access. To keep the old
+behaviour on every push, set this in [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md#incremental)
+on the base branch:
+
+```yaml
+incremental: false
+```
+
+If the Review step sets `INPUT_INCREMENTAL`, it overrides the file. Remove
+that input for auto mode or set it to `"false"` for full reviews.
+A [`fail_on`](../reference/glossary.md#fail-on) gate always checks the whole PR.
+
 ## Try It Locally First
 
 To preview findings without posting, [install the CLI](install-the-cli.md)
@@ -101,12 +129,6 @@ Gitea's workflow `if:` cannot read the commenter's role the way GitHub's
 `author_association` does. So lgtmaybe checks it itself through the collaborator
 permission API. Anyone else's command is ignored with a log line, exits
 successfully, and makes no model call.
-
-On a push, [incremental review](../reference/glossary.md#incremental-review) compares
-the last completed commit with the new head. lgtmaybe checks that each commit
-leads back to the previous one, then compares both file trees. A merge, a
-rewritten history or an incomplete comparison triggers a full review. Use
-`/review full` to request one. A `fail_on` gate always checks the whole PR.
 
 These are unavailable on Gitea, and lgtmaybe skips them rather than failing:
 

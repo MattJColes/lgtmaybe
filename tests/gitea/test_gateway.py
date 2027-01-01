@@ -1407,8 +1407,9 @@ def test_summary_update_stops_at_our_first_matching_page() -> None:
     assert HEAD in json.loads(edited.calls.last.request.content)["body"]
 
 
+@pytest.mark.parametrize("case", ["missing parent", "legacy summary", "disabled"])
 @respx.mock
-def test_missing_parent_reviews_and_posts_the_whole_pr() -> None:
+def test_full_review_fallback_updates_the_existing_summary(case: str) -> None:
     from lgtmaybe.core.models import ReviewConfig
     from lgtmaybe.review import run_review
     from tests.fakes import FakeEngine, FakeProvider
@@ -1416,16 +1417,20 @@ def test_missing_parent_reviews_and_posts_the_whole_pr() -> None:
     _stub_context_routes()
     respx.get(PR_URL).respond(json={**PR_DETAIL, "head": {"sha": HEAD}})
     respx.get(f"{API}/compare/base123...{HEAD}").respond(text=DIFF)
-    respx.get(COMMENTS).respond(json=[_summary(LAST)])
-    respx.get(INCREMENT).respond(json={"total_commits": 1, "commits": [{"sha": HEAD}]})
+    summary = _summary(LAST)
+    if case == "legacy summary":
+        summary["body"] = "Old review\n\n<!-- lgtmaybe -->"
+    respx.get(COMMENTS).respond(json=[summary])
+    compare = respx.get(INCREMENT).respond(json={"total_commits": 1, "commits": [{"sha": HEAD}]})
     respx.get(f"{PR_URL}/reviews").respond(json=[])
     edited = respx.patch(f"{API}/issues/comments/1").respond(200)
     provider = FakeProvider([])
     run_review(
         github=_gateway(httpx.Client()),
         engine=FakeEngine(provider),
-        cfg=ReviewConfig(provider="openai", model="test", incremental=True),
+        cfg=ReviewConfig(provider="openai", model="test", incremental=case != "disabled"),
         dry_run=False,
     )
+    assert compare.called == (case == "missing parent")
     assert provider.calls[0]["messages"][0]["content"] == DIFF
     assert HEAD in json.loads(edited.calls.last.request.content)["body"]

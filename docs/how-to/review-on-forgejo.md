@@ -165,10 +165,17 @@ Forgejo supports [lenses](../reference/glossary.md#lens),
 and static analysis. You can also use labels, the change overview, the
 `fail_on` gate and slash commands with a dedicated token.
 
-On Forgejo and Codeberg, pushes use the same
-[incremental review](../reference/glossary.md#incremental-review) as Gitea.
-If the server cannot verify the changes since the last completed review,
-lgtmaybe reviews the whole PR. The two-push test runs on Forgejo 11 and 17.
+Forgejo and Codeberg use [incremental review](../reference/glossary.md#incremental-review)
+on pushes by default. After you upgrade, the first full review records the
+commit. Push again and look for “Incremental review of the changes since”
+in the summary. If the token cannot identify the bot or the server cannot
+verify the changes, lgtmaybe reviews the whole PR.
+
+To keep full reviews on every push, set `incremental: false` in
+`.lgtmaybe.yml` on the base branch. See [Review Only New Commits](review-on-gitea.md#review-only-new-commits)
+for the workflow override and the `fail_on` exception. The two-push test
+runs on Forgejo 11 and 17.
+
 You cannot use 👎 feedback or symbol resolution.
 
 **Close fixed threads by hand.** Gitea 1.26 and later can resolve comments
