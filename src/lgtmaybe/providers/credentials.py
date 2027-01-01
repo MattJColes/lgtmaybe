@@ -250,7 +250,12 @@ def resolve_credentials(
         return AuthConfig(api_base=base, azure_ad_token_provider=token_provider)
 
     if provider is Provider.ollama:
-        return AuthConfig(api_base=api_base or DEFAULT_OLLAMA_BASE)
+        # The endpoint env var is the user's own choice too: returning the
+        # default here would set an explicit api_base that overrides litellm's
+        # own OLLAMA_API_BASE lookup.
+        return AuthConfig(
+            api_base=api_base or os.environ.get("OLLAMA_API_BASE") or DEFAULT_OLLAMA_BASE
+        )
 
     if provider is Provider.zai:
         key = api_key or os.environ.get("ZAI_API_KEY")
