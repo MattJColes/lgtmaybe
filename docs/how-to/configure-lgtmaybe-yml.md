@@ -606,7 +606,7 @@ Action input: `spec_review`.
 
 ### incremental
 
-Commit-scoped review on GitHub, also called
+Commit-scoped review on GitHub, GitLab, Gitea, Forgejo and Codeberg, also called
 [incremental review](../reference/glossary.md#incremental-review). On a re-run, lgtmaybe reads a
 hidden [watermark](../reference/glossary.md#watermark) from its own summary comment. The watermark
 is the [head SHA](../reference/glossary.md#head-sha) its last completed review covered. lgtmaybe then

@@ -2050,6 +2050,34 @@ where a setting goes.
 The workflow reads the file from the base branch. A `/review` comment has no
 base branch in its event, so the workflow uses the default branch instead.
 
+## Review Only New Commits
+
+The example workflow uses [incremental review](../reference/glossary.md#incremental-review)
+on pushes by default. If you pin the container to an older release, update it
+to a version that includes this feature. You need no new token scopes.
+Leave `incremental` unset for the default behaviour.
+
+1. Open a PR or push to one that has an old summary. The first full review
+   records the commit in the existing summary.
+2. Push another commit. Look for “Incremental review of the changes since”
+   and the previous commit ID in the summary.
+
+If the server cannot read the old review or prove which commits changed,
+lgtmaybe reviews the whole PR. This also covers merges and rewritten history.
+We tested two pushes on Gitea 1.25.5 and 29.0.0.
+
+For one full review, comment `/review full` with write access. To keep the old
+behaviour on every push, set this in [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md#incremental)
+on the base branch:
+
+```yaml
+incremental: false
+```
+
+If the Review step sets `INPUT_INCREMENTAL`, it overrides the file. Remove
+that input for auto mode or set it to `"false"` for full reviews.
+A [`fail_on`](../reference/glossary.md#fail-on) gate always checks the whole PR.
+
 ## Try It Locally First
 
 To preview findings without posting, [install the CLI](install-the-cli.md)
@@ -2092,7 +2120,6 @@ These are unavailable on Gitea, and lgtmaybe skips them rather than failing:
 
 | Not available | Why | What happens instead |
 |---|---|---|
-| Incremental review | Older servers return only comparison metadata. Full reviews use the merge-base and head trees on those servers | Every run is a full review |
 | Resolve-on-fix before Gitea 1.26 | The resolve-comment endpoint arrived in 1.26 | Fixed findings' comments stay open |
 | 👎 feedback (`learn_feedback`) | Not implemented in the Gitea adapter | A downvoted finding can be posted again on a later run |
 | Symbol resolution | No base-branch clone in the Gitea adapter | Reflection judges cross-file findings without the symbol's definition |
@@ -2324,9 +2351,18 @@ Forgejo supports [lenses](../reference/glossary.md#lens),
 and static analysis. You can also use labels, the change overview, the
 `fail_on` gate and slash commands with a dedicated token.
 
-As on [Gitea](review-on-gitea.md#what-works-and-what-does-not), you cannot use
-[incremental review](../reference/glossary.md#incremental-review), 👎 feedback
-or symbol resolution.
+Forgejo and Codeberg use [incremental review](../reference/glossary.md#incremental-review)
+on pushes by default. After you upgrade, the first full review records the
+commit. Push again and look for “Incremental review of the changes since”
+in the summary. If the token cannot identify the bot or the server cannot
+verify the changes, lgtmaybe reviews the whole PR.
+
+To keep full reviews on every push, set `incremental: false` in
+`.lgtmaybe.yml` on the base branch. See [Review Only New Commits](review-on-gitea.md#review-only-new-commits)
+for the workflow override and the `fail_on` exception. The two-push test
+runs on Forgejo 11 and 17.
+
+You cannot use 👎 feedback or symbol resolution.
 
 **Close fixed threads by hand.** Gitea 1.26 and later can resolve comments
 automatically. Forgejo's web page can mark a review conversation resolved, but its API
@@ -5290,7 +5326,7 @@ Action input: `spec_review`.
 
 ### incremental
 
-Commit-scoped review on GitHub, also called
+Commit-scoped review on GitHub, GitLab, Gitea, Forgejo and Codeberg, also called
 [incremental review](../reference/glossary.md#incremental-review). On a re-run, lgtmaybe reads a
 hidden [watermark](../reference/glossary.md#watermark) from its own summary comment. The watermark
 is the [head SHA](../reference/glossary.md#head-sha) its last completed review covered. lgtmaybe then
@@ -13037,8 +13073,8 @@ feature at all.
 | `SupportsLabels` | ✅ | ✅ | ✅ | not yet |
 | `SupportsChecks`: check run / commit status | ✅ | ✅ | ✅ | not yet |
 | `SupportsThreadResolution`: auto-resolve a fixed finding | ✅ GraphQL | ✅ REST | ✗ no API | not yet |
-| `SupportsIncremental`: review only new commits | ✅ | ✅ | ✗ no compare diff | not yet |
-| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | not yet | ✗ no compare diff | not yet |
+| `SupportsIncremental`: review only new commits | ✅ | ✅ | ✅ | not yet |
+| `SupportsDiffFingerprint`: skip a rebase that left the diff unchanged | ✅ | not yet | not yet | not yet |
 | `SupportsScanManifests`: fetch dependency manifests for scanning | ✅ | ✅ | ✅ | ✅ |
 | `SupportsPermissions`: only writers run slash commands | ✅ | ✗ no slash commands | ✅ | ✗ no slash commands |
 | `SupportsFeedback`: learn from 👎 reactions | ✅ | ✅ award emoji | ✗ | not yet |

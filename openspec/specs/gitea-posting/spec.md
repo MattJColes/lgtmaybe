@@ -79,11 +79,8 @@ rather than posted on a line the reviewer cannot stand behind.
 
 ### Requirement: Unavailable capabilities are not claimed
 
-The adapter SHALL declare only the optional capability protocols Gitea can
-actually serve. Incremental review and validated thread resolution SHALL NOT be
-claimed — older Gitea servers return only comparison metadata, and Gitea
-cannot reply in a review thread — so a caller degrades to a full
-review instead of calling a method that cannot work.
+The adapter SHALL support incremental review. It SHALL NOT claim validated
+thread resolution because Gitea cannot reply in a review thread.
 <!-- anchor: gitea.capabilities -->
 
 #### Scenario: validated thread resolution is absent
@@ -99,6 +96,10 @@ and the head (or the file is gone). Gitea has no "outdated" flag, so the file is
 read at both commits. An unreadable side, an old-file comment, or a partial run
 SHALL resolve nothing, and no resolve failure SHALL fail the review.
 <!-- anchor: gitea.resolve -->
+
+#### Scenario: an untouched file
+- **WHEN** a comment belongs to a file outside the increment
+- **THEN** leave it open even if its line is outdated
 
 #### Scenario: a fixed finding's comment is resolved
 - **WHEN** a complete run no longer produces a finding and its line changed
@@ -196,3 +197,27 @@ pull request.
   still going
 - **THEN** the run that comment starts is skipped in its own group and the
   command finishes
+
+### Requirement: Review pushes since the last completed head
+
+The adapter SHALL compare complete trees at the last completed commit and
+the new head only after proving a continuous single-parent chain between them.
+The adapter SHALL fall back to full review if it cannot verify the comparison.
+<!-- anchor: gitea.incremental -->
+
+#### Scenario: a follow-up push on Gitea, Forgejo or Codeberg
+- **WHEN** the new head descends directly or through linear commits from a completed review
+- **THEN** only the changes since that review are returned for incremental review
+
+#### Scenario: completion is uncertain
+- **WHEN** no trusted summary exists or a required overview has no trusted stamp
+- **THEN** use a full review
+
+#### Scenario: an incomplete run
+- **WHEN** a summary or overview update lacks a completion SHA
+- **THEN** keep its prior stamp only from the posting identity's own footer
+- **AND** use the overview stamp when the overview is required
+
+#### Scenario: comparison is unsafe
+- **WHEN** a merge, rewritten history, incomplete response or failed lookup prevents verification
+- **THEN** return no increment and review the whole pull request

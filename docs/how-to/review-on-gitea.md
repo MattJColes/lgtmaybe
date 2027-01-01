@@ -64,6 +64,34 @@ where a setting goes.
 The workflow reads the file from the base branch. A `/review` comment has no
 base branch in its event, so the workflow uses the default branch instead.
 
+## Review Only New Commits
+
+The example workflow uses [incremental review](../reference/glossary.md#incremental-review)
+on pushes by default. If you pin the container to an older release, update it
+to a version that includes this feature. You need no new token scopes.
+Leave `incremental` unset for the default behaviour.
+
+1. Open a PR or push to one that has an old summary. The first full review
+   records the commit in the existing summary.
+2. Push another commit. Look for “Incremental review of the changes since”
+   and the previous commit ID in the summary.
+
+If the server cannot read the old review or prove which commits changed,
+lgtmaybe reviews the whole PR. This also covers merges and rewritten history.
+We tested two pushes on Gitea 1.25.5 and 29.0.0.
+
+For one full review, comment `/review full` with write access. To keep the old
+behaviour on every push, set this in [`.lgtmaybe.yml`](configure-lgtmaybe-yml.md#incremental)
+on the base branch:
+
+```yaml
+incremental: false
+```
+
+If the Review step sets `INPUT_INCREMENTAL`, it overrides the file. Remove
+that input for auto mode or set it to `"false"` for full reviews.
+A [`fail_on`](../reference/glossary.md#fail-on) gate always checks the whole PR.
+
 ## Try It Locally First
 
 To preview findings without posting, [install the CLI](install-the-cli.md)
@@ -106,7 +134,6 @@ These are unavailable on Gitea, and lgtmaybe skips them rather than failing:
 
 | Not available | Why | What happens instead |
 |---|---|---|
-| Incremental review | Older servers return only comparison metadata. Full reviews use the merge-base and head trees on those servers | Every run is a full review |
 | Resolve-on-fix before Gitea 1.26 | The resolve-comment endpoint arrived in 1.26 | Fixed findings' comments stay open |
 | 👎 feedback (`learn_feedback`) | Not implemented in the Gitea adapter | A downvoted finding can be posted again on a later run |
 | Symbol resolution | No base-branch clone in the Gitea adapter | Reflection judges cross-file findings without the symbol's definition |

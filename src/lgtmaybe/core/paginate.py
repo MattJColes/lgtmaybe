@@ -16,6 +16,7 @@ An empty page always ends the walk, so an over-counting total can't loop.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -32,6 +33,21 @@ def paginate_pages(
     limit: int,
     timeout: float = _TIMEOUT,
 ) -> list[dict[str, Any]]:
+    """Collect every page for callers that need the complete list."""
+    return list(
+        iter_items(client, url, headers, page_param=page_param, limit=limit, timeout=timeout)
+    )
+
+
+def iter_items(
+    client: httpx.Client,
+    url: str,
+    headers: dict[str, str],
+    *,
+    page_param: str,
+    limit: int,
+    timeout: float = _TIMEOUT,
+) -> Iterator[dict[str, Any]]:
     """Every page of a forge list endpoint, flattened.
 
     Args:
@@ -50,7 +66,7 @@ def paginate_pages(
     HTTP error status still raises, so a failed listing is never silently
     reported as a short one.
     """
-    items: list[dict[str, Any]] = []
+    seen = 0
     page = 1
     while True:
         resp = client.get(
@@ -62,10 +78,11 @@ def paginate_pages(
         resp.raise_for_status()
         batch = resp.json()
         if not isinstance(batch, list) or not batch:
-            return items
-        items.extend(batch)
+            return
+        yield from batch
+        seen += len(batch)
         total = resp.headers.get("X-Total-Count", "")
-        done = len(items) >= int(total) if total.isdigit() else len(batch) < limit
+        done = seen >= int(total) if total.isdigit() else len(batch) < limit
         if done:
-            return items
+            return
         page += 1

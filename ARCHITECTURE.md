@@ -179,8 +179,8 @@ a comment. Everything richer (incremental review, thread resolution, labels,
 checks, feedback, file reads) is an optional `Supports*` protocol that the
 review use case (`review.py`) and the CLI probe for and skip when absent. That
 is what lets an adapter be **honest** about what its host cannot do rather than
-failing at run time: Gitea claims neither incremental review nor thread
-resolution, GitLab claims both, and Azure DevOps claims neither yet.
+failing at run time: Gitea supports incremental review but lacks validated thread
+resolution, GitLab supports both, and Azure DevOps claims neither yet.
 
 The engine never sees a gateway at all — it takes a `PRContext` and returns
 findings — which is why `local/` can produce one from `git` with no host

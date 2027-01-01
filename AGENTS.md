@@ -131,8 +131,9 @@ host.** Host differences: `docs/explanation/architecture.md` and
 - `core/forge.parse_pr_url` gives a `PRLocator` (forge, host, repo, number);
   `cli._GATEWAY_BUILDERS` maps forge to adapter. Host is carried because
   self-hosted GitLab/Gitea is the norm.
-- **GitHub** is the complete adapter. **Gitea** (`gitea/gateway.py`) lacks
-  incremental review (its API cannot serve it); its summary is an issue comment
+- **GitHub** is the complete adapter. **Gitea** (`gitea/gateway.py`) serves Gitea, Forgejo and Codeberg.
+  Incremental review needs a verified single-parent chain and complete trees
+  at both commits. Its summary is an issue comment
   because a submitted Gitea review is immutable. Resolve-on-fix works like Azure
   DevOps (gated on the submission's completed head, line compared at the comment's
   `commit_id`), on Gitea 1.26+ only: Forgejo and older Gitea 404, which stops
