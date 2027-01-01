@@ -1,5 +1,24 @@
 # Changelog
 
+## [4.15.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.14.0...lgtmaybe-v4.15.0) (2027-01-01)
+
+
+### Features
+
+* **mcp:** install and remove agent-native reviews for five clients ([#1155](https://github.com/MattJColes/lgtmaybe/issues/1155)) ([3d5aaf6](https://github.com/MattJColes/lgtmaybe/commit/3d5aaf61c394b506045409f205d56c518e5c6379))
+* **mcp:** run local reviews using the coding agent’s session ([#1154](https://github.com/MattJColes/lgtmaybe/issues/1154)) ([dfd4f04](https://github.com/MattJColes/lgtmaybe/commit/dfd4f04e65fcf9a7994a9a71051cd2076507c800))
+
+
+### Bug Fixes
+
+* **mcp:** release setup locks after interrupted installs ([#1156](https://github.com/MattJColes/lgtmaybe/issues/1156)) ([3c0ef29](https://github.com/MattJColes/lgtmaybe/commit/3c0ef2935f6a40b2d50db519ed4e858af2c4331d))
+
+
+### Documentation
+
+* correct incremental review support for Gitea, Forgejo and Codeberg ([#1153](https://github.com/MattJColes/lgtmaybe/issues/1153)) ([74c7b05](https://github.com/MattJColes/lgtmaybe/commit/74c7b056f5166e8b0913388f17f0e802e21f4bc6))
+* remove remaining Forgejo and Codeberg preview labels ([#1151](https://github.com/MattJColes/lgtmaybe/issues/1151)) ([4e12af5](https://github.com/MattJColes/lgtmaybe/commit/4e12af532364a57fdfe1ca36232cc197fd031026))
+
 ## [4.14.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.3...lgtmaybe-v4.14.0) (2027-01-01)
 
 
