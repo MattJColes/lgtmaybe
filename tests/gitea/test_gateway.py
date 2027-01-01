@@ -1548,3 +1548,37 @@ class TestPagination:
         _gateway(httpx.Client()).post_review(submission([finding], "1 finding", diff=DIFF))
 
         assert not reviews.called, "the finding on page 2 was already posted"
+
+
+@respx.mock
+def test_the_inline_review_is_bound_to_the_head_it_was_computed_against() -> None:
+    """A push mid-review must not re-anchor positions computed for the old head."""
+    _stub_context_routes()
+    respx.route(method="GET", url__startswith=f"{PR_URL}/reviews").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+    respx.route(method="GET", url__startswith=f"{API}/issues/{PR_NUMBER}/comments").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+    respx.post(f"{API}/issues/{PR_NUMBER}/comments").mock(
+        return_value=httpx.Response(201, json={"id": 1})
+    )
+    reviews = respx.post(f"{PR_URL}/reviews").mock(return_value=httpx.Response(200, json={}))
+    gateway = _gateway(httpx.Client())
+    ctx = gateway.get_pr_context()
+    finding = ReviewFinding(
+        path="app.py",
+        line=2,
+        side="RIGHT",
+        severity=Severity.high,
+        title="Hardcoded password",
+        body="Move it to the environment.",
+        anchor='password = "hunter2"',
+        anchored=True,
+    )
+
+    gateway.post_review(submission([finding], "1 finding", diff=ctx.diff))
+
+    import json as _json
+
+    assert _json.loads(reviews.calls[0].request.content)["commit_id"] == ctx.head_sha

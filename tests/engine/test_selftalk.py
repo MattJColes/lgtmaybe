@@ -176,3 +176,12 @@ def test_drop_self_talk_leaves_a_clean_list_alone() -> None:
     findings = [_finding(), _finding(line=2)]
 
     assert drop_self_talk(findings) == (findings, [])
+
+
+def test_a_bug_report_pairing_corrupted_output_and_valid_json_is_kept() -> None:
+    """Both phrases about someone else's code are still a genuine finding."""
+    finding = _finding(
+        title="Endpoint returns corrupted output instead of valid JSON",
+        body="When the list is empty the handler emits truncated bytes.",
+    )
+    assert not is_self_talk(finding)

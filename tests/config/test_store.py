@@ -209,3 +209,35 @@ def test_sample_advanced_keys_round_trip(cfg_home: Path, key: str, value: str) -
     coerced = store.set_key(key, value)
 
     assert store.get_key(key) == coerced
+
+
+def test_a_corrupt_config_raises_a_value_error_without_the_source_lines(tmp_path: Path) -> None:
+    """`config get`/`set`/`init` catch ValueError; PyYAML's raw error would both
+    escape as a traceback and echo the offending line (which may hold a secret)."""
+    path = tmp_path / "config.yml"
+    path.write_text(
+        "provider: ollama\napi_key: sk-secret-value\nbroken: [unclosed\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="could not parse YAML file") as raised:
+        store.load(path)
+
+    assert "sk-secret-value" not in str(raised.value)
+    assert "line" in str(raised.value)
+
+
+def test_config_get_reports_a_corrupt_file_cleanly(cfg_home: Path) -> None:
+    from click.testing import CliRunner
+
+    from lgtmaybe.cli import main
+
+    store.user_config_path().parent.mkdir(parents=True, exist_ok=True)
+    store.user_config_path().write_text(
+        "provider: ollama\napi_key: sk-secret-value\nbroken: [unclosed\n", encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(main, ["config", "get", "provider"])
+
+    assert result.exit_code == 1
+    assert "Traceback" not in result.output
+    assert "sk-secret-value" not in result.output

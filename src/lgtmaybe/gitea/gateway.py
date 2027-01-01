@@ -242,6 +242,9 @@ class GiteaGateway:
                 json={
                     "body": "",
                     "event": "COMMENT",
+                    # Bind the review to the head its positions were computed
+                    # against; omitted, Gitea anchors them to the current head.
+                    **({"commit_id": self._head_sha} if self._head_sha else {}),
                     "comments": [comment for comment, _f in inline],
                 },
                 timeout=_TIMEOUT,

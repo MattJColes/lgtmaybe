@@ -155,4 +155,4 @@ def _read(
     except OSError as exc:
         raise ValueError(f"could not read YAML file {path}: {exc}") from exc
     except yaml.YAMLError as exc:
-        raise ValueError(f"could not read YAML file {path}: {loader.yaml_problem(exc)}") from exc
+        raise ValueError(f"could not read YAML file {path}: {store.yaml_problem(exc)}") from exc
