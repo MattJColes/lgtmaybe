@@ -289,10 +289,26 @@ def _is_unterminated(text: str) -> bool:
         return True
     if not opened or end_at is None:
         return False
-    tail = text[end_at:].lstrip()
-    if not tail or tail[0] not in _CLOSER:
-        return False
-    return _opens_unclosed_container(tail)
+    return _tail_has_cut_container(text[end_at:])
+
+
+def _tail_has_cut_container(tail: str) -> bool:
+    """True when JSON-looking text after a closed container opens and never closes.
+
+    Scanned across the whole tail, not only its first character: a short prose
+    word can precede a cut-off envelope. An opener must be followed by a JSON
+    value start (object/array/string/close), so a prose citation like ``[1]``
+    does not count.
+    """
+    for index, ch in _outside_strings(tail):
+        if ch not in _CLOSER:
+            continue
+        rest = tail[index + 1 :].lstrip()
+        if not rest or rest[0] not in '"{[]}':
+            continue
+        if _opens_unclosed_container(tail[index:]):
+            return True
+    return False
 
 
 def _opens_unclosed_container(text: str) -> bool:

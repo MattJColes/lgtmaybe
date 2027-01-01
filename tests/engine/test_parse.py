@@ -736,3 +736,11 @@ def test_a_complete_bare_finding_is_not_truncated_by_a_trailing_prose_bracket() 
     raw = json.dumps(_VALID_FINDING) + "\n\nNote: see [1 for details."
     findings = parse_findings(raw)
     assert [f.path for f in findings] == ["src/app.py"]
+
+
+def test_a_cut_envelope_after_prose_still_counts_as_truncated() -> None:
+    """A short prose word before the next envelope must not hide the cut."""
+    raw = '{"findings": []} Here is the answer: {"findings": [{"path": "a.py"'
+    with pytest.raises(ParseError) as exc_info:
+        parse_findings(raw)
+    assert exc_info.value.truncated
