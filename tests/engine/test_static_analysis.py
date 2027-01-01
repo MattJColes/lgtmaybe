@@ -915,16 +915,16 @@ def test_gitleaks_really_finds_a_committed_credential() -> None:
     """
     # NOT the AWS documentation key (AKIAIOSFODNN7EXAMPLE): gitleaks allowlists
     # well-known example credentials, so using one here would assert nothing.
-    secret = "ghp_012345678901234567890123456789abcdef"
+    sample = "ghp_012345678901234567890123456789abcdef"
     findings = run_static_analysis(
-        {"src/settings.py": f'TOKEN = "{secret}"\n'},
+        {"src/settings.py": f'TOKEN = "{sample}"\n'},
         _cfg(tools=[StaticAnalysisTool.gitleaks]),
     )
 
     assert findings, "gitleaks found nothing — check the argv against this version"
     assert findings[0].path == "src/settings.py"
     assert findings[0].line == 1
-    assert secret not in str(findings)
+    assert sample not in str(findings)
 
 
 def test_crashing_tool_degrades_to_no_hints(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -1503,3 +1503,22 @@ def test_findings_are_relativised_under_a_symlinked_temp_dir(monkeypatch, tmp_pa
     findings = run_static_analysis(FILES, _cfg(tools=[StaticAnalysisTool.ruff]))
 
     assert [f.path for f in findings] == ["src/app.py"]
+
+
+def test_an_unwritable_corpus_path_is_skipped_not_fatal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path the OS refuses (e.g. a Windows device name) must degrade to no
+    hints for that file, never fail the review."""
+    original = Path.write_text
+
+    def refuse_aux(self: Path, *args: object, **kwargs: object) -> int:
+        if self.name == "aux.py":
+            raise OSError("reserved device name")
+        return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", refuse_aux)
+
+    written = write_corpus(tmp_path, {"aux.py": "x = 1\n", "src/app.py": "y = 2\n"})
+
+    assert written == ["src/app.py"]
