@@ -21,8 +21,8 @@ pip install 'lgtmaybe[mcp]'
 ```
 
 Homebrew already includes MCP support. Run this command once and pick
-Claude Code, Codex, Oh My Pi, Pi, OpenCode, Hermes Agent, DeepSeek Harness
-or Google Antigravity.
+Claude Code, Codex, Oh My Pi, Pi, OpenCode, Hermes Agent, DeepSeek Harness,
+Google Antigravity, ZCode, Zed, VS Code (Copilot) or WebStorm (Air).
 
 ```bash
 lgtmaybe mcp install

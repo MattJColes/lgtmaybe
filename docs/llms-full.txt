@@ -203,7 +203,8 @@ lgtmaybe mcp install
 
 You can also name the client directly. For example, run
 `lgtmaybe mcp install codex` for Codex. The other choices are `claude`,
-`omp`, `pi`, `opencode`, `hermes`, `dsh` and `antigravity`.
+`omp`, `pi`, `opencode`, `hermes`, `dsh`, `antigravity`, `zcode`, `zed`,
+`vscode` and `webstorm`.
 
 The installer registers `lgtmaybe-reviewer` for your user account. It keeps
 your current provider and model. For Oh My Pi it adds a blocking reviewer,
@@ -428,7 +429,8 @@ Choose your code host to set up inline comments and a summary.
 
 For local changes, start with the coding agent you already use. Claude Code,
 Codex, Oh My Pi, Pi, OpenCode, Hermes Agent, DeepSeek Harness and Google
-Antigravity all support local MCP servers.
+Antigravity support local MCP servers. So do ZCode, Zed, VS Code with
+Copilot and WebStorm with Air.
 With **agent-native mode**, lgtmaybe prepares the review and checks the
 answers. Your coding agent does the model work. You need no separate API
 key or lgtmaybe login.
@@ -451,6 +453,7 @@ output (stdio).
 - [Use Your Claude Code or Codex Plan](#use-your-claude-code-or-codex-plan)
 - [Use Oh My Pi, Pi or OpenCode](#use-oh-my-pi-pi-or-opencode)
 - [Use Hermes Agent, DeepSeek Harness or Google Antigravity](#use-hermes-agent-deepseek-harness-or-google-antigravity)
+- [Use ZCode, Zed, VS Code or WebStorm](#use-zcode-zed-vs-code-or-webstorm)
 - [Choose a Provider and Model](#choose-a-provider-and-model)
 - [Run Your First Agent-Native Review](#run-your-first-agent-native-review)
 - [Add It to Claude Code](#add-it-to-claude-code)
@@ -492,6 +495,10 @@ one command from this table.
 | Hermes Agent | `lgtmaybe mcp install hermes` |
 | DeepSeek Harness | `lgtmaybe mcp install dsh` |
 | Google Antigravity | `lgtmaybe mcp install antigravity` |
+| ZCode | `lgtmaybe mcp install zcode` |
+| Zed | `lgtmaybe mcp install zed` |
+| VS Code (Copilot) | `lgtmaybe mcp install vscode` |
+| WebStorm (Air) | `lgtmaybe mcp install webstorm` |
 
 Claude Code and Codex use their own CLI, so put that command on your PATH.
 For the other clients the installer updates a JSON or YAML file. It adds a
@@ -511,6 +518,10 @@ environment for both commands so they find the same settings.
 | Hermes Agent | `config.yaml` under `HERMES_HOME` or `~/.hermes` |
 | DeepSeek Harness | `cordis.patch.yml` under `DSH_HOME` or `~/.dsh` (all profiles) |
 | Google Antigravity | `~/.gemini/config/mcp_config.json` |
+| ZCode | `~/.zcode/cli/config.json` |
+| Zed | `~/.config/zed/settings.json` on macOS and Linux, `%APPDATA%\Zed\settings.json` on Windows. Linux uses `FLATPAK_XDG_CONFIG_HOME` or `XDG_CONFIG_HOME` when set. |
+| VS Code (Copilot) | `mcp-config.json` under `COPILOT_HOME` or `~/.copilot` |
+| WebStorm (Air) | `~/.jetbrains/mcp/mcp.json`, shared across JetBrains IDEs |
 | Pi | `PI_CODING_AGENT_DIR`, otherwise `~/.pi/agent` |
 | Oh My Pi | A named `OMP_PROFILE` or `PI_PROFILE` under the home-relative `PI_CONFIG_DIR` (default `.omp`). Without a named profile, `PI_CODING_AGENT_DIR` overrides the default agent directory. |
 
@@ -690,6 +701,36 @@ share the user file. For manual setup, use the `mcpServers` JSON example
 [above](#use-oh-my-pi-pi-or-opencode) in `~/.gemini/config/mcp_config.json`.
 Check MCP Servers in the app or run `agy mcp list` in a terminal.
 
+## Use ZCode, Zed, VS Code or WebStorm
+
+Run the [install command for your client](#register-your-client) on the
+machine where the agent runs. Start a new session in the repository.
+Look for `start_review`, `submit_review` and `cancel_review` under
+`lgtmaybe-reviewer`. Approve the tools if your client asks.
+
+- **[ZCode](https://www.zcode.network/en/docs/mcp-services/)** uses
+  `mcp.servers`. Run `/mcp list` to check the connection. If you edit a
+  separate worktree, open that worktree as the project. The
+  [provider example](#add-it-to-zcode) runs a separate model.
+- **[Zed](https://zed.dev/docs/reference/all-settings)** uses
+  `context_servers` in your user settings. The installer keeps comments
+  and trailing commas. Check **Settings → AI → MCP Servers**.
+- **[VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)**
+  uses Copilot Global. This shares the server with other Copilot sessions
+  on that host. For a remote session, install inside the remote environment.
+  An editor profile's `mcp.json` belongs to the older Local harness.
+- **[WebStorm](https://www.jetbrains.com/help/air/air-in-ides-extend-agent-capabilities.html)**
+  uses the Air plugin. Check **Settings → AI → Air → MCP Servers**.
+  If you use [AI Assistant](https://www.jetbrains.com/help/ai-assistant/mcp.html)
+  without Air, add a local server in its MCP settings using the
+  [JSON example](#use-oh-my-pi-pi-or-opencode). Set the working directory
+  to your repository.
+
+[Try a review](#run-your-first-agent-native-review) with a small tracked edit.
+If your agent cannot start subagents, ask it to answer each task itself
+instead of cancelling. Check that the review saw the edit before relying
+on a clean result.
+
 ## Choose a Provider and Model
 
 **Try your default first.** Start `omp`, `pi` or `opencode` without a model
@@ -838,7 +879,9 @@ codex mcp get lgtmaybe
 
 ## Add It to ZCode
 
-Open `~/.zcode/cli/config.json`. Merge the `lgtmaybe` entry into
+For reviews with your current ZCode session, use
+[agent-native setup](#use-zcode-zed-vs-code-or-webstorm). For a separate
+provider, open `~/.zcode/cli/config.json`. Merge the `lgtmaybe` entry into
 `mcp.servers`. Keep your existing hooks, plugins and other servers.
 Replace `/full/path/to/lgtmaybe` with the output of `command -v lgtmaybe`.
 
