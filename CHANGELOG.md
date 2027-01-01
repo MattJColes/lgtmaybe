@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.14.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.3...lgtmaybe-v4.14.0) (2027-01-01)
+
+
+### Features
+
+* review incremental pushes on Gitea, Forgejo and Codeberg ([#1149](https://github.com/MattJColes/lgtmaybe/issues/1149)) ([c341325](https://github.com/MattJColes/lgtmaybe/commit/c34132594ff10bc136d024ae8adde5e036cf48b1)), refs [#1140](https://github.com/MattJColes/lgtmaybe/issues/1140)
+
 ## [4.13.3](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.13.2...lgtmaybe-v4.13.3) (2027-01-01)
 
 
