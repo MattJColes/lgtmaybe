@@ -43,6 +43,7 @@ from lgtmaybe.core.diffparse import walk_diff
 from lgtmaybe.core.logging import get_logger
 
 from . import retrieve, worktree
+from .compress import count_tokens
 
 _log = get_logger(__name__)
 
@@ -555,6 +556,7 @@ def build_spec_text(
     contents: Mapping[str, str],
     *,
     claims: Sequence[str],
+    budget_tokens: int | None = None,
 ) -> str | None:
     """Render the spec block's body, or None when there is nothing to judge against.
 
@@ -585,6 +587,20 @@ def build_spec_text(
         return None
 
     if claims:
-        parts.append(_CLAIMS_LEAD_IN + "\n" + "\n".join(f"- {claim}" for claim in claims))
+        # Ticked tasks come from the diff, so they are attacker-controlled: fit
+        # them inside what the spec budget has left, never on top of it.
+        room = (
+            None
+            if budget_tokens is None
+            else budget_tokens - count_tokens("\n\n".join(parts) + "\n\n" + _CLAIMS_LEAD_IN)
+        )
+        kept: list[str] = []
+        for claim in claims:
+            line = f"- {claim}"
+            if room is not None and count_tokens("\n".join([*kept, line])) > room:
+                break
+            kept.append(line)
+        if kept:
+            parts.append(_CLAIMS_LEAD_IN + "\n" + "\n".join(kept))
 
     return "\n\n".join(parts)

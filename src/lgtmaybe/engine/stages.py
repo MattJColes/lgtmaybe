@@ -185,6 +185,11 @@ def files_not_visible(changed_files: Sequence[str], batch_paths: set[str]) -> li
 # material handed to ONE lens per batch, not the diff under review.
 _SPEC_BUDGET_DIVISOR = 8
 
+# Slice of the input budget the PR's stated intent may take. PR prose is
+# attacker-controlled on a fork, so an unbounded description could crowd out
+# the diff and blow the request budget.
+_INTENT_BUDGET_DIVISOR = 8
+
 
 class _SpecContext(NamedTuple):
     """What spec resolution decided: the block to send, and what it could not."""
@@ -253,7 +258,9 @@ def _resolve_spec(cfg: ReviewConfig, ctx: PRContext, root: Path) -> _SpecContext
             "matched spec did not fit the spec budget",
             extra={"specs": list(unfit), "budget_tokens": budget},
         )
-    text = specs.build_spec_text(selected, contents, claims=specs.ticked_tasks(ctx.diff))
+    text = specs.build_spec_text(
+        selected, contents, claims=specs.ticked_tasks(ctx.diff), budget_tokens=budget
+    )
     if text is None:
         _log.info("spec lens skipped — no spec text fit the budget")
         return _SpecContext(None, unfit)
@@ -264,12 +271,13 @@ def _resolve_spec(cfg: ReviewConfig, ctx: PRContext, root: Path) -> _SpecContext
     return _SpecContext(redact(text), unfit)
 
 
-def stated_intent(ctx: PRContext) -> str:
+def stated_intent(ctx: PRContext, *, max_tokens: int | None = None) -> str:
     """The PR's stated intent as one labelled text block, or "" when none is stated.
 
     Title + description come from a GitHub PR; commit names (first lines) come
     from either the PR's commit list or local ``git log`` — so the intent lens
-    works the same on the CLI as on a PR.
+    works the same on the CLI as on a PR. *max_tokens* caps the block at a line
+    boundary with a visible cut marker; without it the text is unbounded.
     """
     parts: list[str] = []
     if ctx.title.strip():
@@ -279,7 +287,31 @@ def stated_intent(ctx: PRContext) -> str:
     subjects = [s.strip() for s in ctx.commit_messages if s.strip()]
     if subjects:
         parts.append("Commit messages:\n" + "\n".join(f"- {s}" for s in subjects))
-    return "\n\n".join(parts)
+    text = "\n\n".join(parts)
+    if max_tokens is not None:
+        text = _cap_tokens(text, max_tokens)
+    return text
+
+
+def _cap_tokens(text: str, limit: int) -> str:
+    """Trim text to *limit* tokens at a line boundary, marking the cut."""
+    if count_tokens(text) <= limit:
+        return text
+    lines = text.splitlines()
+    mark = "\n[cut to fit]"
+
+    def cost(count: int) -> int:
+        return count_tokens("\n".join(lines[:count]) + mark)
+
+    lo, hi = 0, len(lines)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if cost(mid) <= limit:
+            lo = mid
+        else:
+            hi = mid - 1
+    # Never turn a stated intent into none: the lens existing is a signal.
+    return "[cut to fit]" if lo == 0 else "\n".join(lines[:lo]) + mark
 
 
 _BOUNDARY_SCAN_WORKERS = 8
@@ -317,23 +349,38 @@ def _definition_spans_by_path(
 _WRAPPER_OVERHEAD_TOKENS = 400
 
 
-def _prompt_overhead_tokens(lenses: Sequence[_Lens], cfg: ReviewConfig) -> int:
+def batch_block_reserve(
+    cfg: ReviewConfig, *, has_intent: bool, has_spec: bool, has_directory: bool
+) -> int:
+    """Tokens the per-batch blocks may add to each call: one budget share each.
+
+    Stated intent is capped at a share, the spec and directory blocks each get
+    one, so reserving them keeps a packed batch inside `max_input_tokens`.
+    """
+    share = cfg.batching.max_input_tokens // _SPEC_BUDGET_DIVISOR
+    return share * sum((has_intent, has_spec, has_directory))
+
+
+def _prompt_overhead_tokens(
+    lenses: Sequence[_Lens], cfg: ReviewConfig, extra_reserve: int = 0
+) -> int:
     """Tokens every lens call spends on prompt rather than diff.
 
     `max_input_tokens` is the budget for the REQUEST, but only the diff was
     measured against it — so a batch packed to exactly fill the budget produced
     a request over it by the preamble plus a lens block. The reserve covers the
     widest lens, because each call carries exactly one and the batch has to fit
-    whichever it is.
+    whichever it is, plus *extra_reserve* for the per-batch blocks attached to
+    the call (intent, spec, directory rules).
     """
     preamble = count_tokens(
         build_shared_preamble(cfg.language, cfg.mid_review_retrieval, project_context(cfg.project))
     )
     widest_lens = max((count_tokens(lens.user_block) for lens in lenses), default=0)
-    return preamble + widest_lens + _WRAPPER_OVERHEAD_TOKENS
+    return preamble + widest_lens + _WRAPPER_OVERHEAD_TOKENS + extra_reserve
 
 
-def _batch_budget(lenses: Sequence[_Lens], cfg: ReviewConfig) -> int:
+def _batch_budget(lenses: Sequence[_Lens], cfg: ReviewConfig, extra_reserve: int = 0) -> int:
     """The diff budget per batch: the input budget less the prompt overhead.
 
     The reserve is skipped when it would take half the budget or more. A
@@ -341,10 +388,12 @@ def _batch_budget(lenses: Sequence[_Lens], cfg: ReviewConfig) -> int:
     reserving anyway would shrink the diff share to nothing and split every file
     into single hunks — making a misconfiguration worse rather than safer.
     """
-    overhead = _prompt_overhead_tokens(lenses, cfg)
-    if overhead * 2 >= cfg.batching.max_input_tokens:
+    # The hopeless-budget check looks at the base prompt only: per-batch blocks
+    # are the review's own choice and must still be reserved when they fit.
+    base = _prompt_overhead_tokens(lenses, cfg)
+    if base * 2 >= cfg.batching.max_input_tokens:
         return max(1, cfg.batching.max_input_tokens)
-    return cfg.batching.max_input_tokens - overhead
+    return max(1, cfg.batching.max_input_tokens - base - extra_reserve)
 
 
 def _unbatched_hint_carrier(lenses: Sequence[_Lens]) -> _Lens | None:
@@ -420,7 +469,7 @@ class RedactedInputs(NamedTuple):
     intent: str | None
 
 
-def redact_inputs(ctx: PRContext) -> RedactedInputs:
+def redact_inputs(ctx: PRContext, *, max_tokens: int | None = None) -> RedactedInputs:
     """Stage 1: redact secrets from the diff, and from the stated intent."""
     # 1. Redact secrets from the diff before it leaves this process.
     with profiler.stage("redact"):
@@ -433,7 +482,7 @@ def redact_inputs(ctx: PRContext) -> RedactedInputs:
         #
         #     Only REDACTED here; the wrapping happens per batch, because the
         #     block also has to name the files that batch cannot see.
-        intent_text = stated_intent(ctx)
+        intent_text = stated_intent(ctx, max_tokens=max_tokens)
         clean_intent = redact(intent_text) if intent_text else None
     return RedactedInputs(clean_diff, clean_intent)
 
@@ -840,12 +889,18 @@ def feature_completeness_context(
 
 
 def batch_patches(
-    file_patches: list[_Patch], lenses: Sequence[_Lens], cfg: ReviewConfig
+    file_patches: list[_Patch],
+    lenses: Sequence[_Lens],
+    cfg: ReviewConfig,
+    *,
+    extra_reserve: int = 0,
 ) -> list[list[_Patch]]:
     """Stage 4a: pack the patches into batches that fit one lens call's budget."""
     with profiler.stage("batch"):
         return batch_files(
-            file_patches, max_tokens=_batch_budget(lenses, cfg), recursive=cfg.batching.recursive
+            file_patches,
+            max_tokens=_batch_budget(lenses, cfg, extra_reserve),
+            recursive=cfg.batching.recursive,
         )
 
 

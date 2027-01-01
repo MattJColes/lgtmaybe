@@ -166,7 +166,7 @@ def structured_call(
     object itself to lay several sections out in one comment, while describe
     and diagram render their own Markdown from what it parsed.
     """
-    intent = stated_intent(ctx)
+    intent = stated_intent(ctx, max_tokens=cfg.batching.max_input_tokens // 8)
     parts: list[str] = []
     if intent:
         parts.append(wrap_intent(redact(intent)))

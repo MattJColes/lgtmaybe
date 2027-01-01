@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from lgtmaybe.engine.compress import count_tokens
 from lgtmaybe.engine.specs import (
     SpecBundle,
     SpecSystem,
@@ -476,6 +477,20 @@ class TestBuildSpecText:
 
         assert text is not None
         assert "T014 Implement PaymentService" in text
+
+    def test_claims_are_capped_by_the_spec_budget(self) -> None:
+        # Ticked tasks come from the diff, so they cannot grow the spec call
+        # past the budget it was given.
+        bundle, contents = self._bundle(), {".kiro/specs/checkout/requirements.md": "req\n"}
+        base = build_spec_text([bundle], contents, claims=[])
+        assert base is not None
+        budget = count_tokens(base) + 80
+        claims = [f"{i}. Do task {i} in src/file_{i}.py" for i in range(500)]
+        text = build_spec_text([bundle], contents, claims=claims, budget_tokens=budget)
+        assert text is not None
+        assert "Do task 0" in text
+        assert "Do task 499" not in text
+        assert count_tokens(text) <= budget
 
     def test_no_content_renders_nothing(self) -> None:
         assert build_spec_text([], {}, claims=[]) is None
