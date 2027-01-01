@@ -18,7 +18,7 @@ from typing import Any
 import click
 from filelock import FileLock, Timeout
 
-_NAME = "lgtmaybe-native"
+_NAME = "lgtmaybe-reviewer"
 _LENS = """---
 name: lens
 description: Review one lgtmaybe task and return JSON.

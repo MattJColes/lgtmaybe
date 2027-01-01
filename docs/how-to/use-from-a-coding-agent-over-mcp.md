@@ -97,7 +97,7 @@ To remove the registration, use the same installation of lgtmaybe and
 replace `install` with `uninstall`, for example `lgtmaybe mcp uninstall omp`.
 For OMP, uninstall removes the blocking reviewer it created if you left it
 unchanged. It keeps an edited reviewer. Restart the client and check that
-`lgtmaybe-native` has disappeared from the server list. Remove any review
+`lgtmaybe-reviewer` has disappeared from the server list. Remove any review
 instructions you added to `CLAUDE.md` or `AGENTS.md` yourself.
 
 If an existing entry differs, check the client config before retrying.
@@ -116,24 +116,24 @@ in this mode.
 Use `mcp get` below to check the registration.
 
 For manual setup, run these commands from the repository you want to review.
-The name `lgtmaybe-native` lets you keep an existing provider server too.
+The name `lgtmaybe-reviewer` lets you keep an existing provider server too.
 
 **Claude Code**
 
 ```bash
-claude mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
-claude mcp get lgtmaybe-native
+claude mcp add lgtmaybe-reviewer -- lgtmaybe mcp --agent-native
+claude mcp get lgtmaybe-reviewer
 ```
 
 **Codex**
 
 ```bash
-codex mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
-codex mcp get lgtmaybe-native
+codex mcp add lgtmaybe-reviewer -- lgtmaybe mcp --agent-native
+codex mcp get lgtmaybe-reviewer
 ```
 
 Start a new session in the repository. Look for `start_review`,
-`submit_review` and `cancel_review` under `lgtmaybe-native`. If you only see
+`submit_review` and `cancel_review` under `lgtmaybe-reviewer`. If you only see
 `review_changes` and `review_instructions`, you have connected to provider mode.
 
 For Codex, use a regular session with subagents enabled. In a headless
@@ -161,7 +161,7 @@ executable path with the output of `command -v lgtmaybe`.
 ```json
 {
   "mcpServers": {
-    "lgtmaybe-native": {
+    "lgtmaybe-reviewer": {
       "command": "/full/path/to/lgtmaybe",
       "args": ["mcp", "--agent-native"]
     }
@@ -204,7 +204,7 @@ Merge this entry into the `mcp` section of `opencode.json`.
 ```json
 {
   "mcp": {
-    "lgtmaybe-native": {
+    "lgtmaybe-reviewer": {
       "type": "local",
       "command": ["lgtmaybe", "mcp", "--agent-native"],
       "enabled": true
@@ -219,7 +219,7 @@ use a fresh `general` subagent for each request.
 ## Use Hermes Agent, DeepSeek Harness or Google Antigravity
 
 After setup, start a new session in the Git repository. Check for
-`start_review`, `submit_review` and `cancel_review` under `lgtmaybe-native`.
+`start_review`, `submit_review` and `cancel_review` under `lgtmaybe-reviewer`.
 Then [try a review](#run-your-first-agent-native-review). If the client
 cannot delegate and you want it to answer each task itself, say so in
 the request in place of the instruction to cancel.
@@ -238,7 +238,7 @@ by hand, merge this entry into `config.yaml`. Run `hermes mcp list` to check it.
 
 ```yaml
 mcp_servers:
-  lgtmaybe-native:
+  lgtmaybe-reviewer:
     command: /full/path/to/lgtmaybe
     args: [mcp, --agent-native]
 ```
@@ -248,14 +248,14 @@ mcp_servers:
 The installer adds a [DeepSeek MCP client](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/mcp-memory.md)
 to the shared patch list. For one profile only, add this item by hand to
 `~/.dsh/profiles/<name>/cordis.patch.yml` instead. Replace an empty `[]`.
-Restart the profile and look for `mcp__lgtmaybe-native__start_review`.
+Restart the profile and look for `mcp__lgtmaybe-reviewer__start_review`.
 
 ```yaml
 - insert:
-    - id: lgtmaybe-native
+    - id: lgtmaybe-reviewer
       name: '@deepseek-ai/dsh-mcp-client'
       config:
-        serverName: lgtmaybe-native
+        serverName: lgtmaybe-reviewer
         transport: stdio
         command: /full/path/to/lgtmaybe
         args: [mcp, --agent-native]
@@ -304,7 +304,7 @@ agent. You can also put it in the project's `CLAUDE.md` or `AGENTS.md` to
 ask for this review after tests.
 
 ```text
-Review my uncommitted changes with lgtmaybe-native. Do not edit files.
+Review my uncommitted changes with lgtmaybe-reviewer. Do not edit files.
 Call start_review with mode "uncommitted" and preset "fast".
 While status is "pending":
 1. Give the complete messages and response_schema to a fresh read-only

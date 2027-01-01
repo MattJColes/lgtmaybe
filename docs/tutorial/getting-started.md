@@ -51,7 +51,7 @@ You can also name the client directly. For example, run
 `lgtmaybe mcp install codex` for Codex. The other choices are `claude`,
 `omp`, `pi`, `opencode`, `hermes`, `dsh` and `antigravity`.
 
-The installer registers `lgtmaybe-native` for your user account. It keeps
+The installer registers `lgtmaybe-reviewer` for your user account. It keeps
 your current provider and model. For Oh My Pi it adds a blocking reviewer,
 so the agent waits for each answer. For Pi, install `pi-subagents` with
 `pi install npm:pi-subagents` if you need delegation.
@@ -61,7 +61,7 @@ If you already have a rule that calls `review_changes`, replace it with
 to avoid running both reviews. See [setup and removal](../how-to/use-from-a-coding-agent-over-mcp.md#register-your-client)
 for manual setup.
 
-Start a new session in the repository. Check that `lgtmaybe-native`
+Start a new session in the repository. Check that `lgtmaybe-reviewer`
 offers `start_review`, `submit_review` and `cancel_review`. You can keep
 your default model or [choose another in the client](../how-to/use-from-a-coding-agent-over-mcp.md#choose-a-provider-and-model).
 
@@ -72,7 +72,7 @@ change a line that calculates an invoice total from
 `unit_price * quantity` to `unit_price + quantity`. Ask your agent:
 
 ```text
-Review my uncommitted changes with lgtmaybe-native. Leave files alone.
+Review my uncommitted changes with lgtmaybe-reviewer. Leave files alone.
 Call start_review with mode "uncommitted" and preset "fast".
 For each pending task, give its messages and response_schema to a fresh
 read-only subagent using the session model. Wait for its JSON answer.

@@ -30,7 +30,7 @@ lgtmaybe mcp install
 
 Start a new session in your repository and ask:
 
-> Review my uncommitted changes with lgtmaybe-native. Use a fresh read-only
+> Review my uncommitted changes with lgtmaybe-reviewer. Use a fresh read-only
 > subagent for each task. Submit each answer until the review is complete.
 > Report the findings and any gaps. Leave the files alone.
 
