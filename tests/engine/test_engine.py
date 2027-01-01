@@ -5371,3 +5371,16 @@ def test_anchor_quoted_from_the_neutralised_diff_still_snaps() -> None:
 
     assert [f.anchored for f in findings] == [True]
     assert [f.line for f in findings] == [1]
+
+
+def test_malformed_summary_template_falls_back_instead_of_crashing() -> None:
+    """`str.format` raises AttributeError/TypeError too, not only KeyError."""
+    provider = _provider_for([_HIGH], reflection_keeps_all=True)
+    engine = LLMReviewEngine(provider)
+    cfg = ReviewConfig(
+        provider=Provider.ollama, model="llama3", summary_template="{model.nope} {0}"
+    )
+
+    _findings, summary = engine.review(_CTX_WITH_CONTENT, cfg)
+
+    assert "provider ollama · model llama3" in summary
