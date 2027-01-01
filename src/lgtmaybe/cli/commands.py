@@ -958,6 +958,8 @@ def config_set(key: str, value: str) -> None:
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"{key} = {coerced}")
+    if store.is_advanced(key):
+        click.echo(f"note: {key} is an advanced knob; see {store.CONFIG_REFERENCE_URL}")
 
 
 #: Generous enough for ollama to load a model cold, short enough that a stuck
