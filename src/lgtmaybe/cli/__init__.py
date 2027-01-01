@@ -327,17 +327,21 @@ def build_provider_engine(
     return engine, provider
 
 
-def _configured_provider(cfg: ReviewConfig, runtime: RuntimeOptions) -> ProviderClient:
-    # Fast preset: default the reflection audit to a cheaper sibling of the
-    # review model when one is confidently resolvable (anthropic/openai only —
-    # see cheaper_reflect_sibling). An explicit reflect_model always wins, and
-    # the full preset keeps auditing with the review model as before.
+def _with_fast_reflect_sibling(cfg: ReviewConfig) -> ReviewConfig:
+    """Return the effective review config, defaulting fast reflection to a sibling.
+
+    An explicit reflect_model always wins, and the full preset keeps auditing
+    with the review model as before.
+    """
     if cfg.preset is ReviewPreset.fast and cfg.reflect_model is None:
         sibling = cheaper_reflect_sibling(cfg.provider, cfg.model)
         if sibling is not None:
             _log.info("fast preset: reflecting with a cheaper sibling", extra={"model": sibling})
-            cfg = cfg.model_copy(update={"reflect_model": sibling})
+            return cfg.model_copy(update={"reflect_model": sibling})
+    return cfg
 
+
+def _configured_provider(cfg: ReviewConfig, runtime: RuntimeOptions) -> ProviderClient:
     auth = resolve_credentials(
         cfg.provider,
         api_key=runtime.api_key,
@@ -519,6 +523,7 @@ def run_local_review(
     Git context errors become ClickExceptions. Other failures propagate to the caller.
     """
     profiler.reset()
+    cfg = _with_fast_reflect_sibling(cfg)
     # Let ast-grep resolve a deferred symbol to its defining file by searching the
     # user's own checkout — the corpus is already on disk, so no clone is needed.
     resolve_symbol = build_symbol_resolver(local_repo_root) if cfg.symbol_resolution else None
@@ -722,6 +727,7 @@ def execute_review(
     this run's adapter set and prefetched O(files) PR context.
     """
     profiler.reset()
+    cfg = _with_fast_reflect_sibling(cfg)
     github, engine, provider = _build_context_or_fail(cfg, runtime)
 
     ctx: PRContext | None = None
@@ -773,7 +779,7 @@ def execute_comment(event: dict[str, Any], cfg: ReviewConfig, runtime: RuntimeOp
     Shared by the ``comment`` command and the ``action`` entrypoint. ``runtime``
     supplies api_key/api_base/fallback_model; the PR URL is derived here.
     """
-    from lgtmaybe.cli.slash import dispatch, parse_command
+    from lgtmaybe.cli.slash import SlashCommand, dispatch, parse_command
 
     # An edited or deleted comment re-delivers its original body and author, so
     # a workflow without a `types: [created]` filter would re-run a paid review
@@ -799,6 +805,8 @@ def execute_comment(event: dict[str, Any], cfg: ReviewConfig, runtime: RuntimeOp
     except (KeyError, TypeError) as exc:
         raise click.ClickException(f"event payload missing required field: {exc}") from exc
     runtime = replace(runtime, pr_url=_change_url(repo, pr_number))
+    if parsed.name in (SlashCommand.review, SlashCommand.improve):
+        cfg = _with_fast_reflect_sibling(cfg)
 
     github, engine, provider = _build_context_or_fail(cfg, runtime)
 
