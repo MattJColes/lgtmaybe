@@ -337,3 +337,15 @@ def test_reflection_without_a_feature_completeness_finding_carries_no_evidence(
 
     audits = [c for c in provider.calls if "auditing another reviewer" in str(c["messages"])]
     assert audits and all(_SITES_START not in str(a["messages"]) for a in audits)
+
+
+def test_feature_completeness_can_be_the_only_configured_lens(tmp_path: Path) -> None:
+    """The evidence-gated lens is added after the configured list is built, so
+    the "no lens could run" guard must run after discovery, not before."""
+    provider = _Routed([])
+    cfg = _cfg(categories=[ReviewCategory.feature_completeness])
+
+    findings, summary = _review(provider, _corpus(tmp_path), cfg)
+
+    assert findings == []
+    assert any(_is_fc_call(c["messages"]) for c in provider.calls)
