@@ -9,8 +9,8 @@ description: AI code review on GitHub, GitLab, Gitea, Forgejo and Azure DevOps, 
 lgtmaybe reviews your Git diff. Run it in a terminal to see issues before
 you push, or set it up on your code host to post inline comments and a summary.
 
-For local changes, start with [your coding agent](how-to/use-from-a-coding-agent-over-mcp.md)
-or [run the CLI with ollama](tutorial/getting-started.md). For pull requests, set up
+For local changes, start with [your coding agent](tutorial/getting-started.md)
+or [run the CLI with ollama](tutorial/getting-started.md#review-with-the-standalone-cli). For pull requests, set up
 [GitHub Actions](how-to/use-as-github-action.md),
 [GitLab CI](how-to/review-on-gitlab.md), [Gitea](how-to/review-on-gitea.md),
 [Forgejo or Codeberg](how-to/review-on-forgejo.md) or
@@ -63,8 +63,8 @@ an overview.
 
 -   **Review a local branch**
 
-    [Use your coding session](how-to/use-from-a-coding-agent-over-mcp.md)
-    or [run the CLI](tutorial/getting-started.md) with a local model.
+    [Use your coding session](tutorial/getting-started.md)
+    or [run the CLI](tutorial/getting-started.md#review-with-the-standalone-cli) with a local model.
 
 -   **Choose a model**
 

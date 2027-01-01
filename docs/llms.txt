@@ -4,7 +4,7 @@
 
 ## Tutorial
 
-- [Your first local review](https://lgtmaybe.coles.codes/tutorial/getting-started/): Run your first lgtmaybe review locally with ollama, with no API keys, no GitHub token, and no pull request.
+- [Your first local review](https://lgtmaybe.coles.codes/tutorial/getting-started/): Review your first Git change with a coding agent over MCP, or run the standalone CLI with ollama.
 
 ## How-to
 

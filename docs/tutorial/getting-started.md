@@ -1,23 +1,110 @@
 ---
-description: Run your first lgtmaybe review locally with ollama, with no API keys, no GitHub token, and no pull request.
+description: Review your first Git change with a coding agent over MCP, or run the standalone CLI with ollama.
 ---
 
 # Getting Started with lgtmaybe
 
-Already use a coding agent? Start with [agent-native review](../how-to/use-from-a-coding-agent-over-mcp.md)
-to use your current provider. Follow this tutorial for a standalone CLI review.
+Start with the coding agent you already use. In this tutorial you will
+connect it to lgtmaybe over [MCP](../reference/glossary.md#mcp), review
+an edit and check the result. You need a Git repository and a working
+coding session. You can leave your changes uncommitted.
 
-Run your first review in a git repository on your machine. The model runs
-locally with [ollama](https://ollama.com), so you need no API key, GitHub
-token or pull request.
+If you prefer a terminal command or need the code to stay on your
+machine, [use the standalone CLI with ollama](#review-with-the-standalone-cli)
+instead. Both paths review your local diff without posting to a pull request.
 
-## What You Need
+## Review with Your Coding Agent
+
+Your agent answers the review prompts using its current provider.
+lgtmaybe prepares the diff, checks the answers and matches findings to
+changed lines. You need no separate API key for lgtmaybe. Your session's
+usual charges and limits apply. A hosted provider receives review context,
+including code from your repository.
+
+### 1. Install MCP Support
+
+With Python 3.11 or later, run:
+
+```bash
+pip install 'lgtmaybe[mcp]'
+lgtmaybe mcp --help
+```
+
+Check that the help lists `--agent-native`. The
+[Homebrew package](../how-to/install-the-cli.md#install-on-macos-homebrew)
+includes MCP support. On Windows, use pip for MCP.
+
+### 2. Connect Your Agent
+
+In the repository, run the command for your client.
+
+**Claude Code**
+
+```bash
+claude mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
+```
+
+**Codex**
+
+```bash
+codex mcp add lgtmaybe-native -- lgtmaybe mcp --agent-native
+```
+
+**Oh My Pi, Pi and OpenCode** use a config file. Copy the
+[server entry for your client](../how-to/use-from-a-coding-agent-over-mcp.md#use-oh-my-pi-pi-or-opencode).
+For Oh My Pi, add the blocking reviewer so the agent waits for each answer.
+
+Start a new session in the repository. Check that `lgtmaybe-native`
+offers `start_review`, `submit_review` and `cancel_review`. You can keep
+your default model or [choose another in the client](../how-to/use-from-a-coding-agent-over-mcp.md#choose-a-provider-and-model).
+
+### 3. Review an Edit
+
+Pick an uncommitted change. For a practice run in a test repository,
+change a line that calculates an invoice total from
+`unit_price * quantity` to `unit_price + quantity`. Ask your agent:
+
+```text
+Review my uncommitted changes with lgtmaybe-native. Leave files alone.
+Call start_review with mode "uncommitted" and preset "fast".
+For each pending task, give its messages and response_schema to a fresh
+read-only subagent using the session model. Wait for its JSON answer.
+Call submit_review with that answer and the matching task_id.
+Repeat until complete. Show the findings, summary and incomplete flag.
+If you cannot delegate, call cancel_review and tell me why.
+```
+
+For commits alone use `branch`. To include both commits and edits use
+`working`. If the result says there is nothing to review, check
+`git status --short` and confirm the agent opened the right repository.
+
+### 4. Check the Result
+
+For the invoice example, look for a [finding](../reference/glossary.md#finding)
+on the changed line. Three units at 500 cents should cost 1,500 cents.
+Addition produces 503 cents. Check the calculation before accepting the fix.
+
+Look for `status: complete` and `incomplete: false`. If the review is
+incomplete, read the summary for gaps. Check the tool history for separate
+subagent results. Restore multiplication in the practice example.
+
+You can stop here. To repeat this workflow after tests, see
+[the agent instructions](../how-to/use-from-a-coding-agent-over-mcp.md#run-your-first-agent-native-review).
+
+## Review with the Standalone CLI
+
+Use this path to run a model on your own machine with
+[ollama](https://ollama.com). The CLI prints findings in your terminal.
+You can reuse the installation from the MCP steps and skip to
+[starting ollama](#step-2-start-ollama-and-pull-a-model).
+
+### What You Need
 
 - A git repository with changes since you branched off, or uncommitted edits.
 - ollama installed on your machine.
 - Python 3.11 or later if you install with pip.
 
-## Step 1: Install lgtmaybe
+### Step 1: Install lgtmaybe
 
 ```bash
 pip install lgtmaybe
@@ -40,7 +127,7 @@ Check that you can see the command list.
 lgtmaybe --help
 ```
 
-## Step 2: Start ollama and Pull a Model
+### Step 2: Start ollama and Pull a Model
 
 ```bash
 ollama list
@@ -60,7 +147,7 @@ ollama pull qwen3.6:27b
 
 <span id="step-4-review-your-changes"></span>
 
-## Step 3: Review Your Changes
+### Step 3: Review Your Changes
 
 In your repository, run this command to review the commits on your branch.
 
@@ -107,7 +194,7 @@ can show the summary alone.
 
 <span id="step-3-point-lgtmaybe-at-ollama"></span>
 
-## Save Your Model for Next Time
+### Save Your Model for Next Time
 
 To run `lgtmaybe review` without the provider and model flags, save your
 defaults.

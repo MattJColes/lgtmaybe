@@ -13,7 +13,7 @@ a hosted model. lgtmaybe prints the findings in your terminal.
 
 <span id="contents"></span>
 
-- **First review?** Follow the [ollama tutorial](../tutorial/getting-started.md).
+- **First review?** Follow the [ollama tutorial](../tutorial/getting-started.md#review-with-the-standalone-cli).
 - **Already running a server?** Go to [ollama](#ollama), [llama.cpp](#llamacpp),
   [vLLM](#vllm) or [LM Studio](use-a-custom-openai-compatible-endpoint.md#lm-studio-local-keyless).
 - **Review too slow or incomplete?** Check [timeouts](#slow-models-and-timeouts)
