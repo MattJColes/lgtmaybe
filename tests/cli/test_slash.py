@@ -624,6 +624,13 @@ class TestAskRelaysProseThatMerelyQuotesJson:
         assert self._ask('```json\n{"findings": []}\n```') == _ASK_FALLBACK
         assert self._ask("```\n[]\n```") == _ASK_FALLBACK
 
+    def test_a_one_line_fenced_envelope_is_refused(self) -> None:
+        """No tag line to drop: splitting on a newline ate the whole body."""
+        from lgtmaybe.cli.slash import _ASK_FALLBACK
+
+        assert self._ask('```{"findings": []}```') == _ASK_FALLBACK
+        assert self._ask("```[]```") == _ASK_FALLBACK
+
     def test_a_fence_wrapping_prose_is_still_relayed(self) -> None:
         """Stripping the fence must not turn a fenced *answer* into a refusal."""
         answer = "```\nNo — it dereferences before the None check.\n```"

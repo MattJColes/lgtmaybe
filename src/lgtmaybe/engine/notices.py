@@ -421,7 +421,7 @@ def _summary_line(
                 stack=stack_segment,
                 temperature=temperature,
             )
-        except (KeyError, IndexError, ValueError) as exc:
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
             _log.warning(
                 "summary_template failed to format — using the default",
                 extra={"error": str(exc)},

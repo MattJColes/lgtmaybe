@@ -569,6 +569,7 @@ class LLMReviewEngine:
             and failed_calls == total_calls
             and not all_findings
             and not prepared.scan_findings
+            and not co_change
         ):
             # The most common error, not the last — see _build_notices.
             detail = Counter(errors).most_common(1)[0][0] if errors else "no usable output"
@@ -868,22 +869,6 @@ class LLMReviewEngine:
         file_patches, oversized, binary_only = filter_files(clean_diff, ctx, cfg)
         total_files = len(file_patches)
 
-        # 2c. Fail loud when there is code to review but no lens to review it:
-        #     every configured lens was skipped (intent with nothing stated, spec
-        #     with no matching specification) or none was configured. Zero calls
-        #     would otherwise slip past 5b's "every call failed" guard and post
-        #     👍 LGTM over a diff nothing looked at.
-        if file_patches and not lenses:
-            unread = ctx.work_items is not None and ctx.work_items.incomplete
-            raise ReviewIncompleteError(
-                "review incomplete: no review lens could run for the configured "
-                "categories (intent needs a stated intent; spec needs a committed "
-                "specification matching this change or a linked issue"
-                f"{'; a linked issue could not be read' if unread else ''}). "
-                "Add another category to `categories`, or remove the override to run the "
-                "default set."
-            )
-
         scan = scan_files(file_patches, ctx, cfg, state)
         file_patches, skipped_by_triage = triage_patches(
             file_patches, scan.tool_findings, cfg, provider
@@ -897,6 +882,23 @@ class LLMReviewEngine:
         )
         file_patches = expand_context(capped, ctx, cfg)
         lenses = support_lenses(lenses, capped, ctx, cfg, self._related_tests, file_patches)
+        # 2c. Fail loud when there is code to review but no lens to review it:
+        #     every configured lens was skipped (intent with nothing stated, spec
+        #     with no matching specification) or none was configured. Checked
+        #     after the evidence-added lenses (feature completeness, related
+        #     tests, spec support) so one that does run counts. Zero calls would
+        #     otherwise slip past 5b's "every call failed" guard and post 👍
+        #     LGTM over a diff nothing looked at.
+        if file_patches and not lenses:
+            unread = ctx.work_items is not None and ctx.work_items.incomplete
+            raise ReviewIncompleteError(
+                "review incomplete: no review lens could run for the configured "
+                "categories (intent needs a stated intent; spec needs a committed "
+                "specification matching this change or a linked issue"
+                f"{'; a linked issue could not be read' if unread else ''}). "
+                "Add another category to `categories`, or remove the override to run the "
+                "default set."
+            )
         # The focused recheck below never carries the issues, so it keeps these.
         focus_lenses = lenses
         lenses = work_items_context(lenses, items_block)

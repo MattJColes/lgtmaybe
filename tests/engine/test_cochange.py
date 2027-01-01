@@ -504,3 +504,19 @@ def test_run_review_judges_nothing_without_rules(
     run_review(github=github, engine=engine, cfg=make_cfg(incremental=True), dry_run=False)
 
     assert engine.reviewed_ctxs[0].co_change is None
+
+
+class _FailingProvider(FakeProvider):
+    def complete(self, messages, model, **opts):  # type: ignore[no-untyped-def,override]
+        self.calls.append({"messages": messages, "model": model, "opts": opts})
+        raise TimeoutError("connection timed out")
+
+
+def test_a_broken_rule_is_posted_even_when_every_model_call_fails(tmp_path: Path) -> None:
+    """The co-change finding is deterministic: a dead model backend must not
+    turn it into an "every review call failed" abort."""
+    engine = LLMReviewEngine(_FailingProvider(findings=[]), workspace_root=tmp_path)
+
+    findings, _ = engine.review(_ctx(_INVOICE), make_cfg(co_change=[BILLING]))
+
+    assert _co_change(findings)

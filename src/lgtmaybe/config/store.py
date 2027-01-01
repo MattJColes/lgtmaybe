@@ -55,12 +55,46 @@ def user_config_path() -> Path:
     return root / "lgtmaybe" / "config.yml"
 
 
+def yaml_problem(exc: yaml.YAMLError) -> str:
+    """What went wrong, and where, without the source lines PyYAML quotes.
+
+    `str(YAMLError)` reprints the offending lines, and a config file may hold a
+    key whose value must never reach a report or a log next to a syntax error.
+    """
+    if not isinstance(exc, yaml.MarkedYAMLError):
+        return str(exc)
+    problem = _with_mark(exc.problem, exc.problem_mark)
+    context = _with_mark(exc.context, exc.context_mark)
+    if context and problem:
+        return context if context == problem else f"{context}: {problem}"
+    return problem or context or str(exc)
+
+
+def _with_mark(text: str | None, mark: yaml.Mark | None) -> str:
+    """One message fragment with its 1-based position, or nothing when absent."""
+    if not text:
+        return ""
+    where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+    return f"{text}{where}"
+
+
 def load(path: Path | None = None) -> dict[str, Any]:
-    """Return the config dict, or empty when the file is absent/blank."""
+    """Return the config dict, or empty when the file is absent/blank.
+
+    A file that cannot be read or parsed raises ``ValueError`` carrying only the
+    problem and position — never the source lines PyYAML would quote.
+    """
     path = path or user_config_path()
     if not path.exists():
         return {}
-    parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"could not read YAML file {path}: {exc}") from exc
+    try:
+        parsed = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"could not parse YAML file {path}: {yaml_problem(exc)}") from exc
     return parsed if isinstance(parsed, dict) else {}
 
 

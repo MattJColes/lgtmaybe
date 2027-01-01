@@ -552,3 +552,12 @@ def test_a_forged_work_item_marker_in_the_diff_keeps_its_line() -> None:
     lines = build_commentable_lines(diff)
     assert {("x.py", 2, "RIGHT"), ("x.py", 3, "RIGHT")} <= set(lines)
     assert build_commentable_lines(shown) == lines
+
+
+def test_reverse_patch_keeps_a_base_trailing_newline_the_head_lost() -> None:
+    """Head dropped its final newline; the base still had one."""
+    patch = (
+        "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n"
+        "\\ No newline at end of file\n"
+    )
+    assert reverse_patch("a\nB", patch) == "a\nb\n"
