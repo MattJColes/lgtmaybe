@@ -230,10 +230,10 @@ def prose_text(value: str) -> str:
     collapse to one line (so the model cannot start a second), defuse ``<`` (so
     no raw HTML), and escape a leading marker.
     """
-    # Brackets too: a Markdown link or image renders from mid-line, so escaping
-    # them keeps `[text](url)` and `![alt](url)` literal without escaping every
-    # hyphen, colon and parenthesis a readable paragraph needs.
-    text = single_line(value).replace("<", "&lt;").replace("[", r"\[").replace("]", r"\]")
+    # The opening bracket of a link or image renders from mid-line, so escape
+    # it: `\[text](url)` and `!\[alt](url)` stay literal without escaping a
+    # lone `]` (which prose carries) or every hyphen, colon and parenthesis.
+    text = single_line(value).replace("<", "&lt;").replace("[", r"\[")
     return _BLOCK_OPENER_RE.sub(r"\\\1", text)
 
 

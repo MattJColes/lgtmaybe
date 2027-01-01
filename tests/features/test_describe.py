@@ -299,5 +299,8 @@ def test_prose_text_defuses_markdown_links_and_images() -> None:
     from lgtmaybe.features.describe import prose_text
 
     rendered = prose_text("See [click](https://evil.example) and ![beacon](https://evil/p.png)")
-    assert "\\[click\\]" in rendered
-    assert "\\[beacon\\]" in rendered
+    assert "\\[click](https://evil.example)" in rendered
+    assert "![beacon" not in rendered
+    assert "!\\[beacon](https://evil/p.png)" in rendered
+    # A lone closing bracket (prose, terminal codes) is not escaped.
+    assert prose_text("Cache]0;owned") == "Cache]0;owned"
