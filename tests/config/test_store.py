@@ -209,3 +209,12 @@ def test_sample_advanced_keys_round_trip(cfg_home: Path, key: str, value: str) -
     coerced = store.set_key(key, value)
 
     assert store.get_key(key) == coerced
+
+
+def test_set_key_rejects_a_value_a_field_validator_refuses(cfg_home: Path) -> None:
+    """`timeout: 0` passes the TypeAdapter but fails RequestConfig's validator;
+    saving it would break every later run."""
+    with pytest.raises(ValueError, match="positive"):
+        store.set_key("timeout", "0")
+
+    assert store.get_key("timeout") is None
