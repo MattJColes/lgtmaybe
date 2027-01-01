@@ -1490,27 +1490,37 @@ class TestLabels:
         respx.get(f"{PR_API}/labels").mock(
             return_value=httpx.Response(200, json={"value": [{"id": "1", "name": "risk/high"}]})
         )
-        respx.route(method="DELETE", url__startswith=f"{PR_API}/labels/").mock(
+        deleted = respx.route(method="DELETE", url__startswith=f"{PR_API}/labels/").mock(
             return_value=httpx.Response(200, json={})
         )
-        respx.post(f"{PR_API}/labels").mock(return_value=httpx.Response(500, text="boom"))
+        created = respx.post(f"{PR_API}/labels").mock(
+            return_value=httpx.Response(500, text="boom")
+        )
 
         with caplog.at_level(logging.WARNING):
             _gateway().apply_pr_labels(["review-effort/2"])  # must not raise
 
+        assert [call.request.url.path.rsplit("/", 1)[-1] for call in deleted.calls] == ["1"]
+        assert [json.loads(call.request.content) for call in created.calls] == [
+            {"name": "review-effort/2"}
+        ]
         assert any("labels" in r.getMessage().lower() for r in caplog.records)
 
     @respx.mock
     @pytest.mark.parametrize("payload", [{}, {"value": None}], ids=["missing", "null"])
-    def test_a_response_without_a_label_list_makes_no_write(self, payload: dict[str, Any]) -> None:
+    def test_a_response_without_a_label_list_makes_no_write(
+        self, payload: dict[str, Any], caplog: pytest.LogCaptureFixture
+    ) -> None:
         respx.get(f"{PR_API}/labels").mock(return_value=httpx.Response(200, json=payload))
         written = respx.route(method__in=["POST", "DELETE"]).mock(
             return_value=httpx.Response(200, json={})
         )
 
-        _gateway().apply_pr_labels(["review-effort/2"])
+        with caplog.at_level(logging.WARNING):
+            _gateway().apply_pr_labels(["review-effort/2"])
 
         assert not written.calls
+        assert any("labels" in r.getMessage().lower() for r in caplog.records)
 
     @respx.mock
     def test_duplicate_label_names_delete_each_id_once(self) -> None:
