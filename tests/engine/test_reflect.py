@@ -2916,7 +2916,8 @@ def test_a_flagged_test_or_doc_file_that_fits_stays_whole_beside_fetched_code(pa
     block, whole = _grounding_block(
         [_HIGH.model_copy(update={"path": path, "line": 101, "anchored": True})],
         _CTX.model_copy(update={"file_contents": {path: source}}),
-        count_tokens(source) + 300,
+        # The wrapper prose the block carries is charged against the budget.
+        count_tokens(source) + 400,
         fetched={"other.py": "helper = x\n" * 100},
         window=20,
         find_definitions=named_definitions,
@@ -3195,6 +3196,24 @@ def test_finding_prose_is_redacted_before_the_auditor_sees_it() -> None:
     user = _user_text(provider.calls[0])
     assert secret not in user
     assert "[REDACTED]" in user
+
+
+def test_the_grounding_block_including_wrapper_and_headers_fits_its_budget() -> None:
+    """Wrapper prose and fetched-file headers are part of the prompt, so the
+    returned block must still fit the budget it was given."""
+    source = "x = value\n" * 800
+    budget = 500
+    block, _whole = _grounding_block(
+        [_HIGH.model_copy(update={"path": "a.py", "line": 400, "anchored": True})],
+        _CTX.model_copy(update={"file_contents": {"a.py": source}}),
+        budget,
+        fetched={"other.py": "y = other\n" * 200},
+        window=10,
+        find_definitions=named_definitions,
+    )
+
+    assert block
+    assert count_tokens(block) <= budget
 
 
 def test_a_deferral_row_without_keep_is_kept_and_asks_for_its_files() -> None:

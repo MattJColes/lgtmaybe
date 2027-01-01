@@ -106,6 +106,8 @@ _EXCERPT_LEAD = (
     "which is not evidence that anything is absent.\n"
 )
 
+_GROUNDING_LEAD = "Head text of the changed files (for verification only; some may be partial):\n"
+
 # The fixed prose wrapped around the diff and findings in every audit prompt.
 # Counted against the input budget so the assembled prompt fits it, not just
 # its variable parts.
@@ -1084,6 +1086,10 @@ def _grounding_block(
     """
     if budget_tokens < _MIN_GROUNDING_TOKENS or not (ctx.file_contents or fetched):
         return "", set()
+    # The wrapper prose is sent too, so charge it to the budget up front.
+    budget_tokens = max(0, budget_tokens - count_tokens(_GROUNDING_LEAD + _EXCERPT_LEAD + "\n\n"))
+    if budget_tokens < _MIN_GROUNDING_TOKENS:
+        return "", set()
     requested = requested or {}
 
     by_path: dict[str, list[ReviewFinding]] = {}
@@ -1188,15 +1194,21 @@ def _grounding_block(
     for path, text in fetched.items():
         if path in shown_fetch or not text:
             continue
+        header = f"--- {path} (fetched) ---\n"
+        header_cost = count_tokens(header)
         body = neutralise(redact(text))
         cost = count_tokens(body)
-        if cost > remaining:
-            if remaining < _MIN_GROUNDING_TOKENS and not (0 < reserve <= remaining):
+        if cost + header_cost > remaining:
+            room_here = remaining - header_cost
+            if room_here < _MIN_GROUNDING_TOKENS and not (0 < reserve <= remaining):
                 continue
-            body, cost = _head_tail(body, remaining)
-        if cost <= 0:
-            continue
-        blocks.append(f"--- {path} (fetched) ---\n{body}")
+            body, cost = _head_tail(body, room_here)
+            if cost <= 0:
+                continue
+            cost += header_cost
+        else:
+            cost += header_cost
+        blocks.append(f"{header}{body}")
         remaining -= cost
         excerpted = excerpted or _ELIDED in body
 
@@ -1204,11 +1216,7 @@ def _grounding_block(
         return "", set()
     body = "\n\n".join(blocks)
     lead = _EXCERPT_LEAD if excerpted else ""
-    return (
-        f"Head text of the changed files (for verification only; some may be partial):\n"
-        f"{lead}{body}\n\n",
-        whole,
-    )
+    return f"{_GROUNDING_LEAD}{lead}{body}\n\n", whole
 
 
 def _slice_lines(findings: list[ReviewFinding], total: int) -> list[int] | None:
