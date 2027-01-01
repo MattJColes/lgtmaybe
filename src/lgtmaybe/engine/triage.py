@@ -29,6 +29,7 @@ from lgtmaybe.core.schemas import TriageResult
 from .injection import neutralise
 from .parse import parse_structured
 from .profiling import timed_complete
+from .redact import REDACTED_PLACEHOLDER
 from .static_analysis import ToolFinding
 
 _log = get_logger(__name__)
@@ -90,12 +91,16 @@ def always_escalate(path: str, patch: str, hinted_paths: set[str]) -> bool:
     """Whether *path* must reach the strong model regardless of triage.
 
     The deterministic floor: security-relevant path, security-relevant token in
-    the patch, a static-analysis hit on the file, or a large hunk. Computed
-    from signals the cheap model can't influence.
+    the patch, a static-analysis hit on the file, a redacted secret, or a large
+    hunk. Computed from signals the cheap model can't influence.
     """
     if path in hinted_paths:
         return True
     if _SECURITY_PATH_RE.search(path):
+        return True
+    # The patch reaching this check is already redacted, so a committed secret
+    # may survive only as the placeholder: it still always escalates.
+    if REDACTED_PLACEHOLDER in patch:
         return True
     if _SECURITY_TOKEN_RE.search(patch):
         return True

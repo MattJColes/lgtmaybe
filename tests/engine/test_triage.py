@@ -74,6 +74,13 @@ def test_security_tokens_in_the_patch_escalate() -> None:
     assert always_escalate("src/plain.py", "@@ -1 +1 @@\n+password = input()\n", hinted_paths=set())
 
 
+def test_a_redacted_secret_always_escalates() -> None:
+    """Triage sees the redacted diff; the placeholder must still trigger the
+    deterministic security floor so the strong model sees the change."""
+    patch = '@@ -1 +1 @@\n+session_token = "[REDACTED]"\n'
+    assert always_escalate("src/util.py", patch, hinted_paths=set())
+
+
 def test_static_analysis_hit_escalates() -> None:
     assert always_escalate("src/plain.py", "@@ -1 +1 @@\n+x = 1\n", hinted_paths={"src/plain.py"})
 
