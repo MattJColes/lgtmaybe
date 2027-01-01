@@ -1209,13 +1209,18 @@ def config_init(verify: bool) -> None:
     provider, found = _choose_provider(detect.detect())
     api_base, pulled = _choose_api_base(provider, found)
     model = _choose_model(provider, pulled)
-    if verify:
-        _verify_setup(provider, model, api_base)
 
     try:
         data = store.load()
     except ValueError as exc:
         raise click.ClickException(redact_secrets(str(exc))) from exc
+    previous_provider = data.get("provider")
+    if api_base is None and previous_provider == provider.value and data.get("api_base"):
+        # Re-running init for the same provider must not drop a working
+        # endpoint (e.g. a remote ollama); keep it and verify against it.
+        api_base = str(data["api_base"])
+    if verify:
+        _verify_setup(provider, model, api_base)
     data.update(provider=provider.value, model=model)
     if api_base:
         data["api_base"] = api_base
