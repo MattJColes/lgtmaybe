@@ -17,7 +17,7 @@ import yaml
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
-from lgtmaybe.core.models import ReviewConfig
+from lgtmaybe.core.models import ReviewConfig, group_model_for_flat_key
 
 # Keys we refuse to store, with a clear nudge toward the environment instead.
 _SECRET_KEYS = {"api_key", "api_token", "token"}
@@ -144,7 +144,4 @@ def _coerce(key: str, value: str) -> Any:
 
 def _owner_model(key: str) -> type[BaseModel] | None:
     """The group model *key* lives under, or None for a top-level field."""
-    from lgtmaybe.core.models import _CONFIG_GROUPS, _GROUP_OF_FLAT_KEY
-
-    group = _GROUP_OF_FLAT_KEY.get(key)
-    return _CONFIG_GROUPS[group] if group is not None else None
+    return group_model_for_flat_key(key)
