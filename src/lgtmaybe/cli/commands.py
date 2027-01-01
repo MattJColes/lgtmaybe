@@ -38,8 +38,9 @@ from lgtmaybe.cli import (
     resolve_ci_incremental,
     should_auto_diagram,
 )
+from lgtmaybe.cli import doctor as doctor_module
 from lgtmaybe.cli.shadow import ShadowCheck
-from lgtmaybe.config import detect, store
+from lgtmaybe.config import detect, provenance, store
 from lgtmaybe.config.loader import LOCAL_SETUP_HINT, ProviderNotConfigured, load_config
 from lgtmaybe.core.models import Provider, RequestConfig, ReviewConfig, ReviewPreset, Severity
 from lgtmaybe.core.ports import ProviderTruncated
@@ -1072,6 +1073,37 @@ def _verify_setup(provider: Provider, model: str, api_base: str | None) -> None:
     finally:
         logging.disable(logging.NOTSET)
     click.echo("OK: the model answered.")
+
+
+@main.command("doctor")
+@click.pass_context
+def doctor(ctx: click.Context) -> None:
+    """Check the config, credentials, endpoint and model, and name what to fix.
+
+    Diagnoses only: no model call; the endpoint probe is the only request doctor
+    makes itself, and credential resolution may contact the provider's auth
+    service.
+    """
+    source = Path(_REPO_CONFIG).resolve()
+    user_config = store.user_config_path()
+    try:
+        resolved = provenance.resolve(config_path=source, user_config_path=user_config)
+    except ValueError as exc:
+        # A file that will not parse is the answer to "why doesn't it work", so
+        # it is reported like one rather than raised as a traceback.
+        raise click.ClickException(str(exc)) from exc
+    click.echo("lgtmaybe doctor")
+    click.echo("")
+    click.echo("Config")
+    for line in doctor_module.config_lines(resolved):
+        click.echo(line)
+    results = doctor_module.checks(source, user_config)
+    click.echo("")
+    click.echo("Checks")
+    for result in results:
+        click.echo(f"  [{'ok' if result.ok else 'fail'}] {result.line}")
+    if any(not result.ok for result in results):
+        ctx.exit(1)
 
 
 @config_cmd.command("init")

@@ -1,6 +1,6 @@
 # Product spec: CLI configuration, simplified
 
-**Status:** P0-1, P0-2 and P0-3 shipped; P1 and P2 proposed · **Owner:** Matt Coles · **Scope:** local CLI UX only —
+**Status:** P0-1, P0-2, P0-3 and P1-2 shipped; the rest of P1 and all of P2 proposed · **Owner:** Matt Coles · **Scope:** local CLI UX only —
 no engine behavior changes, no flag removals.
 
 ## The problem
@@ -147,10 +147,20 @@ persists.
 
 ### P1-2 — `lgtmaybe doctor`
 
+> **Shipped.** `doctor` in `cli/commands.py`, with the checks in `cli/doctor.py`
+> and the layer provenance in `config/provenance.py` (same readers, precedence
+> and grouped-key rules as `load_config`, but unvalidated so a half-configured
+> machine is reported on). The checks load config through `load_config` itself,
+> so a rejected value, a missing lens pack and a repository endpoint that would
+> carry a credential are reported the way a review meets them. The endpoint
+> probe is the only request doctor makes itself; credential resolution is the
+> provider resolver's own work and may contact the provider's auth service. No
+> flag layer is reported: `doctor` reads config files only.
+
 One command that answers "why doesn't it work": prints resolved config (with
-which layer each value came from — built-in / user / repo / flag), whether
+which layer each value came from — built-in default / user / repo), whether
 credentials resolve for the chosen provider, whether the endpoint is
-reachable (ollama tags / api_base HEAD), and whether the model is known.
+reachable (ollama tags / api_base GET), and whether the model is known.
 This is where hidden complexity *should* live — invisible until something
 breaks, then comprehensive.
 

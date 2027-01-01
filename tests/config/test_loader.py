@@ -7,6 +7,7 @@ provider or model: with neither set by any layer, loading fails clearly.
 from __future__ import annotations
 
 import logging
+import re
 
 import pytest
 
@@ -224,6 +225,30 @@ def test_malformed_config_names_the_file(tmp_path):
 
     with pytest.raises(ValueError, match=r"broken\.yml"):
         load_config(config_path=cfg_file)
+
+
+def test_a_syntax_error_keeps_the_position_but_not_the_source(tmp_path):
+    """PyYAML quotes the offending lines in its own message; a config file may
+    hold a key whose value must never reach a report next to a syntax error."""
+    user_cfg = tmp_path / "config.yml"
+    user_cfg.write_text("provider: ollama\napi_key: sk-secret-value\nbroken: [unclosed\n")
+
+    with pytest.raises(ValueError) as raised:
+        load_config(user_config_path=user_cfg)
+
+    message = str(raised.value)
+    assert "config.yml" in message
+    assert re.search(r"line \d+, column \d+", message)
+    assert "sk-secret-value" not in message
+
+
+def test_a_reader_error_is_reported_as_it_comes(tmp_path):
+    """A ReaderError is not a MarkedYAMLError, so there is no mark to reformat."""
+    user_cfg = tmp_path / "config.yml"
+    user_cfg.write_bytes(b"provider: ollama\napi_key: \x07sk-x\n")
+
+    with pytest.raises(ValueError, match="unacceptable character"):
+        load_config(user_config_path=user_cfg)
 
 
 def test_non_mapping_default_config_is_ignored(tmp_path):
