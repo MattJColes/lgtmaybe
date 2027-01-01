@@ -267,6 +267,7 @@ class TestPostReview:
         listed = respx.get(f"{PR_URL}/reviews/5/comments").mock(
             return_value=httpx.Response(
                 200,
+                headers={"X-Total-Count": "50"},
                 json=[
                     *[{"body": "human comment"} for _ in range(49)],
                     {"body": f"old text\n<!-- lgtmaybe-finding:{already} -->"},
@@ -1466,6 +1467,87 @@ def test_partial_listing_cannot_establish_completion() -> None:
         ]
     )
     assert _gateway(httpx.Client()).last_reviewed_sha() is None
+
+
+class TestPagination:
+    @respx.mock
+    def test_conversation_comments_are_read_across_pages(self) -> None:
+        """Busy PRs exceed one page; a truncated list hides our overview comment."""
+        respx.get(f"{API}/issues/{PR_NUMBER}/comments").mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "3"},
+                    json=[
+                        {"id": 1, "body": "first", "user": {"login": "bot"}},
+                        {"id": 2, "body": "second", "user": {"login": "bot"}},
+                    ],
+                ),
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "3"},
+                    json=[{"id": 3, "body": "third", "user": {"login": "bot"}}],
+                ),
+            ]
+        )
+        gateway = _gateway(httpx.Client())
+
+        assert gateway.list_conversation_comments() == [
+            ("bot", "first"),
+            ("bot", "second"),
+            ("bot", "third"),
+        ]
+
+    @respx.mock
+    def test_a_finding_already_posted_beyond_the_first_page_is_not_duplicated(self) -> None:
+        """A review with more comments than one page must not hide later finding
+        ids from the dedupe inside post_review."""
+        from lgtmaybe.core.findings import finding_fingerprint
+
+        finding = ReviewFinding(
+            path="app.py",
+            line=2,
+            side="RIGHT",
+            severity=Severity.high,
+            title="Hardcoded password",
+            body="Move it to the environment.",
+            anchor='password = "hunter2"',
+            anchored=True,
+        )
+        already = finding_fingerprint("app.py", "Hardcoded password")
+        respx.get(f"{API}/user").mock(return_value=httpx.Response(200, json={"login": BOT}))
+        respx.get(f"{PR_URL}/reviews").mock(
+            return_value=httpx.Response(
+                200,
+                headers={"X-Total-Count": "1"},
+                json=[{"id": 7, "user": {"login": BOT}}],
+            )
+        )
+        respx.get(f"{PR_URL}/reviews/7/comments").mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "2"},
+                    json=[{"body": "human comment"}],
+                ),
+                httpx.Response(
+                    200,
+                    headers={"X-Total-Count": "2"},
+                    json=[{"body": f"old text\n<!-- lgtmaybe-finding:{already} -->"}],
+                ),
+            ]
+        )
+        respx.route(method="GET", url__startswith=f"{API}/issues/{PR_NUMBER}/comments").mock(
+            return_value=httpx.Response(200, json=[])
+        )
+        respx.post(f"{API}/issues/{PR_NUMBER}/comments").mock(
+            return_value=httpx.Response(201, json={"id": 1})
+        )
+        reviews = respx.post(f"{PR_URL}/reviews").mock(return_value=httpx.Response(200, json={}))
+
+        _gateway(httpx.Client()).post_review(submission([finding], "1 finding", diff=DIFF))
+
+        assert not reviews.called, "the finding on page 2 was already posted"
 
 
 @respx.mock

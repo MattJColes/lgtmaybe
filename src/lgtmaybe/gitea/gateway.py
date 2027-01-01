@@ -308,7 +308,7 @@ class GiteaGateway:
         """Every PR conversation comment as ``(author, body)``, oldest first."""
         return [
             ((comment.get("user") or {}).get("login") or "", comment.get("body") or "")
-            for comment in self._list(f"{self._issue_api}/comments")
+            for comment in self._paginate(f"{self._issue_api}/comments")
         ]
 
     def list_work_items(self, description: str) -> LinkedWorkItems:
@@ -504,7 +504,8 @@ class GiteaGateway:
             ]
             with ThreadPoolExecutor(max_workers=_CONTENT_FETCH_WORKERS) as pool:
                 for comments in pool.map(
-                    lambda rid: self._list(f"{self._pr_api}/reviews/{rid}/comments"), review_ids
+                    lambda rid: list(self._paginate(f"{self._pr_api}/reviews/{rid}/comments")),
+                    review_ids,
                 ):
                     out.extend(comments)
         except Exception as exc:  # noqa: BLE001 — dedupe is best-effort
@@ -829,11 +830,6 @@ class GiteaGateway:
         resp = self._client.get(url, headers=self._headers, timeout=_TIMEOUT)
         resp.raise_for_status()
         return resp.json()
-
-    def _list(self, url: str) -> list[dict[str, Any]]:
-        """One unpaginated Gitea list response."""
-        payload = self._get_json(url)
-        return payload if isinstance(payload, list) else []
 
     def _paginate(self, url: str) -> Iterator[dict[str, Any]]:
         """Every page of a Gitea list endpoint, flattened."""
