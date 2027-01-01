@@ -1393,7 +1393,7 @@ def test_partial_summary_only_retains_the_prior_stamp():
 
 
 @respx.mock
-def test_summary_update_stops_at_our_first_matching_page() -> None:
+def test_summary_update_survives_a_later_page_failure() -> None:
     listed = respx.get(COMMENTS).mock(
         side_effect=[
             httpx.Response(200, json=[_summary(HEAD, "mallory")], headers={"X-Total-Count": "3"}),
@@ -1403,7 +1403,7 @@ def test_summary_update_stops_at_our_first_matching_page() -> None:
     )
     edited = respx.patch(f"{API}/issues/comments/1").respond(200)
     _gateway(httpx.Client()).post_review(submission(summary="done", completed_sha=HEAD))
-    assert listed.call_count == 2
+    assert listed.call_count == 3
     assert HEAD in json.loads(edited.calls.last.request.content)["body"]
 
 
@@ -1434,3 +1434,35 @@ def test_full_review_fallback_updates_the_existing_summary(case: str) -> None:
     assert compare.called == (case == "missing parent")
     assert provider.calls[0]["messages"][0]["content"] == DIFF
     assert HEAD in json.loads(edited.calls.last.request.content)["body"]
+
+
+@respx.mock
+def test_reply_cannot_be_mistaken_for_a_summary() -> None:
+    post = respx.post(COMMENTS).respond(201)
+    _gateway(httpx.Client()).post_issue_comment(f"quoted {_summary(HEAD)['body']}")
+    assert "lgtmaybe" not in json.loads(post.calls.last.request.content)["body"]
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+@respx.mock
+def test_duplicate_summaries_read_and_edit_the_newest(newest_first: bool) -> None:
+    summaries = [_summary(LAST), {**_summary(HEAD), "id": 2}]
+    if newest_first:
+        summaries.reverse()
+    respx.get(COMMENTS).respond(json=summaries)
+    patch = respx.patch(f"{API}/issues/comments/2").respond(200)
+    gateway = _gateway(httpx.Client())
+    assert gateway.last_reviewed_sha() == HEAD
+    gateway.post_review(submission(summary="partial"))
+    assert HEAD in json.loads(patch.calls.last.request.content)["body"]
+
+
+@respx.mock
+def test_partial_listing_cannot_establish_completion() -> None:
+    respx.get(COMMENTS).mock(
+        side_effect=[
+            httpx.Response(200, json=[_summary(LAST)], headers={"X-Total-Count": "2"}),
+            httpx.Response(503),
+        ]
+    )
+    assert _gateway(httpx.Client()).last_reviewed_sha() is None

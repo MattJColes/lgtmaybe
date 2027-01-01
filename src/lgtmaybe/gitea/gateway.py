@@ -257,7 +257,7 @@ class GiteaGateway:
 
     def post_issue_comment(self, body: str) -> None:
         """A standalone reply must never stamp a completed review."""
-        body = strip_markers(strip_markers(body, REVIEWED_MARKER), DIAGRAMMED_MARKER)
+        body = strip_markers(body)
         resp = self._client.post(
             f"{self._issue_api}/comments",
             headers=self._headers,
@@ -292,11 +292,11 @@ class GiteaGateway:
     def last_completed_sha(self, *, diagram_required: bool) -> str | None:
         """A required overview can lag behind the summary after a failed run."""
         try:
-            summary_id, reviewed = self._find_comment(self._marker)
-            if not diagram_required or summary_id is None:
-                return reviewed
-            _, diagrammed = self._find_comment(self._diagram_marker)
-            return diagrammed
+            footers = self._own_footers()
+            if self._marker not in footers:
+                return None
+            family = self._diagram_marker if diagram_required else self._marker
+            return footers[family][1] if family in footers else None
         except (httpx.HTTPError, ValueError) as exc:
             _log.info("reading completion failed — full review: %s", exc)
             return None
@@ -583,7 +583,7 @@ class GiteaGateway:
 
     def _upsert_comment(self, body: str, family: str, completed_sha: str | None = None) -> None:
         """Carry the previous stamp forward on a partial or manual update."""
-        existing_id, previous = self._find_comment(family)
+        existing_id, previous = self._own_footers(editing=family).get(family, (None, None))
         if family != self._describe_marker:
             pattern, stamp = (
                 (REVIEWED_MARKER, reviewed_marker)
@@ -610,17 +610,40 @@ class GiteaGateway:
             )
         resp.raise_for_status()
 
-    def _find_comment(self, family: str) -> tuple[int | None, str | None]:
-        """Only the footer after our own marker can stamp a completed head."""
-        pattern = DIAGRAMMED_MARKER if family == self._diagram_marker else REVIEWED_MARKER
-        for comment in self._paginate(f"{self._issue_api}/comments"):
-            _, marker_text, footer = (comment.get("body") or "").rpartition(family)
-            if not marker_text or comment.get("id") is None or not self._is_ours(comment):
+    def _footer(self, body: str) -> tuple[str, str | None] | None:
+        """Only accept a stamp immediately after its own family marker."""
+        for family, pattern in (
+            (self._marker, REVIEWED_MARKER),
+            (self._diagram_marker, DIAGRAMMED_MARKER),
+            (self._describe_marker, None),
+        ):
+            _, marker_text, suffix = body.rpartition(family)
+            if not marker_text:
                 continue
-            match = pattern.fullmatch(footer.strip())
-            if not footer.strip() or match:
-                return int(comment["id"]), match[1] if match else None
-        return None, None
+            if not suffix.strip():
+                return family, None
+            if pattern and (match := pattern.fullmatch(suffix.strip())):
+                return family, match[1]
+        return None
+
+    def _own_footers(self, *, editing: str | None = None) -> dict[str, tuple[int, str | None]]:
+        """Choose the newest owned comment per family, independent of page order."""
+        found: dict[str, tuple[int, str | None]] = {}
+        try:
+            for comment in self._paginate(f"{self._issue_api}/comments"):
+                footer = self._footer(comment.get("body") or "")
+                comment_id = comment.get("id")
+                if not footer or not isinstance(comment_id, int) or not self._is_ours(comment):
+                    continue
+                family, sha = footer
+                if family not in found or comment_id > found[family][0]:
+                    found[family] = comment_id, sha
+        except httpx.HTTPError as exc:
+            # A partial listing cannot prove completion, but we can still edit a known comment.
+            if editing is None or editing not in found:
+                raise
+            _log.warning("comment listing incomplete, updating known comment: %s", exc)
+        return found
 
     def _comparison(
         self, base: str, head: str, merge_base: str, count: int | None
