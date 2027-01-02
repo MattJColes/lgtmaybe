@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.17.1](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.17.0...lgtmaybe-v4.17.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **triage:** stop calling skipped files low-risk in the summary ([#1217](https://github.com/MattJColes/lgtmaybe/issues/1217)) ([27b725b](https://github.com/MattJColes/lgtmaybe/commit/27b725b71247f2b6b21fa2619fdfddcd0690c025))
+
 ## [4.17.0](https://github.com/MattJColes/lgtmaybe/compare/lgtmaybe-v4.16.0...lgtmaybe-v4.17.0) (2027-01-01)
 
 
